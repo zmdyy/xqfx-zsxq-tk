@@ -23,8 +23,8 @@ function putManyQuestions(items){return new Promise((yes,no)=>{const tx=db.trans
 function del(table,id){return new Promise((yes,no)=>{const tx=db.transaction(table,'readwrite');tx.objectStore(table).delete(id);tx.oncomplete=()=>yes();tx.onerror=()=>no(tx.error)})}
 async function bankSetting(key){return (await getOne('settings',key))?.value}
 async function saveBankSetting(key,value){await put('settings',{id:key,value})}
-async function init(){try{const workspace=await window.PhysicsBankWorkspace.resolve();DB_NAME=workspace.dbName;db=await openDB();state.questions=await getAll('questions');state.events=await getAll('events');let m=await getOne('settings','meta');state.meta=m?m.value:{};await loadCatalog();const imports=await bankSetting('bankImportHistoryV1')||[];state.importSelection=imports.filter(r=>r.addedIds?.length).at(-1)||null;bind();initTeacherEditor();initBankManagement();window.PhysicsBankClassify.init({questions:()=>state.questions,getQuestion:id=>getOne('questions',id),catalogById:state.catalogById,catalogByName:state.catalogByName,save:commitClassification});window.PhysicsBankInlineDetails?.init?.({getQuestions:()=>state.questions,catalogById:state.catalogById,catalogByName:state.catalogByName,focusConcept,focusDistribution,classifyDistribution,resetDetailFilters,focusExam,addQuestion});window.PhysicsImageRepair?.init?.({getQuestions:()=>state.questions,getEvents:()=>state.events,getMeta:()=>state.meta,backup:options=>window.PhysicsBankManagement.backup(options),save:q=>put('questions',q),onChange:()=>{invalidateWordDownload();render()}});window.PhysicsQualityReview?.init?.({getQuestions:()=>state.questions.filter(q=>!q.archivedAsDuplicate),save:q=>put('questions',q),saveMany:putManyQuestions,openEditor,updateConcepts:applyConcepts,catalogByName:state.catalogByName,getSetting:bankSetting,setSetting:saveBankSetting,onChange:()=>{invalidateWordDownload();render()}});if(window.StudentPracticeExport){await window.StudentPracticeExport.init({getEvents:()=>state.events,onSelectionChange:invalidateWordDownload})}window.WrongPractice?.init({questions:()=>state.questions,catalogById:state.catalogById,units:q=>window.PhysicsConceptAssessment?.units(q)||[{concept_ids:q.concept_ids||[],assessment_ids:q.assessment_ids||[]}],addQuestion,openEditor,inBasket:id=>state.basket.includes(id)});const params=new URLSearchParams(location.search);if(params.has('distribution_category')||params.has('distribution_type')||params.has('distribution_concept')||params.has('distribution_approved'))state.distributionSelection={category:params.get('distribution_category')||'',type:params.get('distribution_type')||'',concept:params.get('distribution_concept')||'',approved:params.get('distribution_approved')==='1'};const cid=params.get('concept_id'),cname=params.get('concept_name');if(cname){focusConcept(cname)}else if(cid){const c=state.catalogById.get(cid);if(c){$('conceptFilter').value=c.name;tell('已从知识星球定位：'+c.name)}}renderAssessmentOptions();if(params.get('assessment_id')&&$('assessmentFilter'))$('assessmentFilter').value=params.get('assessment_id');render();if(params.get('classify')==='1')classifyDistribution(state.distributionSelection||{})}catch(e){console.error(e);tell('题库启动失败：'+e.message,true)}}
-async function loadCatalog(){try{let r=await fetch('../data/knowledge/exam-annotation-catalog.json');if(!r.ok)throw Error('HTTP '+r.status);let j=await r.json();state.catalog=j.concepts||[];state.catalog.forEach(c=>{state.catalogByName.set(norm(c.name),c);state.catalogById.set(c.concept_id,c)});for(let id of ['conceptFilter','conceptFilter2'])$(''+id).insertAdjacentHTML('beforeend',state.catalog.map(c=>'<option value="'+esc(c.name)+'">'+esc(c.module+' / '+c.name)+'</option>').join(''));window.PhysicsConceptAssessment?.configure(window.CONCEPT_ASSESSMENT_CATALOG);state.questions.forEach(applyConcepts);renderAssessmentOptions()}catch(e){tell('知识点目录暂不可用，仍可通过题目文字检索。',true)}}
+async function init(){try{const workspace=await window.PhysicsBankWorkspace.resolve();DB_NAME=workspace.dbName;db=await openDB();state.questions=await getAll('questions');state.events=await getAll('events');let m=await getOne('settings','meta');state.meta=m?m.value:{};await loadCatalog();const imports=await bankSetting('bankImportHistoryV1')||[];state.importSelection=imports.filter(r=>r.addedIds?.length).at(-1)||null;bind();initTeacherEditor();initBankManagement();window.PhysicsBankClassify.init({questions:()=>state.questions,getQuestion:id=>getOne('questions',id),catalogById:state.catalogById,catalogByName:state.catalogByName,save:commitClassification});window.PhysicsBankInlineDetails?.init?.({getQuestions:()=>state.questions,catalogById:state.catalogById,catalogByName:state.catalogByName,focusConcept,focusDistribution,classifyDistribution,resetDetailFilters,focusExam,addQuestion});window.PhysicsImageRepair?.init?.({getQuestions:()=>state.questions,getEvents:()=>state.events,getMeta:()=>state.meta,backup:options=>window.PhysicsBankManagement.backup(options),save:q=>put('questions',q),onChange:()=>{invalidateWordDownload();render()}});window.PhysicsQualityReview?.init?.({getQuestions:()=>state.questions.filter(q=>!q.archivedAsDuplicate),save:q=>put('questions',q),saveMany:putManyQuestions,openEditor,updateConcepts:applyConcepts,catalogByName:state.catalogByName,getSetting:bankSetting,setSetting:saveBankSetting,onChange:()=>{invalidateWordDownload();render()}});if(window.StudentPracticeExport){await window.StudentPracticeExport.init({getEvents:()=>state.events,onSelectionChange:invalidateWordDownload})}window.WrongPractice?.init({questions:()=>state.questions,catalogById:state.catalogById,units:q=>window.PhysicsConceptAssessment?.units(q)||[{concept_ids:q.concept_ids||[],assessment_ids:q.assessment_ids||[]}],addQuestion,openEditor,inBasket:id=>state.basket.includes(id)});const params=new URLSearchParams(location.search);if(params.has('distribution_category')||params.has('distribution_type')||params.has('distribution_concept')||params.has('distribution_approved'))state.distributionSelection={category:params.get('distribution_category')||'',type:params.get('distribution_type')||'',concept:params.get('distribution_concept')||'',approved:params.get('distribution_approved')==='1'};const cid=params.get('concept_id'),cname=params.get('concept_name');if(cname){focusConcept(cname)}else if(cid){const c=state.catalogById.get(cid);if(c){setMainConcept(c.name);tell('已从知识星球定位：'+c.name)}}renderAssessmentOptions();if(params.get('assessment_id')&&$('assessmentFilter'))$('assessmentFilter').value=params.get('assessment_id');render();if(params.get('classify')==='1')classifyDistribution(state.distributionSelection||{})}catch(e){console.error(e);tell('题库启动失败：'+e.message,true)}}
+async function loadCatalog(){try{let r=await fetch('../data/knowledge/exam-annotation-catalog.json');if(!r.ok)throw Error('HTTP '+r.status);let j=await r.json();state.catalog=j.concepts||[];state.catalog.forEach(c=>{state.catalogByName.set(norm(c.name),c);state.catalogById.set(c.concept_id,c)});const modules=[...new Set(state.catalog.map(c=>c.module).filter(Boolean))];$('conceptModuleChoices').innerHTML=['',...modules].map(m=>'<button type="button" data-concept-module="'+esc(m)+'" aria-pressed="'+!m+'">'+esc(m||'全部大类')+'</button>').join('');$('relatedModule').insertAdjacentHTML('beforeend',modules.map(m=>'<option>'+esc(m)+'</option>').join(''));window.PhysicsConceptAssessment?.configure(window.CONCEPT_ASSESSMENT_CATALOG);state.questions.forEach(applyConcepts);renderAssessmentOptions()}catch(e){tell('知识点目录暂不可用，仍可通过题目文字检索。',true)}}
 function actualAssignments(id,cls){return state.events.filter(e=>e.status==='assigned'&&(!cls||e.className===cls)&&e.items.some(t=>t.id.split('::')[0]===id))}
 function usedRecently(id,cls){return actualAssignments(id,cls).some(e=>new Date(e.date).getTime()>Date.now()-30*86400000)}
 function tagMatches(q,label){
@@ -33,21 +33,56 @@ const target=norm(label);if(!target)return true;
 if((q.tags||[]).some(t=>{const v=norm(t);return v===target||(Math.min(v.length,target.length)>=3&&(v.includes(target)||target.includes(v)))}))return true;
 const cid=state.catalogByName.get(target)?.concept_id;return Boolean(cid&&(q.concept_ids||[]).includes(cid))
 }
-function renderAssessmentOptions(){const field=$('assessmentFilter');if(!field||!window.PhysicsConceptAssessment)return;const old=field.value,A=window.PhysicsConceptAssessment,cid=A.resolve($('conceptFilter').value);const available=new Map();for(const q of state.questions.filter(x=>!x.archivedAsDuplicate)){for(const p of A.units(q)){if(cid&&!p.concept_ids.includes(cid))continue;for(const id of p.assessment_ids){available.set(id,(available.get(id)||0)+1)}}}field.innerHTML='<option value="">全部考法</option>'+[...available].map(([id,n])=>'<option value="'+esc(id)+'">'+esc(A.methodNames([id])[0])+'（'+n+'个任务）</option>').join('');field.value=available.has(old)?old:'';}
-function matches(q){if(q.archivedAsDuplicate)return false;if(state.examTypes.length&&!state.examTypes.includes(q.type))return false;if(state.examSelection&&!state.examSelection.conceptIds.some(id=>(q.concept_ids||[]).includes(id)||q.primary_concept_id===id||tagMatches(q,state.catalogById.get(id)?.name||id)))return false;if(state.distributionSelection&&!window.PhysicsBankDistribution.matches(q,state.distributionSelection,{catalogById:state.catalogById,catalogByName:state.catalogByName}))return false;if($('sourceFilter')?.value&&!window.PhysicsQuestionSources.refs(q).some(r=>r.file===$('sourceFilter').value))return false;if($('batchFilter')?.value==='added'&&!state.importSelection?.addedIds?.includes(q.id))return false;const method=$('assessmentFilter')?.value||'',role=$('conceptRoleFilter')?.value||'any';if(window.PhysicsConceptAssessment&&(method||role==='primary'||$('relationFilter').value==='cross')){if(!window.PhysicsConceptAssessment.matches(q,{primary:$('conceptFilter').value,related:$('conceptFilter2').value,assessment:method,primaryOnly:role==='primary',relation:$('relationFilter').value}))return false;}let term=norm($('search').value);if(term&&!norm([q.stem,window.PhysicsQuestionSources?.search(q)||q.source,q.sourceNo,(q.tags||[]).join(' '),(q.concept_ids||[]).map(id=>state.catalogById.get(id)?.name||id).join(' '),window.PhysicsConceptAssessment?.methodNames(q.assessment_ids).join(' ')||'',q.type].join(' ')).includes(term))return false;let a=$('conceptFilter').value,b=$('conceptFilter2').value,m=$('relationFilter').value;if(a&&b){if(m==='any'){if(!tagMatches(q,a)&&!tagMatches(q,b))return false}else if(!tagMatches(q,a)||!tagMatches(q,b))return false}else if(a&&!tagMatches(q,a))return false;else if(b&&!tagMatches(q,b))return false;if(m==='cross'&&q.relation!=='cross')return false;if(m==='parallel'&&!['parallel','options'].includes(q.relation))return false;
+function matchesModule(question,module,primaryOnly=false){
+ if(primaryOnly)return state.catalogById.get(question.primary_concept_id)?.module===module;
+ return (question.concept_ids||[]).some(id=>state.catalogById.get(id)?.module===module)||
+  (question.tags||[]).some(tag=>state.catalogByName.get(norm(tag))?.module===module);
+}
+function renderAssessmentOptions(){const field=$('assessmentFilter');if(!field||!window.PhysicsConceptAssessment)return;const old=field.value,A=window.PhysicsConceptAssessment,cid=A.resolve($('conceptFilter').value);const available=new Map();for(const q of state.questions.filter(x=>!x.archivedAsDuplicate)){for(const p of A.units(q)){if(cid&&!p.concept_ids.includes(cid))continue;const module=$('conceptModule')?.value;if(!cid&&module&&!p.concept_ids.some(id=>state.catalogById.get(id)?.module===module))continue;for(const id of p.assessment_ids){available.set(id,(available.get(id)||0)+1)}}}field.innerHTML='<option value="">全部考法</option>'+[...available].map(([id,n])=>'<option value="'+esc(id)+'">'+esc(A.methodNames([id])[0])+'（'+n+'个任务）</option>').join('');field.value=available.has(old)?old:'';}
+function matches(q){if(q.archivedAsDuplicate)return false;if(state.examTypes.length&&!state.examTypes.includes(q.type))return false;if(state.examSelection&&!state.examSelection.conceptIds.some(id=>(q.concept_ids||[]).includes(id)||q.primary_concept_id===id||tagMatches(q,state.catalogById.get(id)?.name||id)))return false;if(state.distributionSelection&&!window.PhysicsBankDistribution.matches(q,state.distributionSelection,{catalogById:state.catalogById,catalogByName:state.catalogByName}))return false;if($('sourceFilter')?.value&&!window.PhysicsQuestionSources.refs(q).some(r=>r.file===$('sourceFilter').value))return false;if($('batchFilter')?.value==='added'&&!state.importSelection?.addedIds?.includes(q.id))return false;const method=$('assessmentFilter')?.value||'',role=$('conceptRoleFilter')?.value||'any';if(window.PhysicsConceptAssessment&&(method||role==='primary'||$('relationFilter').value==='cross')){if(!window.PhysicsConceptAssessment.matches(q,{primary:$('conceptFilter').value,related:$('conceptFilter2').value,assessment:method,primaryOnly:role==='primary',relation:$('relationFilter').value}))return false;}let term=norm($('search').value);if(term&&!norm([q.stem,window.PhysicsQuestionSources?.search(q)||q.source,q.sourceNo,(q.tags||[]).join(' '),(q.concept_ids||[]).map(id=>state.catalogById.get(id)?.name||id).join(' '),window.PhysicsConceptAssessment?.methodNames(q.assessment_ids).join(' ')||'',q.type].join(' ')).includes(term))return false;const a=$('conceptFilter').value,b=$('conceptFilter2').value,m=$('relationFilter').value;
+const mainModule=$('conceptModule')?.value,relatedModule=$('relatedModule')?.value;
+const active=[a||mainModule,b||relatedModule],checks=[];
+if(active[0])checks.push(a?tagMatches(q,a):matchesModule(q,mainModule,role==='primary'));
+if(active[1])checks.push(b?tagMatches(q,b):matchesModule(q,relatedModule));
+if(checks.length&&!(m==='any'?checks.some(Boolean):checks.every(Boolean)))return false;if(m==='cross'&&q.relation!=='cross')return false;if(m==='parallel'&&!['parallel','options'].includes(q.relation))return false;
 if($('typeFilter').value&&q.type!==$('typeFilter').value)return false;if($('difficultyFilter').value&&q.difficulty!==$('difficultyFilter').value)return false;if($('reviewFilter').value&&q.review!==$('reviewFilter').value)return false;let status=$('usedFilter').value,cls=$('classFilter').value.trim();if(status==='unused'&&actualAssignments(q.id,'').length)return false;if(status==='used'&&!actualAssignments(q.id,'').length)return false;if(status==='recent'&&usedRecently(q.id,cls))return false;return true}
 function mediaSrc(img){return img&&img.useRedraw&&img.redrawPng?img.redrawPng:(img?.data||img?.src||'')}
 function findQuestion(id){return state.questions.find(q=>q.id===id.split('::')[0])}
 function selectedLabel(id){const q=findQuestion(id);if(!q)return '题目不存在';let pi=id.split('::')[1],p=(q.parts||[]).find(x=>x.id===pi);return(q.sourceNo||'')+(p?p.label:'')+' · '+(p?p.stem:q.stem||'').slice(0,36)}
 function addQuestion(id){if(state.basket.includes(id))return tell('这道题已经在试题篮');let parent=id.split('::')[0];if(state.basket.some(x=>x.split('::')[0]===parent&&(x===parent||id===parent)))return tell('不能同时加入整题和该题的某个小问。',true);state.basket.push(id);invalidateWordDownload();renderBasket();tell('已加入试题篮：'+selectedLabel(id))}
 
-function focusConcept(label){
- const select=$('conceptFilter');
- if(!Array.from(select.options||[]).some(o=>o.value===label)){
-   const option=document.createElement('option');option.value=label;option.textContent=label+'（题库标签）';select.appendChild(option);
+function renderConceptOptions(moduleId,conceptId){
+ const module=$(moduleId)?.value||'',field=$(conceptId);
+ if(!field)return;
+ const groups=new Map();
+ if(module)for(const concept of state.catalog){
+  if(concept.module!==module)continue;
+  const chapter=concept.chapter||'其他';
+  if(!groups.has(chapter))groups.set(chapter,[]);
+  groups.get(chapter).push('<option value="'+esc(concept.name)+'">'+esc(concept.name)+'</option>');
  }
- select.value=label;
- for(const id of ['conceptFilter2','typeFilter','difficultyFilter','usedFilter','reviewFilter','assessmentFilter'])if($(id))$(id).value='';if($('conceptRoleFilter'))$('conceptRoleFilter').value='any';renderAssessmentOptions();
+ field.innerHTML='<option value="">'+(module?'全部该类知识点':'先选知识点大类')+'</option>'+
+  [...groups].map(([chapter,options])=>'<optgroup label="'+esc(chapter)+'">'+options.join('')+'</optgroup>').join('');
+ field.disabled=!module;
+ if(moduleId==='conceptModule')$('conceptModuleChoices')?.querySelectorAll('button').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.conceptModule===module)));
+}
+function setMainConcept(label){
+ const select=$('conceptFilter'),concept=state.catalogByName.get(norm(label));
+ if($('conceptModule'))$('conceptModule').value=concept?.module||'';
+ if($('conceptModuleChoices'))renderConceptOptions('conceptModule','conceptFilter');
+ const value=concept?.name||label;
+ if(!Array.from(select.options||[]).some(o=>o.value===value)){
+   const option=document.createElement('option');option.value=value;option.textContent=value+'（题库标签）';select.appendChild(option);
+ }
+ select.disabled=false;
+ select.value=value;
+}
+function focusConcept(label){
+ setMainConcept(label);
+ for(const id of ['relatedModule','typeFilter','difficultyFilter','usedFilter','reviewFilter','assessmentFilter'])if($(id))$(id).value='';
+ if($('relatedModule'))renderConceptOptions('relatedModule','conceptFilter2');else $('conceptFilter2').value='';
+ if($('conceptRoleFilter'))$('conceptRoleFilter').value='any';
+ renderAssessmentOptions();
  $('relationFilter').value='any';$('search').value='';render();
  tell('已筛选知识点：'+label);
 }
@@ -77,7 +112,7 @@ function resetDetailFilters(){
  $('detailSearch').value='';
  window.PhysicsBankInlineDetails?.refreshIfOpen?.();
 }
-const BANK_FILTER_IDS=['search','conceptFilter','conceptFilter2','relationFilter','typeFilter','difficultyFilter','reviewFilter','usedFilter','classFilter','assessmentFilter','conceptRoleFilter','sourceFilter','batchFilter'];
+const BANK_FILTER_IDS=['search','conceptModule','conceptFilter','relatedModule','conceptFilter2','relationFilter','typeFilter','difficultyFilter','reviewFilter','usedFilter','classFilter','assessmentFilter','conceptRoleFilter','sourceFilter','batchFilter'];
 function resetQuestionFilters(){
  state.examSelection=null;state.examTypes=[];
  state.distributionSelection=null;if(typeof location!=='undefined'&&location.search.includes('distribution_')){const url=new URL(location.href);for(const key of [...url.searchParams.keys()])if(key.startsWith('distribution_'))url.searchParams.delete(key);history.replaceState(history.state,'',url)};
@@ -85,6 +120,7 @@ function resetQuestionFilters(){
    const field=$(id);
    if(field)field.value=['relationFilter','conceptRoleFilter'].includes(id)?'any':id==='classFilter'?'801':'';
  }
+ if($('conceptModule')){renderConceptOptions('conceptModule','conceptFilter');renderConceptOptions('relatedModule','conceptFilter2');renderAssessmentOptions();}
  render();
  tell('筛选条件已重置');
 }
@@ -92,7 +128,7 @@ function renderActiveFilters(){
  const host=$('activeFilterSummary');
  if(!host)return;
  const names={
-   search:'关键词',conceptFilter:'主要知识点',conceptFilter2:'关联知识点',
+   search:'关键词',conceptModule:'主要大类',relatedModule:'关联大类',conceptFilter:'主要知识点',conceptFilter2:'关联知识点',
    relationFilter:'知识点关系',typeFilter:'题型',difficultyFilter:'难度',
    reviewFilter:'审核状态',usedFilter:'布置记录',classFilter:'班级',assessmentFilter:'考法',conceptRoleFilter:'角色',sourceFilter:'试卷来源',batchFilter:'导入范围'
  };
@@ -252,9 +288,19 @@ $('activeFilterSummary').addEventListener('click',e=>{
  if(id==='examTypes'){state.examTypes=[];render();return}
  if(id==='exam'){state.examSelection=null;render();return}
  if(id==='distribution'){state.distributionSelection=null;if(typeof location!=='undefined'&&location.search.includes('distribution_')){const url=new URL(location.href);for(const key of [...url.searchParams.keys()])if(key.startsWith('distribution_'))url.searchParams.delete(key);history.replaceState(history.state,'',url)};render();return}if(!BANK_FILTER_IDS.includes(id))return;
- $(id).value=id==='relationFilter'?'any':id==='classFilter'?'801':'';
+ $(id).value=['relationFilter','conceptRoleFilter'].includes(id)?'any':id==='classFilter'?'801':'';
+ if(id==='conceptModule')renderConceptOptions(id,'conceptFilter');
+ if(id==='relatedModule')renderConceptOptions(id,'conceptFilter2');
+ if(id==='conceptModule'||id==='conceptFilter')renderAssessmentOptions();
  render();
 });
+$('conceptModuleChoices')?.addEventListener('click',event=>{
+ const button=event.target.closest('[data-concept-module]');
+ if(!button||($('conceptModule').value===button.dataset.conceptModule&&!$('conceptFilter').value))return;
+ $('conceptModule').value=button.dataset.conceptModule;
+ renderConceptOptions('conceptModule','conceptFilter');renderAssessmentOptions();render();
+});
+$('relatedModule')?.addEventListener('change',()=>{renderConceptOptions('relatedModule','conceptFilter2');render()});
 for(let id of ['search','classFilter'])$(id).addEventListener('input',render);
 for(let id of ['conceptFilter','conceptFilter2','typeFilter','difficultyFilter','usedFilter','relationFilter','reviewFilter','assessmentFilter','conceptRoleFilter','sourceFilter','batchFilter'])$(id)?.addEventListener('change',()=>{if(id==='conceptFilter')renderAssessmentOptions();render()});
 
@@ -476,7 +522,7 @@ async function showPreview(){
    let p=buildPages(chosen==='auto'?'single':chosen);
    let fit=await preparePreview(p),autoSwitched=false;
    if(!fit||state.preview!==p)return null;
-   if(chosen==='auto'&&!fit.fits){
+   if(chosen==='auto'&&!fit.fits&&!p.items.some(item=>window.PhysicsPaperLayout?.prefersSingleColumn?.(item))){
      const single={...fit,p};
      p=buildPages('double');
      const double=await preparePreview(p);
