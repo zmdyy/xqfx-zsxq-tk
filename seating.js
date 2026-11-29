@@ -13,9 +13,11 @@ function buildSeatingProfiles(className, academic) {
         Object.assign({},academic || (seatingModuleInstance?.className===className?seatingModuleInstance.advancedSettings.academic:{}),{currentBatchId:DataPool.currentBatchId}));
 }
 var seatingStore = SeatingData.createStore(AppCore.storage, {
-    getItem: function(key) { return window.localStorage.getItem(key); },
-    setItem: function(key, value) { window.localStorage.setItem(key, value); }
-}, window.location.pathname.replace(/[^/]*$/, ''));
+    getItem: function(key) { return AppCore.storage.workspaceLocalGet(key); },
+    setItem: function(key, value) {
+        if (!AppCore.storage.workspaceLocalSet(key, value)) throw Error('座位数据本地保存失败');
+    }
+});
 var seatingLoadEpoch = 0;
 
 // ============================================================

@@ -8,20 +8,40 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'打印预览验收样例
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch({executablePath:process.env.CHROME_EXECUTABLE,args:['--no-sandbox','--disable-dev-shm-usage']});
  try{
  const page=await browser.newPage({viewport:{width:1440,height:1100}}),errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
- await page.goto('http://127.0.0.1:'+server.address().port+'/question-bank/');await page.waitForFunction(()=>document.querySelector('#conceptFilter').options.length>200);
+ await page.goto('http://127.0.0.1:'+server.address().port+'/question-bank/');await page.waitForSelector('.bank-ws-panel');
+ await page.getByRole('button',{name:'新建学年／年级题库'}).click();
+ await page.fill('#bwy','2026—2027');await page.selectOption('#bwg','八年级');
+ await page.getByRole('button',{name:'创建并进入'}).click();
+ await page.waitForFunction(()=>document.querySelector('#conceptFilter')?.options.length>200);
  const items=[...Array.from({length:4},(_,i)=>q('SHORT'+i,'短题'+i+'：根据图示判断物理现象。')),
  q('LONG',Array.from({length:10},(_,i)=>'题干段'+i+'：登月服由多层结构组成，包括舒适层、保暖层、水冷服、气密限制层和外保护层，请说明其作用。').join('\n'),Array.from({length:24},(_,i)=>'解析段'+i+'：根据已知条件分析物理量，写出关系式，再代入数据并说明计算结果。').join('\n')),
  q('OPTIONS','选择正确说法。\nA. 第一项的文字说明。\n这一段仍是A项的内容。\nB. 第二项的文字说明。 C. 第三项。 D. 第四项。','正确选项为A',{type:'选择题',images:[{data:image('B'),optionLabel:'B'},{data:image('A'),optionLabel:'A'}]}),
  q('TABLE','读取实验数据并填写答题表。\n项目 | 数值\n电压 | \\(U_1=3\\)\n电流 | 0.2 A\n电阻 | 15 Ω','根据数据计算。'),
  q('MANY',Array.from({length:90},(_,i)=>'续页题干'+String(i).padStart(3,'0')+'：根据实验装置分析物理过程，写出物理量之间的关系并说明实验现象。').join('\n'),Array.from({length:80},(_,i)=>'续页答案'+String(i).padStart(3,'0')+'：列出表达式并说明所用的物理规律，核对单位后计算。').join('\n')),
  q('HUGE','不可拆分答题表。\n项目 | 数值\n'+Array.from({length:65},(_,i)=>'实验'+i+' | 待填写').join('\n'))];
- await page.evaluate(qs=>new Promise(resolve=>{const r=indexedDB.open('PhysicsTrainingBankV1');r.onsuccess=()=>{const tx=r.result.transaction('questions','readwrite');qs.forEach(q=>tx.objectStore('questions').put(q));tx.oncomplete=()=>{r.result.close();resolve();};};}),items);await page.reload();await page.waitForSelector('[data-add="LONG"]');
+ await page.evaluate(qs=>new Promise(resolve=>{const r=indexedDB.open(PhysicsBankWorkspace.current().dbName);r.onsuccess=()=>{const tx=r.result.transaction('questions','readwrite');qs.forEach(q=>tx.objectStore('questions').put(q));tx.oncomplete=()=>{r.result.close();resolve();};};}),items);await page.reload();await page.waitForSelector('[data-add="LONG"]');
  const basket=async ids=>{if(await page.locator('#previewDialog').isVisible())await page.click('#previewCloseBtn');const b=page.locator('#clearBasketBtn');await b.click();for(const id of ids)await page.locator('[data-add="'+id+'"]').click();};
  const preview=async layout=>{await page.selectOption('#layout',layout);await page.click('#previewBtn');await page.waitForFunction(()=>document.querySelector('#previewStatus').textContent.includes('采用')||document.querySelector('#previewStatus').textContent.includes('预览失败'));assert.ok(!(await page.locator('#previewStatus').innerText()).includes('预览失败'));};
  const checkBounds=async()=>page.evaluate(()=>[...document.querySelectorAll('.sheet:not(.oversize) .paper-block')].map(b=>{const r=b.getBoundingClientRect(),c=b.closest('.paper-column').getBoundingClientRect();return {id:b.dataset.blockId,contained:r.bottom<=c.bottom+1&&r.right<=c.right+1&&r.top>=c.top-1};}));
  await basket(['SHORT0','SHORT1','SHORT2','SHORT3']);await preview('double');
  let groups=await page.locator('#previewFront .paper-column').evaluateAll(cols=>cols.map(c=>[...c.querySelectorAll('.paper-block')].map(b=>Number(b.dataset.question))));assert.deepEqual(groups,[[1,2],[3,4]],'continuous sequence must replace odd/even assignment');
  assert.ok((await checkBounds()).every(x=>x.contained));
+ await page.click('#previewCloseBtn');
+ await page.click('#clearBasketBtn');
+ assert.equal(await page.locator('#basketCount').innerText(),'0道');
+ await page.click('#previewBtn');
+ await page.waitForFunction(()=>document.querySelector('#previewStatus').textContent.includes('请先添加题目到试题篮'));
+ assert.equal(await page.locator('#printPreview .sheet').count(),0,'clearing the basket clears both old A4 sides');
+ await basket(['SHORT0','SHORT1']);await preview('single');
+ await page.click('#previewCloseBtn');await page.click('#basket [data-remove="0"]');
+ await preview('single');
+ assert.ok(!(await page.locator('#printPreview').innerText()).includes('短题0'));
+ assert.match(await page.locator('#printPreview').innerText(),/短题1/);
+ await page.click('#previewCloseBtn');await page.click('#basket [data-remove="0"]');
+ await page.click('#previewBtn');
+ await page.waitForFunction(()=>document.querySelector('#previewStatus').textContent.includes('请先添加题目到试题篮'));
+ assert.equal(await page.locator('#printPreview .sheet').count(),0,'removing the last item clears both old A4 sides');
+
  await basket(['LONG','OPTIONS','TABLE']);await preview('double');assert.equal(await page.locator('.sheet[data-side="front"]').count(),1);assert.equal(await page.locator('.sheet[data-side="back"]').count(),1);
  groups=await page.locator('#previewFront .paper-column').evaluateAll(cols=>cols.map(c=>[...c.querySelectorAll('[data-question="1"]')].map(b=>b.dataset.blockId)));assert.ok(groups[0].length&&groups[1].length,'one long question may continue into the right column');
  const options=page.locator('#previewFront .paper-block.option');assert.equal(await options.count(),4);assert.ok((await options.filter({has:page.locator('[alt="第2题选项A插图"]')}).innerText()).includes('这一段仍是A项'));

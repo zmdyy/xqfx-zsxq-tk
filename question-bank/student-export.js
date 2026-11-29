@@ -1,5 +1,5 @@
 /* 按学生导出：仅在点“导出 Word”时显示姓名弹窗。
- * 学生名单读取当前浏览器 ScoreAnalysisDB，使用全站同一套拼音检索。
+ * 学生名单读取当前学情工作区，使用全站同一套拼音检索。
  */
 (function(root){
 'use strict';
@@ -11,9 +11,12 @@ const keyOf=e=>[root.StudentNameSearch?.normalizeClassName(e.className)||e.class
 function readBatches(){
  return new Promise((resolve,reject)=>{
    if(!root.indexedDB)return reject(new Error('当前浏览器不支持本地学生名单'));
-   const req=root.indexedDB.open('ScoreAnalysisDB');
+   const core=root.AppCore;
+   const explicit=new URLSearchParams(root.location.search).get('scoreWorkspace');
+   const id=explicit||core.storage.localGet(core.workspaces.recentKey);
+   const req=root.indexedDB.open(id?core.storage.databaseName(id):'ScoreAnalysisDB');
    req.onerror=()=>reject(req.error||new Error('读取成绩数据库失败'));
-   req.onupgradeneeded=()=>{}; // 只读取学生，不写入任何成绩数据
+   req.onupgradeneeded=()=>{req.onerror=()=>resolve([]);req.transaction.abort();};
    req.onsuccess=()=>{
      const db=req.result;
      if(!db.objectStoreNames.contains('batches')){db.close();resolve([]);return}
@@ -22,7 +25,7 @@ function readBatches(){
        try{
          const raw=request.result?.value;
          const batches=raw?(typeof raw==='string'?JSON.parse(raw):raw):[];
-         resolve(Array.isArray(batches)?batches:[]);
+         resolve(Array.isArray(batches)?batches:Array.isArray(batches.batches)?batches.batches:[]);
        }catch(e){reject(new Error('学生名单解析失败：'+e.message))}
      };
      request.onerror=()=>reject(request.error||new Error('学生名单读取失败'));
@@ -31,6 +34,11 @@ function readBatches(){
  });
 }
 async function reloadRoster(){
+ const scoreWorkspace=new URLSearchParams(root.location.search).get('scoreWorkspace');
+ if(scoreWorkspace){
+   const link=$('backToScoreDashboard');
+   if(link){const url=new URL(link.href);url.searchParams.set('workspace',scoreWorkspace);link.href=url.href;}
+ }
  const tip=$('exportStudentHint');
  if(tip)tip.textContent='正在读取已有成绩批次中的学生姓名…';
  try{

@@ -35,7 +35,11 @@ document.addEventListener('click',event=>{
  try{
   const context=contextFor(item);if(!context.targets.length)throw Error('未找到可用的知识点标注，请重新打开错题本。');
   const token=crypto.randomUUID();WrongQuestionRecommendations.saveContext(localStorage,context,token);
-  const a=document.createElement('a');a.href='question-bank/index.html?practice_context='+encodeURIComponent(token);a.target='_blank';a.rel='noopener';a.click();
+  const url=new URL('question-bank/index.html',location.href);
+  url.searchParams.set('practice_context',token);
+  const workspace=root.AppCore?.storage.workspaceId();
+  if(workspace)url.searchParams.set('scoreWorkspace',workspace);
+  const a=document.createElement('a');a.href=url.href;a.target='_blank';a.rel='noopener';a.click();
  }catch(e){showAlert('打开推荐练习失败：'+e.message);}
 });
 window.NotebookPractice={decorate,contextFor};
