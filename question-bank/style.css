@@ -381,8 +381,8 @@ button[data-notebook-practice]:disabled{opacity:.65;cursor:default}
 
 .bank-query-group-knowledge{align-items:start}
 .bank-knowledge-controls{min-width:0;position:relative}
-.bank-module-choices{display:flex;flex-wrap:wrap;gap:6px;padding:10px;border-bottom:1px solid #dbe3ee}
-.bank-module-choices button{background:var(--surface,#fff);color:#294866;border:1px solid #b8cadb;border-radius:6px;padding:5px 10px;min-height:32px}
+.bank-module-choices{display:flex;flex-direction:column;gap:4px;padding:8px;border-right:1px solid #dbe3ee;background:#f5f8fc}
+.bank-module-choices button{background:transparent;color:#294866;border:0;border-radius:5px;padding:4px 7px;min-height:29px;text-align:left}
 .bank-module-choices button[aria-pressed="true"]{background:#245a85;color:#fff;border-color:#245a85}
 
 .bank-concept-field { min-width:0; color:#5a6d82; font-size:12px; font-weight:600; }
@@ -402,13 +402,17 @@ button[data-notebook-practice]:disabled{opacity:.65;cursor:default}
 .bank-concept-picker summary span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .bank-concept-picker summary:focus-visible, .bank-concept-panel button:focus-visible { outline:2px solid #377aa9; outline-offset:1px; }
 .bank-concept-panel {
-  position:absolute; inset-inline:0; z-index:35; margin-top:5px; background:#fff; color:#23384c;
+  position:absolute; left:0; z-index:35; margin-top:5px; background:#fff; color:#23384c;
+  display:grid;grid-template-columns:106px minmax(0,1fr);width:min(420px,100%);overflow:hidden;
   border:1px solid #b8cadb; border-radius:8px; box-shadow:0 10px 26px #132f4829;
 }
-.bank-concept-options { max-height:min(44dvh,340px); overflow:auto; padding:8px 10px; overscroll-behavior:contain; }
+.bank-concept-picker:not([open]) .bank-concept-panel{display:none}
+.bank-concept-options { max-height:min(50dvh,320px); min-height:0; overflow:auto; padding:8px 10px; overscroll-behavior:contain; }
+.bank-concept-guide{padding:6px 8px;margin:4px 0;color:#60738a}
+.bank-result-tail{height:1px}
 .bank-concept-section { margin:7px 0 9px; }
 .bank-concept-section h4 { margin:0 0 4px; font-size:12px; color:#45657f; }
-.bank-concept-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr)); gap:4px; }
+.bank-concept-list { display:grid; gap:2px; }
 .bank-concept-options button {
   padding:7px 8px; border:0; border-radius:5px; background:#fff; color:#23384c; font-size:13px;
   font-weight:400; text-align:left; min-height:32px; overflow-wrap:anywhere;
@@ -416,3 +420,6 @@ button[data-notebook-practice]:disabled{opacity:.65;cursor:default}
 .bank-concept-options button:hover { background:#eef5fa; color:#204f75; }
 .bank-concept-options button[aria-pressed="true"] { background:#e1effa; color:#184d77; font-weight:700; }
 .bank-concept-all { width:100%; }
+
+.te-image-placement{width:100%;min-width:0}
+.te-image-placement select{width:100%;min-width:0;max-width:100%}
