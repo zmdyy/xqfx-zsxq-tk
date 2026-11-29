@@ -36,7 +36,7 @@ function readBatches(){
 async function reloadRoster(){
  const scoreWorkspace=new URLSearchParams(root.location.search).get('scoreWorkspace');
  if(scoreWorkspace){
-   const link=document.querySelector('.topbar a[href^="../index.html"]');
+   const link=$('backToScoreDashboard');
    if(link){const url=new URL(link.href);url.searchParams.set('workspace',scoreWorkspace);link.href=url.href;}
  }
  const tip=$('exportStudentHint');

@@ -104,6 +104,16 @@ async function sourceZip(){
   assert.deepEqual(await page.evaluate(()=>DataPool.batches.map(b=>b.id)),['existing']);
   assert.deepEqual(await page.evaluate(()=>seatingStore.classes()),['08班']);
   assert.equal(await page.evaluate(()=>seatingStore.lastClass()),'08班');
+  const restored = (await page.evaluate(()=>AppCore.workspaces.list())).find(ws=>ws.restoredFromBackup);
+  const bank=await context.newPage();
+  await bank.goto(base+'question-bank/?scoreWorkspace='+encodeURIComponent(restored.id));
+  await bank.getByRole('button',{name:'新建学年／年级题库'}).click();
+  await bank.fill('#bwy','2026—2027');
+  await bank.selectOption('#bwg','九年级');
+  await bank.getByRole('button',{name:'创建并进入'}).click();
+  await bank.waitForFunction(()=>window.StudentPracticeExport?.searchRoster('九年级样本').length===1);
+  assert.equal(new URL(await bank.locator('#backToScoreDashboard').getAttribute('href')).searchParams.get('workspace'),restored.id);
+
   const legacy=await page.evaluate(async()=>{
    const db=await FullDataBackup.dumpDB('ScoreAnalysisDB');
    return JSON.parse(db.stores[0].rows[0].value.value).map(batch=>batch.id);
