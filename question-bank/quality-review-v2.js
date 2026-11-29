@@ -7,6 +7,7 @@ const TYPES=['选择题','填空题','作图题','实验题','计算题','综合
 const TASKS=['选项判断','填空','作图/连线','实验探究','计算','数据或图像处理','综合情境'];
 const STATUS={pending:'待核查',repair:'待修复',dismissed:'疑点已排除',modified:'已修改待复核',awaitingAcceptance:'修复待验收',stale:'内容改变待核验',approved:'已核查',resolved:'已处理',discuss:'待讨论'};
 let api,mode='overview',scope='risks',query='',id='',peerId='',queue=[],diag=new Map(),dupes=new Map(),drawer=false,selectedIssue='',message='',saving=false;
+let exportingQueue=false;
 let reviewActive=false,homeView=null,routeWork=Promise.resolve(),reviewVersion=null,returningHome=false;
 const D=()=>root.PhysicsQualityDiagnostics;
 const normalize=s=>D().norm(s);
@@ -203,6 +204,7 @@ function render(){
  $('qrList').innerHTML=items.map(q=>'<button data-id="'+esc(q.id)+'" class="'+(q.id===id?'active':'')+'" title="'+esc(root.PhysicsQuestionSources?.search(q)||q.source||'')+'"><b>'+esc(root.PhysicsQuestionSources?.title(q)||q.source||q.id)+'</b><small>第'+esc(q.sourceNo||'?')+'题 · '+esc(q.type||'其他')+'</small><small>'+esc((q.stem||'').slice(0,55))+'</small></button>').join('')||'<p class="qr-empty">没有符合条件的题目</p>';
  $('qrCount').textContent=pos<0?'0 / 0':'第 '+(pos+1)+' / '+queue.length+' 题';
  $('qrQueueBadge').textContent='('+queue.length+'道)';
+ $('qrExportQueue').disabled=exportingQueue||!queue.length;
  $('qrPrevious').disabled=pos<=0;$('qrFollowing').disabled=pos<0||pos===queue.length-1;
  rendered();
 }
@@ -308,6 +310,33 @@ async function exportExcel(){
   message='已导出'+result.count+'项修改（仅元数据，无题图），发送此Excel即可';rendered();
  }catch(e){message='导出失败：'+e.message;rendered()}finally{button.disabled=false}
 }
+async function exportCurrentQueue(){
+ if(exportingQueue||!queue.length)return;
+ const button=$('qrExportQueue'),status=$('qrExportStatus');
+ const category=Object.fromEntries(MODES)[mode],scopeLabel=$('qrScope').selectedOptions[0].textContent;
+ const rows=queue.map(question=>({question,diagnostics:issues(question,mode)}));
+ const filter={category:mode,categoryLabel:category,scope,scopeLabel};
+ exportingQueue=true;button.disabled=true;
+ status.textContent='正在打包 '+rows.length+' 道题…';
+ button.textContent='正在打包…';
+ try{
+  const result=await root.PhysicsQualityExport.createQueue(rows,filter);
+  const date=new Date().toISOString().slice(0,10);
+  const url=URL.createObjectURL(result.blob),link=document.createElement('a');
+  link.href=url;
+  link.download='题库核验_'+category+'_'+result.questionCount+'道_'+date+'.zip';
+  document.body.appendChild(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+  status.textContent='已发起下载 '+result.questionCount+' 道题。'+
+   (result.missingImages?' '+result.missingImages+' 张图片无法读取，已在相应题目中标注。':'');
+ }catch(error){
+  status.textContent='导出失败：'+(error.message||error);
+ }finally{
+  exportingQueue=false;
+  button.disabled=!queue.length;
+  button.textContent='导出当前列表';
+ }
+}
 function homeUrl(){return location.pathname+location.search;}
 function reviewState(returnUrl){return {...history.state,physicsReviewRoute:{returnUrl}};}
 function openReviewRoute(){
@@ -397,6 +426,7 @@ function init(options){
   if(e.target.closest('[data-save-all]')){await save();return}
  });
  $('qrExport').addEventListener('click',exportExcel);
+ $('qrExportQueue').addEventListener('click',exportCurrentQueue);
  queueRoute();
 }
 root.PhysicsQualityReview={init,refresh:render,audit,overall,signature,pairDecision};

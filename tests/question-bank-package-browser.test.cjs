@@ -33,6 +33,87 @@ const q=(id,stem)=>({id,stem,answer:'原答案',source:'资源校验样例.docx'
  for(const [name,buffer,restore] of [['原子更新.zip',badUpdate.blob,false],['原子恢复.zip',badRestore.blob,true],['原子添加.json',Buffer.from(JSON.stringify(failures)),false]]){
   await preview({name,mimeType:name.endsWith('.zip')?'application/zip':'application/json',buffer});if(restore)await page.selectOption('[data-backup-mode]','restore');await page.click('#bmApply');await page.waitForFunction(()=>document.querySelector('#bmImportStatus').textContent.startsWith('部分处理未完成'));assert.equal((await read('questions')).length,3);assert.ok(!(await read('events')).some(e=>e.id==='FAIL-EVENT'));assert.equal((await read('settings')).find(s=>s.id==='bankVersionV2').value,'20261014-unified');await page.click('[data-bm-close="bankImportDialog"]');
  }
+ // The audit list renders 40 cards per page, but the export must use its full filtered queue.
+ const reviewQuestions=Array.from({length:153},(_,i)=>{
+   const name='QUEUE-'+String(i+1).padStart(3,'0');
+   return {...q(name,'核验样题 '+name+(i>0&&i<8?'，如图所示。':'')),answer:'',tags:['杠杆']};
+ });
+ const placement={kind:'option',label:'B'};
+ reviewQuestions[0].images=[
+   {data:png,useRedraw:true,redrawPng:blue,optionLabel:'B',placement,repair:{candidateData:png,status:'pending'}},
+   {data:blue,sourcePlacement:{kind:'paragraph',text:reviewQuestions[0].stem}}
+ ];
+ reviewQuestions[0].teacherHistoryV1=[{note:'ONLY-TEACHER-HISTORY'}];
+ reviewQuestions[8].images=[{data:'data:image/png;base64,%%%'}];
+ const complete={...q('QUEUE-COMPLETE','完整配图题，公式为\\(F_1=2\\,N\\)。'),
+   answer:'【答案】2 N\n【解析】利用杠杆平衡条件。',answerImages:[{data:png}]};
+ await page.evaluate(qs=>new Promise(resolve=>{
+   const request=indexedDB.open(PhysicsBankWorkspace.current().dbName);
+   request.onsuccess=()=>{
+     const tx=request.result.transaction('questions','readwrite');
+     qs.forEach(q=>tx.objectStore('questions').put(q));
+     tx.oncomplete=()=>{request.result.close();resolve();};
+   };
+ }),[...reviewQuestions,complete]);
+ await page.reload();await page.waitForSelector('[data-add]');await page.locator('#qualityReviewBtn').evaluate(b=>b.click());
+ await page.waitForSelector('#qualityReviewDialog[open]');
+ const exportQueue=page.getByRole('button',{name:'导出当前列表',exact:true});
+ async function getQueueZip(category,count){
+   const waiting=page.waitForEvent('download');
+   await exportQueue.click();
+   const file=await waiting;
+   assert.match(file.suggestedFilename(),new RegExp('^题库核验_'+category+'_'+count+'道_.*\\.zip$'));
+   const zip=await JSZip.loadAsync(fs.readFileSync(await file.path()),{checkCRC32:true});
+   const raw=await zip.file('questions.json').async('text');
+   return {zip,raw,data:JSON.parse(raw)};
+ }
+ const beforeQueueExport=await Promise.all(['questions','events','settings'].map(read));
+ await page.locator('[data-dim="answer"]').click();
+ assert.match(await page.locator('[data-dim="answer"]').innerText(),/153道待关注/);
+ assert.equal(await page.locator('#qrList [data-id]').count(),40);
+ const answerQueue=await getQueueZip('答案',153);
+ assert.equal(answerQueue.data.questionCount,153);
+ assert.deepEqual(answerQueue.data.questions.map(q=>q.id),reviewQuestions.map(q=>q.id));
+ assert.equal(answerQueue.data.filter.category,'answer');
+ assert.equal(answerQueue.data.filter.scope,'risks');
+ const exported=answerQueue.data.questions[0];
+ assert.equal(exported.stem,reviewQuestions[0].stem);
+ assert.equal(exported.answer,'');
+ assert.equal(exported.revision,1);
+ assert.equal(exported.diagnostics[0].type,'缺少答案');
+ assert.deepEqual(exported.images[0].placement,placement);
+ assert.equal(exported.images[0].path,exported.images[1].path);
+ assert.equal(await answerQueue.zip.file(exported.images[0].path).async('text'),decodeURIComponent(blue.split(',')[1]));
+ assert.equal(answerQueue.data.imageCount,1);
+ assert.deepEqual(answerQueue.data.questions[8].images,[{path:null,status:'unavailable'}]);
+ assert.match(await page.locator('#qrExportStatus').innerText(),/1 张图片无法读取/);
+ assert.doesNotMatch(answerQueue.raw,/ONLY-TEACHER-HISTORY|PACK-EVENT|teacher-draft|data:image/);
+
+ await page.locator('[data-dim="image"]').click();
+ assert.match(await page.locator('[data-dim="image"]').innerText(),/9道待关注/);
+ await page.fill('#qrSearch','QUEUE-');
+ const imageQueue=await getQueueZip('图片',8);
+ assert.deepEqual(imageQueue.data.questions.map(q=>q.id),reviewQuestions.slice(0,8).map(q=>q.id));
+ assert.equal(imageQueue.data.questions[0].diagnostics[0].type,'图片修复候选待确认');
+ const comparison=imageQueue.data.questions[0].images[0];
+ assert.equal(comparison.originalPath,comparison.candidatePath);
+ assert.notEqual(comparison.originalPath,comparison.path);
+ assert.deepEqual(await imageQueue.zip.file(comparison.candidatePath).async('nodebuffer'),Buffer.from(png.split(',')[1],'base64'));
+
+ await page.locator('[data-dim="answer"]').click();
+ await page.fill('#qrSearch','QUEUE-COMPLETE');
+ assert.equal(await exportQueue.isDisabled(),true);
+ await page.selectOption('#qrScope','all');
+ const filteredQueue=await getQueueZip('答案',1);
+ assert.deepEqual(filteredQueue.data.questions.map(q=>q.id),[complete.id]);
+ const fullQ=filteredQueue.data.questions[0];
+ assert.equal(fullQ.stem,complete.stem);
+ assert.equal(fullQ.answer,complete.answer);
+ assert.deepEqual(await filteredQueue.zip.file(fullQ.answerImages[0].path).async('nodebuffer'),Buffer.from(png.split(',')[1],'base64'));
+ await page.setViewportSize({width:390,height:844});
+ assert.ok(await exportQueue.isVisible());
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ assert.deepEqual(await Promise.all(['questions','events','settings'].map(read)),beforeQueueExport,'queue export is read-only');
  assert.deepEqual(errors,[]);console.log('PASS: real V2 download/dedup, diagram export, empty-bank restore of images/history/drafts/events, protected update, missing-resource rejection, image-only updates and atomic rollback for add/update/restore');
  }finally{await browser.close();server.close()}
 })().catch(e=>{console.error(e);process.exitCode=1;server.close()});
