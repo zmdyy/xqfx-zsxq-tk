@@ -105,12 +105,30 @@ async function createDocx(options){
      if(hi>limitHeight){hi=limitHeight;inches=hi*w/h}
      return pictureXml(rid,++docPr,Math.round(inches*914400),Math.round(hi*914400));
  }
+ async function renderPictureOptions(block, prefix, keep, after) {
+   const width=Math.floor(columnWidth/block.choices.length);
+   const labelWidth=prefix?680:340;
+   const grid=block.choices.map(()=>'<w:gridCol w:w="'+labelWidth+'"/><w:gridCol w:w="'+(width-labelWidth)+'"/>').join('');
+   const cell=(size, content)=>'<w:tc><w:tcPr><w:tcW w:w="'+size+'" w:type="dxa"/><w:tcMar><w:left w:w="0" w:type="dxa"/><w:right w:w="90" w:type="dxa"/></w:tcMar><w:vAlign w:val="center"/></w:tcPr>'+content+'</w:tc>';
+   let cells='';
+   for (const [i,choice] of block.choices.entries()) {
+     const line=paragraph((i===0?prefix:'')+choice.text,{keep:true,after,size:22});
+     const picture=await addPicture(choice.images[0],width-labelWidth-110,block.choices.length>1||double?1.81:2.13);
+     const figure='<w:p><w:pPr>'+(keep?'<w:keepNext/>':'')+'<w:keepLines/><w:spacing w:after="'+after+'"/></w:pPr>'+picture+'</w:p>';
+     cells+=cell(labelWidth,line)+cell(width-labelWidth,figure);
+   }
+   return '<w:tbl><w:tblPr><w:tblW w:w="'+columnWidth+'" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>'+grid+'</w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr>'+cells+'</w:tr></w:tbl>';
+ }
  async function renderBlocks(blocks,num){
    let xml='';
    for(const block of blocks){
      num=block.questionNumber||num;
      const prefix=block.first?num+'. ':'';
      const images=block.images||[],gallery=images.length>1,after=block.last?150:80,keep=Boolean(block.keepWithNext);
+     if(block.kind==='picture-options'){
+       xml+=await renderPictureOptions(block,prefix,keep,after);
+       continue;
+     }
      if(block.kind==='table'){
        if(prefix)xml+=paragraph(prefix,{keep:true,after:50,size:22});
        xml+=smallTable(block.rows,columnWidth,images.length>0||keep);
@@ -137,7 +155,7 @@ async function createDocx(options){
  }
  async function renderItem(item,num,isAnswer){
    const blocks=PL.itemBlocks(item,num,isAnswer,options);
-   if(blocks.some(block=>block.images?.length)&&blocks.length>1){
+   if(blocks.some(block=>block.images?.length||block.kind==='picture-options')&&blocks.length>1){
      const heights=await Promise.all(blocks.map(block=>measureBlock(block,columnWidth/20)));
      if(heights.reduce((sum,height)=>sum+height,0)<=535)blocks.slice(0,-1).forEach(block=>{block.keepWithNext=true;});
    }
@@ -151,12 +169,15 @@ async function createDocx(options){
   let height=0;
   if(block.kind==='table')height=block.rows.reduce((sum,row)=>sum+Math.max(...row.map(t=>textHeight(t,width/Math.max(1,row.length)-12)),18)+9,0);
   else if(block.text!==undefined)height=textHeight(block.text,width-15)+9;
-  const images=block.images||[],step=images.length>1?2:1;
+  const images=block.choices?.map(choice=>choice.images[0])||block.images||[],step=images.length>1?2:1;
   for(let i=0;i<images.length;i+=step){
    const row=images.slice(i,i+step);
    const heights=await Promise.all(row.map(async image=>{
     const d=await dimensions(image.src);
-    return Math.min(row.length===2?(double?119:136):(double?140:191),Math.min((width-8)/row.length,(Number(image.displayWidth)||d.w)*.75)*d.h/d.w);
+    const optionsRow=block.kind==='picture-options';
+    const available=(width-8)/row.length-(optionsRow?20:0);
+    const heightLimit=optionsRow?(double||row.length===2?130:153):(row.length===2?(double?119:136):(double?140:191));
+    return Math.min(heightLimit,Math.min(available,(Number(image.displayWidth)||d.w)*.75)*d.h/d.w);
    }));
    height+=Math.max(...heights)+12;
   }

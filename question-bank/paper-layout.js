@@ -51,11 +51,39 @@ function selectAnswerSections(text,extras=[]){
  marks.forEach((m,i)=>{if(allowed.has(m[1]))pieces.push(text.slice(m.index,marks[i+1]?.index??text.length));});
  return pieces.join('').trim()||'本题仅有未勾选的答案栏目，请勾选对应栏目后导出。';
 }
+function imageOptionLabels(details, mapping, count) {
+ const labels = Array.from({length:count}, (_, i) => {
+  const info = details[i] || {};
+  const explicit = String(info.optionLabel||'').trim().toUpperCase().replace(/[.．、:：)）]/g,'');
+  return explicit || Object.keys(mapping).find(label=>Array.isArray(mapping[label])&&mapping[label].includes(info.sourceIndex??i)) || '';
+ });
+ return labels;
+}
+
+function pictureOptionRows(blocks, layout) {
+ const rows = [];
+ const pairedWidth=(settings.widthMm-2*settings.sideMm)*96/25.4/2-30;
+ const fitsPair=choice=>!(Number(choice.images[0].displayWidth)>pairedWidth);
+ for (const block of blocks) {
+  const pictureOnly = block.kind==='option' && block.images?.length===1 && /^[A-D][.．、:：)）]$/.test(block.text);
+  if (!pictureOnly) {
+   rows.push(block);
+   continue;
+  }
+  const previous = rows.at(-1);
+  if (layout!=='double' && previous?.kind==='picture-options' && previous.choices.length===1 &&
+      fitsPair(previous.choices[0]) && fitsPair(block)) previous.choices.push(block);
+  else rows.push({kind:'picture-options',choices:[block]});
+ }
+ return rows;
+}
+
 function itemBlocks(item,num,answerSide=false,options={}){
  const raw=(answerSide?selectAnswerSections(item.answer,options.answerSections):fillBlanks(item.stem)).replace(/^\s*\d{1,3}(?:[．、]|\.(?!\d))\s*/,''),blocks=answerSide?paragraphs(raw):splitOptions(paragraphs(raw),/选择/.test(item.q?.type||''));
  if(!blocks.length)blocks.push({kind:'paragraph',text:answerSide?'答案待核对':'题干缺失'});
  const sources=answerSide?item.answerImages||[]:item.images||[],details=answerSide?item.answerImageDetails||[]:item.imageDetails||[];
  const optionLabels='ABCD',unbound=[];
+ const imageLabels=answerSide?[]:imageOptionLabels(details,item.optionImageIndexes||{},sources.length);
  let optionGroup=null;
  if(!answerSide&&sources.length){
   const tableHasOptionHeadings=blocks.some(b=>b.kind==='table'&&optionLabels.split('').every((label,i)=>
@@ -70,21 +98,32 @@ function itemBlocks(item,num,answerSide=false,options={}){
   while(blocks.length&&blocks.at(-1).kind==='paragraph'&&/^(?:[A-D][.．、:：)）]\s*)+$/.test(blocks.at(-1).text)){
    blanks.unshift(...[...blocks.pop().text.matchAll(/[A-D][.．、:：)）]/g)].map(m=>m[0]));
   }
-  if(blanks.length){
-   optionGroup={kind:'option-group',text:blanks.join('　'),images:[]};
-   blocks.push(optionGroup);
+  if (blanks.length) {
+   const markers=blanks.map(text=>text[0]).join('');
+   // The legacy document lists one picture per A–D placeholder in source order.
+   // Only infer this order when all four pictures and markers are present and consistent.
+   const ordered=!tableHasOptionHeadings&&markers===optionLabels&&sources.length===optionLabels.length&&
+       imageLabels.every((label,i)=>!label||label===markers[i]);
+   if (ordered) imageLabels.splice(0,imageLabels.length,...markers);
+   if (!tableHasOptionHeadings&&imageLabels.some(label=>label&&markers.includes(label))) {
+    for (const text of blanks) blocks.push({kind:'option',label:text[0],text});
+   } else {
+    optionGroup={kind:'option-group',text:blanks.join('　'),images:[]};
+    blocks.push(optionGroup);
+   }
   }
  }
  sources.forEach((src,i)=>{
-  const info=details[i]||{},specified=String(info.optionLabel||'').toUpperCase().replace(/[.．、:：)）]/g,''),map=item.optionImageIndexes||{},mapped=Object.keys(map).find(k=>Array.isArray(map[k])&&map[k].includes(info.sourceIndex??i)),label=specified||mapped;
-  const option=!answerSide&&label?blocks.find(b=>b.kind==='option'&&b.label===label):null;
+  const info=details[i]||{},label=imageLabels[i];
+  const option=label?blocks.find(b=>b.kind==='option'&&b.label===label):null;
   const image={src,displayWidth:info.displayWidth,sourceIndex:info.sourceIndex??i};
   if(option){option.images??=[];option.images.push(image);}
   else if(optionGroup)optionGroup.images.push(image);
   else unbound.push(image);
  });
  for(let i=0;i<unbound.length;i+=2)blocks.push({kind:'image',images:unbound.slice(i,i+2)});
- return blocks.map((b,i)=>({...b,number:num,itemId:item.id,index:i,first:i===0,last:i===blocks.length-1,id:'q'+num+'b'+i,answerSide}));
+ const rows=pictureOptionRows(blocks,options.layout);
+ return rows.map((b,i)=>({...b,number:num,itemId:item.id,index:i,first:i===0,last:i===rows.length-1,id:'q'+num+'b'+i,answerSide}));
 }
 function prefersSingleColumn(item){
  return [false,true].some(answer=>{
@@ -94,11 +133,15 @@ function prefersSingleColumn(item){
 }
 function renderBlock(block,math=root.PhysicsMathContent){
  const inline=t=>math?math.inline(t):esc(t),number=block.first?'<b class="paper-number">'+block.number+'.</b> ':'';
+ const picture=(im,label)=>'<img alt="第'+block.number+'题'+(label?'选项'+esc(label):'')+'插图" src="'+esc(im.src)+'"'+
+   (im.displayWidth?' style="max-width:min(100%,'+Math.max(80,Math.min(1200,Number(im.displayWidth)||320))+'px)"':'')+'>';
  let content='';
- if(block.kind==='table')content=number+'<table class="paper-data-table">'+block.rows.map((row,i)=>'<tr>'+row.map(c=>'<'+(i?'td':'th')+'>'+inline(c)+'</'+(i?'td':'th')+'>').join('')+'</tr>').join('')+'</table>';
+ if(block.kind==='picture-options')content='<div class="paper-picture-options'+(block.choices.length>1?' paired':'')+'">'+
+   block.choices.map((choice,i)=>'<div class="paper-picture-option" data-option="'+esc(choice.label)+'"><span class="paper-picture-label">'+(!i?number:'')+esc(choice.text)+'</span>'+picture(choice.images[0],choice.label)+'</div>').join('')+'</div>';
+ else if(block.kind==='table')content=number+'<table class="paper-data-table">'+block.rows.map((row,i)=>'<tr>'+row.map(c=>'<'+(i?'td':'th')+'>'+inline(c)+'</'+(i?'td':'th')+'>').join('')+'</tr>').join('')+'</table>';
  else if(block.text!==undefined)content='<div class="paper-text">'+number+inline(block.text)+'</div>';
  else content=number;
- if(block.images?.length)content+='<div class="images'+(block.images.length>1?' gallery':'')+'">'+block.images.map(im=>'<img alt="第'+block.number+'题'+(block.label?'选项'+block.label:'')+'插图" src="'+esc(im.src)+'"'+(im.displayWidth?' style="max-width:min(100%,'+Math.max(80,Math.min(1200,Number(im.displayWidth)||320))+'px)"':'')+'>').join('')+'</div>';
+ if(block.images?.length)content+='<div class="images'+(block.images.length>1?' gallery':'')+'">'+block.images.map(im=>picture(im,block.label)).join('')+'</div>';
  return '<div class="paper-block '+block.kind+(block.first?' question-start':'')+(block.last?' question-end':'')+'" data-block-id="'+block.id+'" data-question="'+block.number+'" data-kind="'+block.kind+'"'+(block.label?' data-option="'+esc(block.label)+'"':'')+'>'+content+'</div>';
 }
 function feedbackRows(answer=false){return answer?[['核对后：□ 能独立重做　□ 看懂但有困难　□ 需要教师讲解']]:[
@@ -107,7 +150,7 @@ function feedbackRows(answer=false){return answer?[['核对后：□ 能独立�
  ['针对性：□ 正好练到　□ 部分相关　□ 不太适合'],
  ['困难：□ 题图　□ 规律　□ 步骤衔接　□ 作图表达　□ 其他：________']
 ];}
-const style=`.sheet,.sheet *{box-sizing:border-box}.paper.sheet,.sheet{background:white;color:#111;font:${settings.fontPt}pt "Microsoft YaHei",SimSun,sans-serif;width:${settings.widthMm}mm;height:${settings.heightMm}mm;padding:${settings.topMm}mm ${settings.sideMm}mm ${settings.bottomMm}mm;position:relative;display:flex;flex-direction:column;overflow:visible;flex-shrink:0;page-break-after:always}.sheet:last-child{page-break-after:auto}.sheet h2{text-align:center;font-size:17pt;margin:0 0 5mm}.sheet .meta{text-align:center;font-size:10pt;border-bottom:1px solid #888;padding-bottom:4mm;margin-bottom:5mm}.sheet .questions{display:grid;grid-template-columns:minmax(0,1fr);gap:${settings.gapMm}mm;flex:1 1 0;min-height:0;align-items:stretch}.sheet .questions.double{grid-template-columns:repeat(2,minmax(0,1fr))}.sheet .paper-column{display:flex;flex-direction:column;min-width:0;min-height:0}.sheet .paper-block{flex-shrink:0;min-width:0;break-inside:avoid;page-break-inside:avoid;margin:0 0 3mm;overflow-wrap:anywhere}.sheet .question-start:not(:first-child){margin-top:2mm}.sheet .question-end{margin-bottom:5mm}.sheet .paper-text{white-space:pre-wrap;line-height:1.58}.sheet .images{display:grid;justify-items:center;align-items:center;gap:2.5mm;margin:1.5mm 0}.sheet .images img{max-width:100%;max-height:67mm;width:auto;height:auto;object-fit:contain}.sheet .double .images img{max-height:49.5mm}.sheet .gallery{grid-template-columns:repeat(2,minmax(0,1fr))}.sheet .gallery img{max-height:48mm}.sheet .double .gallery img{max-height:42mm}.sheet .paper-data-table{border-collapse:collapse;width:100%;table-layout:fixed;line-height:1.5}.sheet .paper-data-table td,.sheet .paper-data-table th{border:1px solid #999;padding:1.5mm;white-space:pre-wrap;overflow-wrap:anywhere}.sheet .feedback-slot{flex:none;padding-top:4mm}.sheet .feedback{width:100%;border-collapse:collapse;font-size:9pt;margin:0}.sheet .feedback td,.sheet .feedback th{border:1px solid #aaa;padding:2mm;text-align:left}.sheet .foot{position:static;flex:none;width:100%;display:flex;justify-content:space-between;color:#666;font-size:9pt;padding-top:3mm;gap:5mm}.sheet .foot span:last-child{white-space:nowrap}.paper.sheet.oversize,.sheet.oversize{height:auto;min-height:${settings.heightMm}mm}.sheet.oversize .questions{flex:none}.sheet .page-warning{font-size:9pt;color:#a12c22;margin:0 0 2mm}.sheet .page-warning[hidden]{display:none}@media print{.sheet{box-shadow:none!important;margin:0!important}.sheet-container{display:block;max-height:none;overflow:visible;padding:0}@page{size:A4;margin:0}}`;
+const style=`.sheet,.sheet *{box-sizing:border-box}.paper.sheet,.sheet{background:white;color:#111;font:${settings.fontPt}pt "Microsoft YaHei",SimSun,sans-serif;width:${settings.widthMm}mm;height:${settings.heightMm}mm;padding:${settings.topMm}mm ${settings.sideMm}mm ${settings.bottomMm}mm;position:relative;display:flex;flex-direction:column;overflow:visible;flex-shrink:0;page-break-after:always}.sheet:last-child{page-break-after:auto}.sheet h2{text-align:center;font-size:17pt;margin:0 0 5mm}.sheet .meta{text-align:center;font-size:10pt;border-bottom:1px solid #888;padding-bottom:4mm;margin-bottom:5mm}.sheet .questions{display:grid;grid-template-columns:minmax(0,1fr);gap:${settings.gapMm}mm;flex:1 1 0;min-height:0;align-items:stretch}.sheet .questions.double{grid-template-columns:repeat(2,minmax(0,1fr))}.sheet .paper-column{display:flex;flex-direction:column;min-width:0;min-height:0}.sheet .paper-block{flex-shrink:0;min-width:0;break-inside:avoid;page-break-inside:avoid;margin:0 0 3mm;overflow-wrap:anywhere}.sheet .question-start:not(:first-child){margin-top:2mm}.sheet .question-end{margin-bottom:5mm}.sheet .paper-text{white-space:pre-wrap;line-height:1.58}.sheet .images{display:grid;justify-items:center;align-items:center;gap:2.5mm;margin:1.5mm 0}.sheet .images img{max-width:100%;max-height:67mm;width:auto;height:auto;object-fit:contain}.sheet .double .images img{max-height:49.5mm}.sheet .gallery{grid-template-columns:repeat(2,minmax(0,1fr))}.sheet .gallery img{max-height:48mm}.sheet .double .gallery img{max-height:42mm}.sheet .paper-picture-options{display:grid;grid-template-columns:minmax(0,1fr);gap:5mm}.sheet .paper-picture-options.paired{grid-template-columns:repeat(2,minmax(0,1fr))}.sheet .paper-picture-option{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:1.8mm;min-width:0}.sheet .paper-picture-label{white-space:nowrap}.sheet .paper-picture-option img{display:block;width:auto;height:auto;max-width:100%;max-height:54mm;object-fit:contain}.sheet .paper-picture-options.paired img,.sheet .double .paper-picture-option img{max-height:46mm}.sheet .paper-data-table{border-collapse:collapse;width:100%;table-layout:fixed;line-height:1.5}.sheet .paper-data-table td,.sheet .paper-data-table th{border:1px solid #999;padding:1.5mm;white-space:pre-wrap;overflow-wrap:anywhere}.sheet .feedback-slot{flex:none;padding-top:4mm}.sheet .feedback{width:100%;border-collapse:collapse;font-size:9pt;margin:0}.sheet .feedback td,.sheet .feedback th{border:1px solid #aaa;padding:2mm;text-align:left}.sheet .foot{position:static;flex:none;width:100%;display:flex;justify-content:space-between;color:#666;font-size:9pt;padding-top:3mm;gap:5mm}.sheet .foot span:last-child{white-space:nowrap}.paper.sheet.oversize,.sheet.oversize{height:auto;min-height:${settings.heightMm}mm}.sheet.oversize .questions{flex:none}.sheet .page-warning{font-size:9pt;color:#a12c22;margin:0 0 2mm}.sheet .page-warning[hidden]{display:none}@media print{.sheet{box-shadow:none!important;margin:0!important}.sheet-container{display:block;max-height:none;overflow:visible;padding:0}@page{size:A4;margin:0}}`;
 function paginate(host){
  if(!root.document?.createElement||!host.querySelectorAll)return null;
  const faces=[...host.querySelectorAll('.sheet[data-side]')];if(!faces.length)return null;

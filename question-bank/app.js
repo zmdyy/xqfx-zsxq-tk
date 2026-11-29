@@ -422,7 +422,7 @@ const PAPER_STYLE=window.PhysicsPaperLayout?.style||'';
 function answerSections(){return [['answerKnowledge','知识点'],['answerAnalysis','分析'],['answerExplanation','解析']].filter(([id])=>$(id)?.checked).map(([,label])=>label)}
 function renderPaperQuestions(items,layout,answerSide){
  const PL=window.PhysicsPaperLayout;if(!PL)throw Error('打印排版模块未加载，请刷新页面');
- const blocks=items.flatMap((item,i)=>PL.itemBlocks(item,i+1,answerSide,{answerSections:answerSections()}));
+ const blocks=items.flatMap((item,i)=>PL.itemBlocks(item,i+1,answerSide,{layout,answerSections:answerSections()}));
  return '<div class="questions '+layout+'"><div class="paper-column">'+blocks.map(b=>PL.renderBlock(b,window.PhysicsMathContent)).join('')+'</div>'+(layout==='double'?'<div class="paper-column"></div>':'')+'</div>';
 }
 function buildPages(forcedLayout){
