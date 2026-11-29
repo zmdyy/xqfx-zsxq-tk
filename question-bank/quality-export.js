@@ -73,5 +73,77 @@ async function create(questions,ledger,baseVersion){
  columns.forEach(([name,headers],i)=>zip.file('xl/worksheets/sheet'+(i+1)+'.xml',sheetXml(name,headers,data.sheets[i])));
  return {...data,blob:await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:5}})};
 }
-root.PhysicsQualityExport={gather,create};
+
+const IMAGE_EXTENSIONS={
+ 'image/png':'png','image/jpeg':'jpg','image/jpg':'jpg','image/gif':'gif','image/webp':'webp',
+ 'image/svg+xml':'svg','image/bmp':'bmp','image/tiff':'tiff','image/avif':'avif',
+ 'image/x-emf':'emf','application/x-emf':'emf','image/x-wmf':'wmf','application/x-wmf':'wmf'
+};
+async function createQueue(rows,filter){
+ if(!root.JSZip)throw Error('页面没有加载 JSZip，无法打包题目。');
+ const zip=new root.JSZip(),mediaBySource=new Map();
+ let missingImages=0,imageCount=0;
+
+ function imagePath(source){
+  let path=mediaBySource.get(source);
+  if(path===undefined){
+   // Save the image as a separate file so JSON stays small and each image can be viewed directly.
+   const data=/^data:([^;,]+)(;[^,]*)?,([\s\S]*)$/i.exec(source);
+   path=null;
+   if(data){
+    const mime=data[1].toLowerCase(),extension=IMAGE_EXTENSIONS[mime];
+    if(extension){
+     let payload;
+     try{
+      payload=/;base64$/i.test(data[2]||'')
+       ?Uint8Array.from(atob(data[3]),character=>character.charCodeAt(0))
+       :new TextEncoder().encode(decodeURIComponent(data[3]));
+     }catch{
+      // Preserve the image's slot so a broken resource can be reported against the right option.
+     }
+     if(payload?.length){
+      path='images/'+String(++imageCount).padStart(5,'0')+'.'+extension;
+      zip.file(path,payload,{compression:['svg','bmp','emf','wmf'].includes(extension)?'DEFLATE':'STORE'});
+     }
+    }
+   }
+   mediaBySource.set(source,path);
+  }
+  return path;
+ }
+
+ function addImage(image){
+  const source=(image?.useRedraw&&image.redrawPng)||image?.data||image?.src||'';
+  const path=imagePath(source);
+  if(!path)missingImages++;
+  const repair=image?.repair;
+  const compare=filter.category==='image'&&repair?.candidateData&&
+    !['approved','rejected'].includes(repair.status);
+  return {
+   path,
+   ...(compare?{
+    originalPath:imagePath(repair.originalData||image.data||source),
+    candidatePath:imagePath(repair.candidateData)
+   }:{}),
+   ...(path?{}:{status:'unavailable'}),
+   optionLabel:image?.optionLabel,
+   displayWidth:image?.displayWidth,
+   placement:image?.placement,
+   sourcePlacement:image?.sourcePlacement
+  };
+ }
+
+ const questions=rows.map(({question:q,diagnostics})=>({
+  id:q.id,revision:q.revision??1,source:q.source,sourceTitle:q.sourceTitle,sourceNo:q.sourceNo,
+  type:q.type,difficulty:q.difficulty,tags:q.tags||[],stem:q.stem??'',answer:q.answer??'',
+  images:(q.images||[]).map(addImage),answerImages:(q.answerImages||[]).map(addImage),
+  optionImageIndexes:q.optionImageIndexes,diagnostics
+ }));
+ const data={format:'physics-quality-review-queue',version:1,exportedAt:new Date().toISOString(),filter,
+  questionCount:questions.length,imageCount,missingImages,questions};
+ zip.file('questions.json',JSON.stringify(data,null,2));
+ const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',streamFiles:true});
+ return {blob,questionCount:questions.length,missingImages};
+}
+root.PhysicsQualityExport={gather,create,createQueue};
 })(typeof window!=='undefined'?window:globalThis);
