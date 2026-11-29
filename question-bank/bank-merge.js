@@ -70,6 +70,13 @@ function attachRepairCandidates(target,source){
 }
 function mergeExisting(target,source){
  if(!hasTeacherChanges(target))attachRepairCandidates(target,source);
+ for(const key of ['images','answerImages']){
+   if(!imagesMatch(target[key],source[key]))continue;
+   (target[key]||[]).forEach((image,i)=>{
+     const position=source[key]?.[i]?.sourcePlacement;
+     if(!image.sourcePlacement&&position)image.sourcePlacement=position;
+   });
+ }
  const refs=target.sourceRefs||[{file:target.source,no:target.sourceNo}];
  const keys=new Set(refs.map(r=>r.file+'#'+r.no));
  for(const x of source.sourceRefs||[{file:source.source,no:source.sourceNo}]){
