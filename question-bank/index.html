@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>题库 · 学情可视化</title>
 <link rel="stylesheet" href="./teacher-editor.css?v=20261014export7">
-<link rel="stylesheet" href="./style.css?v=20261027-practice1">
+<link rel="stylesheet" href="./style.css?v=grouped-questions">
 <link rel="stylesheet" href="./quality-review.css?v=20261013review5">
 <script src="../jszip.min.js"></script>
 <script src="./workspace.js?v=20261123ws2"></script>
@@ -15,7 +15,7 @@
 <script src="../data/knowledge/concept-assessment-data.js?v=20261012v5"></script>
 <script src="../data/knowledge/concept-assessment.js?v=20261012v5"></script>
 <script src="./math-content.js?v=20261014export7"></script>
-<script src="./paper-layout.js?v=20261028feedback1"></script>
+<script src="./paper-layout.js?v=grouped-questions"></script>
 <script src="./physics-distribution.js?v=20261014export7"></script>
 <script src="./bank-classify.js?v=20261014export7"></script>
 <script src="./question-sources.js?v=20261014manage2"></script>
@@ -26,7 +26,7 @@
 <script src="../student-name-search.js?v=20261011alias2"></script>
 <script src="../app-core.js?v=score-workspaces"></script>
 <script src="./student-export.js?v=score-workspace-roster"></script>
-<script src="./word-export.js?v=20261028feedback1"></script>
+<script src="./word-export.js?v=grouped-questions"></script>
 <link rel="stylesheet" href="./exam-trends.css?v=20261018-score3">
 </head>
 <body>
@@ -46,12 +46,15 @@
     <div class="bank-query-heading">
       <strong>知识点定位</strong><small>筛选知识内容</small>
     </div>
+    <input id="conceptModule" type="hidden" value="">
+    <div id="conceptModuleChoices" class="bank-module-choices" role="group" aria-label="知识点大类"></div>
     <div class="bank-query-fields bank-query-knowledge">
       <label for="conceptFilter">主要知识点
-        <select id="conceptFilter"><option value="">全部知识点</option></select>
+        <select id="conceptFilter" disabled><option value="">先选知识点大类</option></select>
       </label>
+      <label for="relatedModule">关联知识点大类<select id="relatedModule"><option value="">不限</option></select></label>
       <label for="conceptFilter2">同时涉及知识点
-        <select id="conceptFilter2"><option value="">不限</option></select>
+        <select id="conceptFilter2" disabled><option value="">先选关联大类</option></select>
       </label>
       <label for="relationFilter">知识点关系
         <select id="relationFilter">
@@ -226,7 +229,7 @@
 <script src="./teacher-editor.js?v=20261014formula8"></script>
 <script src="../wrong-question-recommendations.js?v=1"></script>
 <script src="./wrong-practice.js?v=2"></script>
-<script src="./app.js?v=basket-preview"></script>
+<script src="./app.js?v=grouped-questions"></script>
 </body>
 </html>
 

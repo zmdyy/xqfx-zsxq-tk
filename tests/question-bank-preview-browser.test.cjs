@@ -12,14 +12,35 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'打印预览验收样例
  await page.getByRole('button',{name:'新建学年／年级题库'}).click();
  await page.fill('#bwy','2026—2027');await page.selectOption('#bwg','八年级');
  await page.getByRole('button',{name:'创建并进入'}).click();
- await page.waitForFunction(()=>document.querySelector('#conceptFilter')?.options.length>200);
+ await page.waitForFunction(()=>document.querySelector('[data-concept-module="光学"]'));
+ const categories=page.locator('#conceptModuleChoices');
+ await categories.getByRole('button',{name:'力学',exact:true}).click();
+ assert.ok(await page.locator('#conceptFilter option[value="参照物"]').count());
+ assert.equal(await page.locator('#conceptFilter option[value="平面镜成像"]').count(),0);
+ await categories.getByRole('button',{name:'光学',exact:true}).click();
+ assert.ok(await page.locator('#conceptFilter option[value="平面镜成像"]').count());
+ await page.selectOption('#relatedModule','热学');
+ assert.ok(await page.locator('#conceptFilter2 optgroup').count());
+ await page.click('#resetFiltersBtn');
+ assert.ok(await page.locator('#conceptFilter').isDisabled());
  const items=[...Array.from({length:4},(_,i)=>q('SHORT'+i,'短题'+i+'：根据图示判断物理现象。')),
  q('LONG',Array.from({length:10},(_,i)=>'题干段'+i+'：登月服由多层结构组成，包括舒适层、保暖层、水冷服、气密限制层和外保护层，请说明其作用。').join('\n'),Array.from({length:24},(_,i)=>'解析段'+i+'：根据已知条件分析物理量，写出关系式，再代入数据并说明计算结果。').join('\n')),
- q('OPTIONS','选择正确说法。\nA. 第一项的文字说明。\n这一段仍是A项的内容。\nB. 第二项的文字说明。 C. 第三项。 D. 第四项。','正确选项为A',{type:'选择题',images:[{data:image('B'),optionLabel:'B'},{data:image('A'),optionLabel:'A'}]}),
+ q('OPTIONS','选择正确说法。\nA. 第一项的文字说明。\n这一段仍是A项的内容。\nB. 第二项的文字说明。 C. 第三项。 D. 第四项。','正确选项为A',{type:'选择题',tags:['平面镜成像'],images:[{data:image('B'),optionLabel:'B'},{data:image('A'),optionLabel:'A'}]}),
  q('TABLE','读取实验数据并填写答题表。\n项目 | 数值\n电压 | \\(U_1=3\\)\n电流 | 0.2 A\n电阻 | 15 Ω','根据数据计算。'),
  q('MANY',Array.from({length:90},(_,i)=>'续页题干'+String(i).padStart(3,'0')+'：根据实验装置分析物理过程，写出物理量之间的关系并说明实验现象。').join('\n'),Array.from({length:80},(_,i)=>'续页答案'+String(i).padStart(3,'0')+'：列出表达式并说明所用的物理规律，核对单位后计算。').join('\n')),
+ q('ILLUSTRATED','《天工开物》中的场景。\nA、拉弓 | B、推车 | C、制糖 | D、桔槔\n拉力 | 推力 | 密度 | 杠杆\nA. A\nB. B\nC. C\nD. D','B',{type:'选择题',images:[{data:image('A')},{data:image('B')},{data:image('C')}]}),
  q('HUGE','不可拆分答题表。\n项目 | 数值\n'+Array.from({length:65},(_,i)=>'实验'+i+' | 待填写').join('\n'))];
  await page.evaluate(qs=>new Promise(resolve=>{const r=indexedDB.open(PhysicsBankWorkspace.current().dbName);r.onsuccess=()=>{const tx=r.result.transaction('questions','readwrite');qs.forEach(q=>tx.objectStore('questions').put(q));tx.oncomplete=()=>{r.result.close();resolve();};};}),items);await page.reload();await page.waitForSelector('[data-add="LONG"]');
+ await categories.getByRole('button',{name:'光学',exact:true}).click();
+ assert.equal(await page.locator('#results .qcard').count(),1);
+ await page.selectOption('#conceptFilter','平面镜成像');
+ assert.equal(await page.locator('#results .qcard').count(),1);
+ await page.click('#resetFiltersBtn');
+ const url=new URL(page.url());url.searchParams.set('concept_name','平面镜成像');
+ await page.goto(url.href);
+ await page.waitForSelector('[data-add="OPTIONS"]');
+ assert.equal(await page.locator('#conceptFilter').inputValue(),'平面镜成像');
+ await page.click('#resetFiltersBtn');
  const basket=async ids=>{if(await page.locator('#previewDialog').isVisible())await page.click('#previewCloseBtn');const b=page.locator('#clearBasketBtn');await b.click();for(const id of ids)await page.locator('[data-add="'+id+'"]').click();};
  const preview=async layout=>{await page.selectOption('#layout',layout);await page.click('#previewBtn');await page.waitForFunction(()=>document.querySelector('#previewStatus').textContent.includes('采用')||document.querySelector('#previewStatus').textContent.includes('预览失败'));assert.ok(!(await page.locator('#previewStatus').innerText()).includes('预览失败'));};
  const checkBounds=async()=>page.evaluate(()=>[...document.querySelectorAll('.sheet:not(.oversize) .paper-block')].map(b=>{const r=b.getBoundingClientRect(),c=b.closest('.paper-column').getBoundingClientRect();return {id:b.dataset.blockId,contained:r.bottom<=c.bottom+1&&r.right<=c.right+1&&r.top>=c.top-1};}));
@@ -57,6 +78,20 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'打印预览验收样例
  await basket(['MANY']);await preview('double');assert.ok(await page.locator('.sheet[data-side="front"]').count()>1);assert.ok(await page.locator('.sheet[data-side="back"]').count()>1);
  const sequence=await page.locator('.sheet[data-side="front"] .paper-block').evaluateAll(bs=>bs.map(b=>b.textContent.match(/续页题干(\d+)/)?.[1]));assert.deepEqual(sequence,Array.from({length:90},(_,i)=>String(i).padStart(3,'0')));const answers=await page.locator('.sheet[data-side="back"] .paper-block').evaluateAll(bs=>bs.map(b=>b.textContent.match(/续页答案(\d+)/)?.[1]));assert.deepEqual(answers,Array.from({length:80},(_,i)=>String(i).padStart(3,'0')));assert.ok((await checkBounds()).every(x=>x.contained));
  const labels=await page.locator('.page-label').allTextContents();assert.ok(labels.every((s,i)=>s.endsWith((i+1)+'/'+labels.length)));assert.equal(await page.locator('#previewStatus').getAttribute('data-overflow'),'yes','more than front/back two pages is still reported for stage-four export handling');
+ await basket(['ILLUSTRATED']);await preview('auto');
+ assert.equal(await page.locator('#previewFront .gallery img').count(),2);
+ assert.equal(await page.locator('#previewFront img').count(),3);
+ assert.equal(await page.locator('#previewFront [data-option]').count(),0);
+ assert.equal(await page.locator('#previewFront .paper-data-table').count(),1);
+ await page.click('#previewExportBtn');
+ await page.waitForSelector('#studentNameDialog[open]');
+ const downloaded=page.waitForEvent('download');
+ await page.click('#exportGenericWord');
+ const zip=await require('../jszip.min.js').loadAsync(fs.readFileSync(await (await downloaded).path()));
+ const xml=await zip.file('word/document.xml').async('string');
+ assert.equal((xml.match(/<wp:inline /g)||[]).length,3);
+ assert.match(xml,/w:tblGrid><w:gridCol w:w="5103"\/><w:gridCol w:w="5103"\//);
+ assert.doesNotMatch(xml,/>[A-D]\. [A-D]</);
  await basket(['HUGE']);await preview('double');assert.equal(await page.locator('.sheet.oversize').count(),1);assert.equal(await page.locator('.sheet.oversize .paper-data-table tr').count(),66);assert.ok(await page.locator('.sheet.oversize .page-warning').isVisible());assert.ok(await page.locator('.sheet.oversize').evaluate(s=>s.getBoundingClientRect().height>1123));assert.equal(await page.locator('#previewStatus').getAttribute('data-overflow'),'yes');
  assert.ok(await page.locator('.sheet.oversize').evaluate(s=>s.querySelector('.paper-data-table').getBoundingClientRect().bottom<s.querySelector('.foot').getBoundingClientRect().top),'oversized table must remain above the footer');
  assert.deepEqual(errors,[]);console.log('PASS: sequential balanced columns, long-question and answer flow, atomic options/images/tables, exact multi-page content/order/counts and visible oversized tables');

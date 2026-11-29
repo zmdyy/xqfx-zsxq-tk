@@ -378,3 +378,7 @@
 .wrong-practice .qcard{margin-top:14px;background:white}.wrong-practice-reason{color:#4338ca;font-weight:600}
 .wrong-practice-actions{justify-content:flex-end;margin-top:12px}.wrong-practice .hint{line-height:1.7}
 button[data-notebook-practice]:disabled{opacity:.65;cursor:default}
+
+.bank-module-choices{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 12px}
+.bank-module-choices button{background:var(--surface,#fff);color:#294866;border:1px solid #b8cadb;border-radius:6px;padding:5px 10px;min-height:32px}
+.bank-module-choices button[aria-pressed="true"]{background:#245a85;color:#fff;border-color:#245a85}

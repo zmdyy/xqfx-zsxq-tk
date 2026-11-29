@@ -38,7 +38,7 @@ function smallTable(rows,width,keepAfter=false){
  // A single non-splitting container row also protects the whole table during
  // column balancing. Oversized tables must remain pageable to avoid clipping.
  if(estimated>680)return table;
- return '<w:tbl><w:tblPr><w:tblW w:w="'+width+'" w:type="dxa"/><w:tblBorders>'+['top','left','bottom','right','insideH','insideV'].map(side=>'<w:'+side+' w:val="nil"/>').join('')+'</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="'+width+'"/></w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr><w:tc><w:tcPr><w:tcW w:w="'+width+'" w:type="dxa"/></w:tcPr>'+table+'<w:p><w:pPr><w:spacing w:after="0" w:line="20" w:lineRule="exact"/></w:pPr></w:p></w:tc></w:tr></w:tbl>';
+ return '<w:tbl><w:tblPr><w:tblW w:w="'+width+'" w:type="dxa"/><w:tblBorders>'+['top','left','bottom','right','insideH','insideV'].map(side=>'<w:'+side+' w:val="nil"/>').join('')+'</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="'+width+'"/></w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr><w:tc><w:tcPr><w:tcW w:w="'+width+'" w:type="dxa"/></w:tcPr>'+table+'<w:p><w:pPr>'+(keepAfter?'<w:keepNext/>':'')+'<w:spacing w:after="0" w:line="20" w:lineRule="exact"/></w:pPr></w:p></w:tc></w:tr></w:tbl>';
 }
 // Section properties describe the current section, including how it starts.
 // Body content uses genuine Word columns; headings and feedback use one column.
@@ -93,7 +93,7 @@ async function createDocx(options){
  const PL=root.PhysicsPaperLayout;
  if(!PL)throw Error('打印排版模块未加载，请刷新页面');
  const double=options.layout==='double',columns=double?2:1,fullWidth=10206,columnWidth=double?4848:fullWidth;
- async function addPicture(image,limitWidth){
+ async function addPicture(image,limitWidth,limitHeight){
      let src=image.src,parsed=bytesFromData(src);const size=await dimensions(src);
      if(parsed.mime==='image/svg+xml'){src=await svgToPng(src);parsed=bytesFromData(src)}
      const ext=parsed.mime==='image/jpeg'||parsed.mime==='image/jpg'?'jpg':parsed.mime==='image/gif'?'gif':'png';
@@ -101,7 +101,7 @@ async function createDocx(options){
      zip.file('word/media/'+name,parsed.bytes);types.add(ext);
      const rid='rId'+(imageId+1);rels.push({id:rid,target:'media/'+name,type:PICREL});
      const w=Math.max(1,size.w),h=Math.max(1,size.h),requested=Number(image.displayWidth)>0?Number(image.displayWidth)/96:w/96;
-     let inches=Math.min(limitWidth/1440,requested),hi=inches*(h/w),limitHeight=double?1.95:2.65;
+     let inches=Math.min(limitWidth/1440,requested),hi=inches*(h/w);
      if(hi>limitHeight){hi=limitHeight;inches=hi*w/h}
      return pictureXml(rid,++docPr,Math.round(inches*914400),Math.round(hi*914400));
  }
@@ -110,30 +110,61 @@ async function createDocx(options){
    for(const block of blocks){
      num=block.questionNumber||num;
      const prefix=block.first?num+'. ':'';
-     const images=block.images||[],gallery=block.kind==='option-group',after=block.last?150:100;
+     const images=block.images||[],gallery=images.length>1,after=block.last?150:80,keep=Boolean(block.keepWithNext);
      if(block.kind==='table'){
        if(prefix)xml+=paragraph(prefix,{keep:true,after:50,size:22});
-       xml+=smallTable(block.rows,columnWidth,images.length>0);
+       xml+=smallTable(block.rows,columnWidth,images.length>0||keep);
      }else if(block.text!==undefined){
        // A multi-line option is one paragraph; its explicitly bound images stay with it.
-       xml+=paragraph(prefix+block.text,{after:images.length?40:after,size:22,keep:images.length>0});
+       xml+=paragraph(prefix+block.text,{after:images.length?40:after,size:22,keep:images.length>0||keep});
      }else if(prefix)xml+=paragraph(prefix,{keep:true,after:40,size:22});
      const rowSize=gallery?2:1;
      for(let i=0;i<images.length;i+=rowSize){
-       const batch=images.slice(i,i+rowSize);let runs='';
-       for(let j=0;j<batch.length;j++){if(j)runs+=textRun('  ');runs+=await addPicture(batch[j],gallery?Math.floor((columnWidth-180)/2):columnWidth);}
-       xml+='<w:p><w:pPr>'+(i+rowSize<images.length?'<w:keepNext/>':'')+'<w:keepLines/><w:spacing w:after="'+(i+rowSize>=images.length?after:60)+'"/></w:pPr>'+runs+'</w:p>';
+       const batch=images.slice(i,i+rowSize),following=i+rowSize<images.length;
+       const keepNext=following||keep?'<w:keepNext/>':'';
+       const width=batch.length===2?Math.floor(columnWidth/2):columnWidth;
+       const cells=[];
+       for(const image of batch){
+         const picture=await addPicture(image,width-130,batch.length===2?(double?1.65:1.89):(double?1.95:2.65));
+         const line='<w:p><w:pPr>'+keepNext+'<w:keepLines/><w:spacing w:after="'+(following?60:after)+'"/><w:jc w:val="center"/></w:pPr>'+picture+'</w:p>';
+         cells.push(line);
+       }
+       if(cells.length===1)xml+=cells[0];
+       else xml+='<w:tbl><w:tblPr><w:tblW w:w="'+columnWidth+'" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="'+width+'"/><w:gridCol w:w="'+width+'"/></w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr>'+cells.map(line=>'<w:tc><w:tcPr><w:tcW w:w="'+width+'" w:type="dxa"/><w:tcMar><w:left w:w="65" w:type="dxa"/><w:right w:w="65" w:type="dxa"/></w:tcMar><w:vAlign w:val="center"/></w:tcPr>'+line+'</w:tc>').join('')+'</w:tr></w:tbl>';
      }
    }
    return xml;
  }
- async function renderItem(item,num,isAnswer){return renderBlocks(PL.itemBlocks(item,num,isAnswer,options),num);}
+ async function renderItem(item,num,isAnswer){
+   const blocks=PL.itemBlocks(item,num,isAnswer,options);
+   if(blocks.some(block=>block.images?.length)&&blocks.length>1){
+     const heights=await Promise.all(blocks.map(block=>measureBlock(block,columnWidth/20)));
+     if(heights.reduce((sum,height)=>sum+height,0)<=535)blocks.slice(0,-1).forEach(block=>{block.keepWithNext=true;});
+   }
+   return renderBlocks(blocks,num);
+ }
  async function pageItems(isAnswer){let result='';for(let i=0;i<items.length;i++)result+=await renderItem(items[i],i+1,isAnswer);return result;}
  // Conservative page budgets for paired AI sheets. Preserve formulas while splitting long text blocks.
  function splitBlock(block){if(block.kind==='table'||!block.text||block.text.length<650)return [block];const out=[];let remaining=block.text;while(remaining.length>650){let end=600;const open=remaining.lastIndexOf('\\(',end),closed=remaining.lastIndexOf('\\)',end);if(open>closed)end=open>0?open:(remaining.indexOf('\\)',end)+2||remaining.length);if(end<=0||end>=remaining.length)break;out.push({...block,text:remaining.slice(0,end),images:[],last:false,first:out.length?false:block.first});remaining=remaining.slice(end);}out.push({...block,text:remaining,first:out.length?false:block.first});return out;}
+ async function measureBlock(block,width){
+  const textHeight=(text,maxWidth)=>String(text).split('\n').reduce((sum,line)=>sum+Math.max(1,Math.ceil([...line].reduce((n,c)=>n+(c.charCodeAt(0)>255?11:6),0)/Math.max(20,maxWidth)))*18,0);
+  let height=0;
+  if(block.kind==='table')height=block.rows.reduce((sum,row)=>sum+Math.max(...row.map(t=>textHeight(t,width/Math.max(1,row.length)-12)),18)+9,0);
+  else if(block.text!==undefined)height=textHeight(block.text,width-15)+9;
+  const images=block.images||[],step=images.length>1?2:1;
+  for(let i=0;i<images.length;i+=step){
+   const row=images.slice(i,i+step);
+   const heights=await Promise.all(row.map(async image=>{
+    const d=await dimensions(image.src);
+    return Math.min(row.length===2?(double?119:136):(double?140:191),Math.min((width-8)/row.length,(Number(image.displayWidth)||d.w)*.75)*d.h/d.w);
+   }));
+   height+=Math.max(...heights)+12;
+  }
+  return height;
+ }
  async function facePages(answer){const blocks=items.flatMap((it,i)=>PL.itemBlocks(it,i+1,answer,options).flatMap(splitBlock).map(b=>({...b,questionNumber:i+1}))),pages=[[]];let used=0;
-  for(const block of blocks){let height=0;if(block.kind==='table'){height=block.rows.reduce((sum,row)=>sum+Math.max(...row.map(t=>Math.ceil([...String(t)].reduce((n,c)=>n+(c.charCodeAt(0)>255?11:6),0)/(510/Math.max(1,row.length)-12))),1)*17.4+9,0);}else if(block.text!==undefined){height=String(block.text).split('\n').reduce((sum,line)=>sum+Math.max(1,Math.ceil([...line].reduce((n,c)=>n+(c.charCodeAt(0)>255?11:6),0)/490))*18,0)+9;}
-   const images=block.images||[],rowSize=block.kind==='option-group'?2:1;for(let n=0;n<images.length;n+=rowSize){let max=0;for(const image of images.slice(n,n+rowSize)){const d=await dimensions(image.src);max=Math.max(max,Math.min(190,Math.min(510/rowSize,d.w*.75)*d.h/d.w)+12);}height+=max;}
+  for(const block of blocks){
+   const height=await measureBlock(block,510);
    if(used+height>550&&pages.at(-1).length){pages.push([]);used=0;}pages.at(-1).push(block);used+=height;
   }return pages;
  }

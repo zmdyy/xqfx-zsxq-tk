@@ -8,5 +8,11 @@ const answer=P.itemBlocks(choice,1,true);assert.equal(answer.length,2);assert.ok
 const table=P.paragraphs('题干\n名称 | 表达式\n电压 | \\(U_1=2\\)\n答案');assert.equal(table.length,3);assert.equal(table[1].kind,'table');assert.equal(table[1].rows.length,2);
 const math=P.paragraphs('\\(A.\nB.\\)\n第二段');assert.equal(math.length,2);assert.equal(math[0].text,'\\(A.\nB.\\)');
 const unbound=P.itemBlocks({id:'U',q:{type:'选择题'},stem:'判断电路。\nA. B.\nC. D.',images:['1','2','3','4']},2);assert.equal(unbound.length,2);assert.equal(unbound[1].kind,'option-group');assert.deepEqual(unbound[1].images.map(i=>i.src),['1','2','3','4']);
+assert.equal(unbound[1].text,'A.　B.　C.　D.');
+const pictured={id:'T',q:{type:'选择题'},stem:'观察场景。\nA、拉弓 | B、推车 | C、制糖 | D、桔槔\n力 | 运动 | 密度 | 杠杆\nA. A\nB. B\nC. C\nD. D',images:['1','2','3']};
+const illustrated=P.itemBlocks(pictured,3);
+assert.deepEqual(illustrated.map(b=>b.kind),['paragraph','table','image','image']);
+assert.deepEqual(illustrated.filter(b=>b.kind==='image').map(b=>b.images.map(im=>im.src)),[['1','2'],['3']]);
+assert.equal(P.prefersSingleColumn(pictured),true);
 assert.equal(P.itemBlocks({id:'E',stem:'仅题干',answer:'',images:[]},1,true)[0].text,'答案待核对');
 console.log('PASS: paragraph/option/table blocks, math protection, original question number stripping, explicit option-image bindings and conservative unbound option groups');

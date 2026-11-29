@@ -55,18 +55,42 @@ function itemBlocks(item,num,answerSide=false,options={}){
  const raw=(answerSide?selectAnswerSections(item.answer,options.answerSections):fillBlanks(item.stem)).replace(/^\s*\d{1,3}(?:[．、]|\.(?!\d))\s*/,''),blocks=answerSide?paragraphs(raw):splitOptions(paragraphs(raw),/选择/.test(item.q?.type||''));
  if(!blocks.length)blocks.push({kind:'paragraph',text:answerSide?'答案待核对':'题干缺失'});
  const sources=answerSide?item.answerImages||[]:item.images||[],details=answerSide?item.answerImageDetails||[]:item.imageDetails||[];
- let unboundOptions=null;
+ const optionLabels='ABCD',unbound=[];
+ let optionGroup=null;
  if(!answerSide&&sources.length){
-  const blank=[];while(blocks.length&&blocks[blocks.length-1].kind==='paragraph'&&/^(?:[A-D][.．、:：)）]\s*)+$/.test(blocks[blocks.length-1].text))blank.unshift(blocks.pop().text);
-  if(blank.length){unboundOptions={kind:'option-group',text:blank.join('\n'),images:[]};blocks.push(unboundOptions);}
+  const tableHasOptionHeadings=blocks.some(b=>b.kind==='table'&&optionLabels.split('').every((label,i)=>
+   new RegExp('^'+label+'[.．、:：)）]').test(b.rows[0]?.[i]||'')));
+  if(tableHasOptionHeadings){
+   for(let i=blocks.length-1;i>=0;i--){
+    const b=blocks[i];
+    if(b.kind==='option'&&b.text.replace(/\s/g,'').slice(2)===b.label)blocks.splice(i,1);
+   }
+  }
+  const blanks=[];
+  while(blocks.length&&blocks.at(-1).kind==='paragraph'&&/^(?:[A-D][.．、:：)）]\s*)+$/.test(blocks.at(-1).text)){
+   blanks.unshift(...[...blocks.pop().text.matchAll(/[A-D][.．、:：)）]/g)].map(m=>m[0]));
+  }
+  if(blanks.length){
+   optionGroup={kind:'option-group',text:blanks.join('　'),images:[]};
+   blocks.push(optionGroup);
+  }
  }
  sources.forEach((src,i)=>{
   const info=details[i]||{},specified=String(info.optionLabel||'').toUpperCase().replace(/[.．、:：)）]/g,''),map=item.optionImageIndexes||{},mapped=Object.keys(map).find(k=>Array.isArray(map[k])&&map[k].includes(info.sourceIndex??i)),label=specified||mapped;
   const option=!answerSide&&label?blocks.find(b=>b.kind==='option'&&b.label===label):null;
   const image={src,displayWidth:info.displayWidth,sourceIndex:info.sourceIndex??i};
-  if(option){option.images??=[];option.images.push(image);}else if(unboundOptions)unboundOptions.images.push(image);else blocks.push({kind:'image',images:[image]});
+  if(option){option.images??=[];option.images.push(image);}
+  else if(optionGroup)optionGroup.images.push(image);
+  else unbound.push(image);
  });
+ for(let i=0;i<unbound.length;i+=2)blocks.push({kind:'image',images:unbound.slice(i,i+2)});
  return blocks.map((b,i)=>({...b,number:num,itemId:item.id,index:i,first:i===0,last:i===blocks.length-1,id:'q'+num+'b'+i,answerSide}));
+}
+function prefersSingleColumn(item){
+ return [false,true].some(answer=>{
+  const images=answer?item.answerImages:item.images,text=answer?item.answer:item.stem;
+  return images?.length>0&&(images.length>=3||paragraphs(String(text||'')).some(block=>block.kind==='table'&&block.rows[0].length>=3));
+ });
 }
 function renderBlock(block,math=root.PhysicsMathContent){
  const inline=t=>math?math.inline(t):esc(t),number=block.first?'<b class="paper-number">'+block.number+'.</b> ':'';
@@ -74,7 +98,7 @@ function renderBlock(block,math=root.PhysicsMathContent){
  if(block.kind==='table')content=number+'<table class="paper-data-table">'+block.rows.map((row,i)=>'<tr>'+row.map(c=>'<'+(i?'td':'th')+'>'+inline(c)+'</'+(i?'td':'th')+'>').join('')+'</tr>').join('')+'</table>';
  else if(block.text!==undefined)content='<div class="paper-text">'+number+inline(block.text)+'</div>';
  else content=number;
- if(block.images?.length)content+='<div class="images">'+block.images.map(im=>'<img alt="第'+block.number+'题'+(block.label?'选项'+block.label:'')+'插图" src="'+esc(im.src)+'"'+(im.displayWidth?' style="max-width:min(100%,'+Math.max(80,Math.min(1200,Number(im.displayWidth)||320))+'px)"':'')+'>').join('')+'</div>';
+ if(block.images?.length)content+='<div class="images'+(block.images.length>1?' gallery':'')+'">'+block.images.map(im=>'<img alt="第'+block.number+'题'+(block.label?'选项'+block.label:'')+'插图" src="'+esc(im.src)+'"'+(im.displayWidth?' style="max-width:min(100%,'+Math.max(80,Math.min(1200,Number(im.displayWidth)||320))+'px)"':'')+'>').join('')+'</div>';
  return '<div class="paper-block '+block.kind+(block.first?' question-start':'')+(block.last?' question-end':'')+'" data-block-id="'+block.id+'" data-question="'+block.number+'" data-kind="'+block.kind+'"'+(block.label?' data-option="'+esc(block.label)+'"':'')+'>'+content+'</div>';
 }
 function feedbackRows(answer=false){return answer?[['核对后：□ 能独立重做　□ 看懂但有困难　□ 需要教师讲解']]:[
@@ -83,7 +107,7 @@ function feedbackRows(answer=false){return answer?[['核对后：□ 能独立�
  ['针对性：□ 正好练到　□ 部分相关　□ 不太适合'],
  ['困难：□ 题图　□ 规律　□ 步骤衔接　□ 作图表达　□ 其他：________']
 ];}
-const style=`.sheet,.sheet *{box-sizing:border-box}.paper.sheet,.sheet{background:white;color:#111;font:${settings.fontPt}pt "Microsoft YaHei",SimSun,sans-serif;width:${settings.widthMm}mm;height:${settings.heightMm}mm;padding:${settings.topMm}mm ${settings.sideMm}mm ${settings.bottomMm}mm;position:relative;display:flex;flex-direction:column;overflow:visible;flex-shrink:0;page-break-after:always}.sheet:last-child{page-break-after:auto}.sheet h2{text-align:center;font-size:17pt;margin:0 0 5mm}.sheet .meta{text-align:center;font-size:10pt;border-bottom:1px solid #888;padding-bottom:4mm;margin-bottom:5mm}.sheet .questions{display:grid;grid-template-columns:minmax(0,1fr);gap:${settings.gapMm}mm;flex:1 1 0;min-height:0;align-items:stretch}.sheet .questions.double{grid-template-columns:repeat(2,minmax(0,1fr))}.sheet .paper-column{display:flex;flex-direction:column;min-width:0;min-height:0}.sheet .paper-block{flex-shrink:0;min-width:0;break-inside:avoid;page-break-inside:avoid;margin:0 0 3mm;overflow-wrap:anywhere}.sheet .question-start:not(:first-child){margin-top:2mm}.sheet .question-end{margin-bottom:5mm}.sheet .paper-text{white-space:pre-wrap;line-height:1.58}.sheet .images{display:flex;flex-wrap:wrap;gap:3mm;margin-top:2mm}.sheet .images img{max-width:100%;max-height:67mm;width:auto;height:auto;object-fit:contain}.sheet .double .images img{max-height:49.5mm}.sheet .option-group .images{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}.sheet .option-group .images img{max-width:100%;justify-self:start}.sheet .paper-data-table{border-collapse:collapse;width:100%;table-layout:fixed;line-height:1.5}.sheet .paper-data-table td,.sheet .paper-data-table th{border:1px solid #999;padding:1.5mm;white-space:pre-wrap;overflow-wrap:anywhere}.sheet .feedback-slot{flex:none;padding-top:4mm}.sheet .feedback{width:100%;border-collapse:collapse;font-size:9pt;margin:0}.sheet .feedback td,.sheet .feedback th{border:1px solid #aaa;padding:2mm;text-align:left}.sheet .foot{position:static;flex:none;width:100%;display:flex;justify-content:space-between;color:#666;font-size:9pt;padding-top:3mm;gap:5mm}.sheet .foot span:last-child{white-space:nowrap}.paper.sheet.oversize,.sheet.oversize{height:auto;min-height:${settings.heightMm}mm}.sheet.oversize .questions{flex:none}.sheet .page-warning{font-size:9pt;color:#a12c22;margin:0 0 2mm}.sheet .page-warning[hidden]{display:none}@media print{.sheet{box-shadow:none!important;margin:0!important}.sheet-container{display:block;max-height:none;overflow:visible;padding:0}@page{size:A4;margin:0}}`;
+const style=`.sheet,.sheet *{box-sizing:border-box}.paper.sheet,.sheet{background:white;color:#111;font:${settings.fontPt}pt "Microsoft YaHei",SimSun,sans-serif;width:${settings.widthMm}mm;height:${settings.heightMm}mm;padding:${settings.topMm}mm ${settings.sideMm}mm ${settings.bottomMm}mm;position:relative;display:flex;flex-direction:column;overflow:visible;flex-shrink:0;page-break-after:always}.sheet:last-child{page-break-after:auto}.sheet h2{text-align:center;font-size:17pt;margin:0 0 5mm}.sheet .meta{text-align:center;font-size:10pt;border-bottom:1px solid #888;padding-bottom:4mm;margin-bottom:5mm}.sheet .questions{display:grid;grid-template-columns:minmax(0,1fr);gap:${settings.gapMm}mm;flex:1 1 0;min-height:0;align-items:stretch}.sheet .questions.double{grid-template-columns:repeat(2,minmax(0,1fr))}.sheet .paper-column{display:flex;flex-direction:column;min-width:0;min-height:0}.sheet .paper-block{flex-shrink:0;min-width:0;break-inside:avoid;page-break-inside:avoid;margin:0 0 3mm;overflow-wrap:anywhere}.sheet .question-start:not(:first-child){margin-top:2mm}.sheet .question-end{margin-bottom:5mm}.sheet .paper-text{white-space:pre-wrap;line-height:1.58}.sheet .images{display:grid;justify-items:center;align-items:center;gap:2.5mm;margin:1.5mm 0}.sheet .images img{max-width:100%;max-height:67mm;width:auto;height:auto;object-fit:contain}.sheet .double .images img{max-height:49.5mm}.sheet .gallery{grid-template-columns:repeat(2,minmax(0,1fr))}.sheet .gallery img{max-height:48mm}.sheet .double .gallery img{max-height:42mm}.sheet .paper-data-table{border-collapse:collapse;width:100%;table-layout:fixed;line-height:1.5}.sheet .paper-data-table td,.sheet .paper-data-table th{border:1px solid #999;padding:1.5mm;white-space:pre-wrap;overflow-wrap:anywhere}.sheet .feedback-slot{flex:none;padding-top:4mm}.sheet .feedback{width:100%;border-collapse:collapse;font-size:9pt;margin:0}.sheet .feedback td,.sheet .feedback th{border:1px solid #aaa;padding:2mm;text-align:left}.sheet .foot{position:static;flex:none;width:100%;display:flex;justify-content:space-between;color:#666;font-size:9pt;padding-top:3mm;gap:5mm}.sheet .foot span:last-child{white-space:nowrap}.paper.sheet.oversize,.sheet.oversize{height:auto;min-height:${settings.heightMm}mm}.sheet.oversize .questions{flex:none}.sheet .page-warning{font-size:9pt;color:#a12c22;margin:0 0 2mm}.sheet .page-warning[hidden]{display:none}@media print{.sheet{box-shadow:none!important;margin:0!important}.sheet-container{display:block;max-height:none;overflow:visible;padding:0}@page{size:A4;margin:0}}`;
 function paginate(host){
  if(!root.document?.createElement||!host.querySelectorAll)return null;
  const faces=[...host.querySelectorAll('.sheet[data-side]')];if(!faces.length)return null;
@@ -94,23 +118,53 @@ function paginate(host){
   function newPage(){
    page=template.cloneNode(true);page.querySelectorAll('.paper-column').forEach(c=>c.replaceChildren());page.id=(side==='front'?'previewFront':'previewBack')+(pages.length?'_'+(pages.length+1):'');page.dataset.facePage=String(pages.length+1);source.before(page);pages.push(page);column=0;used=0;hasOversize=false;capacity=page.querySelector('.questions').getBoundingClientRect().height-12;return page;
   }
-  newPage();
+  const pictured=new Set(blocks.filter(b=>b.querySelector('img')).map(b=>b.dataset.question));
+  const groups=[];
   for(const block of blocks){
-   if(hasOversize)newPage();
-   let col=page.querySelectorAll('.paper-column')[column];col.append(block);
-   let css=root.getComputedStyle(block),height=block.getBoundingClientRect().height+parseFloat(css.marginTop||0)+parseFloat(css.marginBottom||0);
-   if(used+height>capacity+1&&col.children.length>1){
-    block.remove();const cols=page.querySelectorAll('.paper-column');if(column+1<cols.length){column++;used=0;}else newPage();col=page.querySelectorAll('.paper-column')[column];col.append(block);css=root.getComputedStyle(block);height=block.getBoundingClientRect().height+parseFloat(css.marginTop||0)+parseFloat(css.marginBottom||0);
+   if(pictured.has(block.dataset.question)&&groups.at(-1)?.[0].dataset.question===block.dataset.question)groups.at(-1).push(block);
+   else groups.push([block]);
+  }
+  const blockHeight=block=>{
+   const css=root.getComputedStyle(block);
+   return block.getBoundingClientRect().height+parseFloat(css.marginTop||0)+parseFloat(css.marginBottom||0);
+  };
+  newPage();
+  for(const group of groups){
+   if(group.length>1&&!hasOversize){
+    const current=page.querySelectorAll('.paper-column')[column];
+    current.append(...group);
+    const height=group.reduce((n,block)=>n+blockHeight(block),0);
+    if(height<=capacity+1){
+     if(used+height>capacity+1){
+      if(column+1<page.querySelectorAll('.paper-column').length){column++;used=0;}else newPage();
+      page.querySelectorAll('.paper-column')[column].append(...group);
+     }
+     used+=height;
+     continue;
+    }
+    group.forEach(block=>block.remove());
    }
-   if(height>capacity+1){
-    page.classList.add('oversize');const warning=page.querySelector('.page-warning');warning.hidden=false;warning.textContent='此处不可拆分内容超过一页高度，已完整显示，请检查打印效果。';page.querySelector('.questions').style.minHeight=(height+12)+'px';hasOversize=true;results.oversize++;
+   for(const block of group){
+    if(hasOversize)newPage();
+    let col=page.querySelectorAll('.paper-column')[column];col.append(block);
+    let height=blockHeight(block);
+    if(used+height>capacity+1&&col.children.length>1){
+     block.remove();
+     if(column+1<page.querySelectorAll('.paper-column').length){column++;used=0;}else newPage();
+     col=page.querySelectorAll('.paper-column')[column];col.append(block);height=blockHeight(block);
+    }
+    if(height>capacity+1){
+     page.classList.add('oversize');const warning=page.querySelector('.page-warning');warning.hidden=false;
+     warning.textContent='此处不可拆分内容超过一页高度，已完整显示，请检查打印效果。';
+     page.querySelector('.questions').style.minHeight=(height+12)+'px';hasOversize=true;results.oversize++;
+    }
+    used+=height;
    }
-   used+=height;
   }
   const last=pages[pages.length-1],cols=last.querySelectorAll('.paper-column');
   if(cols.length===2&&!last.classList.contains('oversize')){
    const list=[...cols[0].children,...cols[1].children],heights=list.map(b=>{const css=root.getComputedStyle(b);return b.getBoundingClientRect().height+parseFloat(css.marginTop||0)+parseFloat(css.marginBottom||0);}),total=heights.reduce((a,b)=>a+b,0);let sum=0,best=Infinity,cut=0;
-   for(let i=1;i<list.length;i++){sum+=heights[i-1];const score=Math.max(sum,total-sum);if(score<=capacity+1&&score<best){best=score;cut=i;}}
+   for(let i=1;i<list.length;i++){sum+=heights[i-1];const height=Math.max(sum,total-sum),same=list[i-1].dataset.question===list[i].dataset.question;const score=height+(same&&pictured.has(list[i].dataset.question)?capacity:0);if(height<=capacity+1&&score<best){best=score;cut=i;}}
    if(cut){cols[0].replaceChildren(...list.slice(0,cut));cols[1].replaceChildren(...list.slice(cut));}
   }
   pages.forEach((p,i)=>{if(i!==pages.length-1)p.querySelector('.feedback-slot').style.visibility='hidden';});
@@ -119,6 +173,6 @@ function paginate(host){
  results.pages.forEach((p,i)=>{const answer=p.dataset.side==='back',n=p.dataset.facePage,total=answer?results.backPages:results.frontPages;p.querySelector('.page-label').textContent=(answer?'答案':'题目')+' '+n+'/'+total+' · '+(i+1)+'/'+results.pages.length;});
  return {...results,pages:results.pages.map(p=>({side:p.dataset.side,number:Number(p.dataset.facePage),oversize:p.classList.contains('oversize')}))};
 }
-root.PhysicsPaperLayout={settings,style,feedbackRows,fillBlanks,selectAnswerSections,paragraphs,splitOptions,itemBlocks,renderBlock,paginate};if(typeof module!=='undefined')module.exports=root.PhysicsPaperLayout;
+root.PhysicsPaperLayout={settings,style,feedbackRows,fillBlanks,selectAnswerSections,paragraphs,splitOptions,itemBlocks,prefersSingleColumn,renderBlock,paginate};if(typeof module!=='undefined')module.exports=root.PhysicsPaperLayout;
 })(typeof window!=='undefined'?window:globalThis);
 
