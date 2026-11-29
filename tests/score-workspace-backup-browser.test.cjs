@@ -119,6 +119,79 @@ async function sourceZip(){
    return JSON.parse(db.stores[0].rows[0].value.value).map(batch=>batch.id);
   });
   assert.deepEqual(legacy,['legacy']);
+  await page.locator('#workspacePicker').click();
+  await page.getByRole('button',{name:'管理工作区',exact:true}).click();
+  await page.locator('.workspace-row').filter({hasText:'历史数据'}).getByRole('button',{name:'移除',exact:true}).click();
+  await page.getByRole('button',{name:'确认移除'}).click();
+  await page.getByRole('heading',{name:'管理工作区',exact:true}).waitFor();
+  await page.goto(base+'?workspace=legacy-archive');
+  await ready(page);
+  assert.equal(await page.evaluate(()=>AppCore.workspaces.get('legacy-archive')),null);
+  assert.deepEqual(await bank.evaluate(()=>StudentPracticeExport.searchRoster('九年级样本').length),1);
+  const removalContext=await browser.newContext(),active=await removalContext.newPage(),inUse=await removalContext.newPage();
+  const workUrl=new URL(base);
+  workUrl.searchParams.set('workspace','removal-current');
+  const otherUrl=new URL(base);
+  otherUrl.searchParams.set('workspace','removal-other');
+  await active.goto(workUrl.href);
+  await active.locator('#workspacePicker').waitFor();
+  const ids=async tab=>tab.evaluate(()=>DataPool.batches.map(batch=>batch.id));
+  const seed=(tab,id,name)=>tab.evaluate(async ({id,name})=>{
+   await dataStartupPromise;
+   await AppCore.workspaces.update(id,{name});
+   DataPool.batches=[{id,label:name,combinedStudentData:[],allSubjectHeaders:[]}];
+   await persistBatches();
+   AppCore.storage.workspaceLocalSet('seating_removal_fixture',id);
+  },{id,name});
+  await seed(active,'removal-current','待移除工作区');
+  await inUse.goto(otherUrl.href);
+  await inUse.locator('#workspacePicker').waitFor();
+  await seed(inUse,'removal-other','保留工作区');
+  const manage=async()=>{
+   await active.locator('#workspacePicker').click();
+   await active.getByRole('button',{name:'管理工作区',exact:true}).click();
+  };
+  const remove=async name=>{
+   await active.locator('.workspace-row').filter({hasText:name}).getByRole('button',{name:'移除',exact:true}).click();
+  };
+  await manage();
+  await remove('保留工作区');
+  await active.getByRole('button',{name:'确认移除'}).click();
+  await active.getByRole('status').filter({hasText:'另一标签页'}).waitFor();
+  assert.deepEqual(await ids(inUse),['removal-other']);
+  await active.getByRole('button',{name:'取消',exact:true}).click();
+  await remove('待移除工作区');
+  await active.getByRole('button',{name:'取消',exact:true}).click();
+  assert.deepEqual(await ids(active),['removal-current']);
+  await inUse.close();
+  await remove('待移除工作区');
+  await Promise.all([active.waitForURL(otherUrl.href),active.getByRole('button',{name:'确认移除'}).click()]);
+  await active.locator('#workspacePicker').waitFor();
+  assert.deepEqual(await ids(active),['removal-other']);
+  assert.deepEqual(await active.evaluate(async()=>{
+   const deleted='removal-current', kept='removal-other';
+   const dbs=await indexedDB.databases();
+   return [await AppCore.workspaces.get(deleted),dbs.some(db=>db.name===AppCore.storage.databaseName(deleted)),
+    localStorage.getItem(AppCore.storage.namespacePrefix(deleted)+'seating_removal_fixture'),
+    localStorage.getItem(AppCore.storage.namespacePrefix(kept)+'seating_removal_fixture')];
+  }),[null,false,null,'removal-other']);
+  await active.goto(workUrl.href);
+  await active.locator('#workspacePicker').waitFor();
+  assert.equal(new URL(active.url()).searchParams.get('workspace'),'removal-other');
+  await manage();
+  await remove('保留工作区');
+  await Promise.all([active.waitForURL(url=>url.searchParams.get('workspace')==='default-workspace'),active.getByRole('button',{name:'确认移除'}).click()]);
+  await active.locator('#workspacePicker').waitFor();
+  assert.equal(await active.locator('#workspacePicker').innerText(),'我的工作区');
+  assert.deepEqual(await ids(active),[]);
+  await manage();
+  await remove('我的工作区');
+  await Promise.all([active.waitForURL(url=>url.searchParams.get('workspace')?.startsWith('ws_')),active.getByRole('button',{name:'确认移除'}).click()]);
+  await active.locator('#workspacePicker').waitFor();
+  assert.equal(await active.locator('#workspacePicker').innerText(),'我的工作区');
+  assert.deepEqual(await ids(active),[]);
+  await removalContext.close();
+  console.log('PASS: remove current and last workspace, cancel, guard active tabs, preserve other data and handle old links');
   console.log('PASS: parallel score workspaces, duplicate editor guard, xqks-s V2 import and independent seating data');
  }finally{
   await browser.close();
