@@ -37,6 +37,7 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'打印预览验收样例
  q('OPTIONS','选择正确说法。\nA. 第一项的文字说明。\n这一段仍是A项的内容。\nB. 第二项的文字说明。 C. 第三项。 D. 第四项。','正确选项为A',{type:'选择题',tags:['平面镜成像'],images:[{data:image('B'),optionLabel:'B'},{data:image('A'),optionLabel:'A'}]}),
  q('TABLE','读取实验数据并填写答题表。\n项目 | 数值\n电压 | \\(U_1=3\\)\n电流 | 0.2 A\n电阻 | 15 Ω','根据数据计算。'),
  q('MANY',Array.from({length:90},(_,i)=>'续页题干'+String(i).padStart(3,'0')+'：根据实验装置分析物理过程，写出物理量之间的关系并说明实验现象。').join('\n'),Array.from({length:80},(_,i)=>'续页答案'+String(i).padStart(3,'0')+'：列出表达式并说明所用的物理规律，核对单位后计算。').join('\n')),
+ q('PICTURECHOICE','下列选项可能符合汽车等热机能量流向的是（　　）\nA.\nB.\nC.\nD.','B',{type:'选择题',images:['A','B','C','D'].map(label=>({data:image(label)}))}),
  q('ILLUSTRATED','《天工开物》中的场景。\nA、拉弓 | B、推车 | C、制糖 | D、桔槔\n拉力 | 推力 | 密度 | 杠杆\nA. A\nB. B\nC. C\nD. D','B',{type:'选择题',images:[{data:image('A')},{data:image('B')},{data:image('C')}]}),
  q('HUGE','不可拆分答题表。\n项目 | 数值\n'+Array.from({length:65},(_,i)=>'实验'+i+' | 待填写').join('\n'))];
  await page.evaluate(qs=>new Promise(resolve=>{const r=indexedDB.open(PhysicsBankWorkspace.current().dbName);r.onsuccess=()=>{const tx=r.result.transaction('questions','readwrite');qs.forEach(q=>tx.objectStore('questions').put(q));tx.oncomplete=()=>{r.result.close();resolve();};};}),items);await page.reload();await page.waitForSelector('[data-add="LONG"]');
@@ -87,6 +88,29 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'打印预览验收样例
  await basket(['MANY']);await preview('double');assert.ok(await page.locator('.sheet[data-side="front"]').count()>1);assert.ok(await page.locator('.sheet[data-side="back"]').count()>1);
  const sequence=await page.locator('.sheet[data-side="front"] .paper-block').evaluateAll(bs=>bs.map(b=>b.textContent.match(/续页题干(\d+)/)?.[1]));assert.deepEqual(sequence,Array.from({length:90},(_,i)=>String(i).padStart(3,'0')));const answers=await page.locator('.sheet[data-side="back"] .paper-block').evaluateAll(bs=>bs.map(b=>b.textContent.match(/续页答案(\d+)/)?.[1]));assert.deepEqual(answers,Array.from({length:80},(_,i)=>String(i).padStart(3,'0')));assert.ok((await checkBounds()).every(x=>x.contained));
  const labels=await page.locator('.page-label').allTextContents();assert.ok(labels.every((s,i)=>s.endsWith((i+1)+'/'+labels.length)));assert.equal(await page.locator('#previewStatus').getAttribute('data-overflow'),'yes','more than front/back two pages is still reported for stage-four export handling');
+ await basket(['PICTURECHOICE']);await preview('auto');
+ const optionsPicture=page.locator('#previewFront .paper-picture-option');
+ assert.deepEqual(await optionsPicture.locator('.paper-picture-label').allTextContents(),['A.','B.','C.','D.']);
+ const boxes=await optionsPicture.evaluateAll(nodes=>nodes.map(node=>{
+  const text=node.querySelector('span').getBoundingClientRect(),image=node.querySelector('img');
+  return {y:text.top,inline:text.right<=image.getBoundingClientRect().left,src:image.getAttribute('src')};
+ }));
+ assert.equal(boxes[0].y,boxes[1].y);
+ assert.ok(boxes[1].y<boxes[2].y&&boxes.every(box=>box.inline));
+ assert.deepEqual(boxes.map(box=>box.src),['A','B','C','D'].map(image));
+
+ await page.click('#previewExportBtn');
+ await page.waitForSelector('#studentNameDialog[open]');
+ const optionDownload=page.waitForEvent('download');
+ await page.click('#exportGenericWord');
+ const optionZip=await require('../jszip.min.js').loadAsync(fs.readFileSync(await (await optionDownload).path()));
+ const optionXml=await optionZip.file('word/document.xml').async('string');
+ assert.deepEqual([...optionXml.matchAll(/<w:tr><w:trPr><w:cantSplit\/><\/w:trPr>[\s\S]*?<\/w:tr>/g)].map(row=>
+  [...row[0].matchAll(/>([A-D]\.)<\/w:t>|r:embed="(rId\d+)"/g)].map(token=>token[1]||token[2])
+ ).filter(row=>row.length),[['A.','rId2','B.','rId3'],['C.','rId4','D.','rId5']]);
+ await page.click('#previewCloseBtn');await preview('double');
+ assert.deepEqual(await page.locator('.sheet[data-side="front"] .paper-picture-options').evaluateAll(rows=>rows.map(row=>row.children.length)),[1,1,1,1]);
+
  await basket(['ILLUSTRATED']);await preview('auto');
  assert.equal(await page.locator('#previewFront .gallery img').count(),2);
  assert.equal(await page.locator('#previewFront img').count(),3);
