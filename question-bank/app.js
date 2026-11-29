@@ -215,26 +215,84 @@ async function parseDocIndex(file){
 }
 
 function sameMedia(a,b){return a.length===b.length&&a.every((m,i)=>hash(m.data||'')===hash(b[i]?.data||''))}
+function parseDocxBlocks(blocks){
+ const questions=[],answers=new Map(),warnings=[],ranges=new Map(),seen=new Set();
+ const answerMark=/^\s*(\d{1,3})(?:\s*[~～—–－\-至]\s*(\d{1,3}))?\s*[．.、]\s*[【\[]\s*(?:参考答案|答案|解答)\s*[】\]]\s*([\s\S]*)$/;
+ const number=/^\s*(\d{1,3})\s*(?:[．.](?!\d)|、)\s*([\s\S]*)$/;
+ const section=/^[一二三四五六七八九十]+[、．.]\s*(单项选择|单选|多项选择|多选|选择|填空|作图|计算|实验探究|实验|综合|解答|简答|非选择)/;
+ const typeOf=s=>/选择|单选|多选/.test(s)&&s!=='非选择'?'选择题':/实验/.test(s)?'实验题':/填空/.test(s)?'填空题':/作图/.test(s)?'作图题':/计算/.test(s)?'计算题':/综合|解答|简答/.test(s)?'综合题':'其他';
+ const title=/^(?:[一二三四五六七八九十]+[、．.]\s*)?(?:参考答案(?:及解析)?|答案(?:与解析|及解析|解析部分|部分)?|试题解析|答案和解析)\s*[:：]?\s*$/;
+ const clean=s=>String(s||'').replace(/\u200b/g,'').trim();
+ const append=(q,b)=>{if(!q)return;const t=clean(b.text);if(t)q.text+=(q.text?'\n':'')+t;q.images.push(...(b.images||[]));};
+ for(const b of blocks){const a=clean(b.text).match(answerMark);if(a&&a[2]&&+a[2]>=+a[1]&&+a[2]-+a[1]<=30)ranges.set(+a[1],+a[2]);}
+ let phase='question',type='其他',curr=null,group=null,sectionCount=0,declared=null,sectionName='';
+ const finishSection=()=>{if(declared!==null&&sectionCount!==declared)warnings.push(sectionName+'：原卷标注 '+declared+' 题，识别 '+sectionCount+' 题');declared=null;sectionCount=0;};
+ const addAnswer=(n,t,imgs)=>{if(answers.has(n))throw Error('参考答案题号重复：第 '+n+' 题，请核对原卷。');const a={n,text:clean(t),images:[...imgs]};answers.set(n,a);return a;};
+ for(const b of blocks){
+  const txt=clean(b.text),imgs=b.images||[],a=txt.match(answerMark),m=txt.match(number),s=txt.match(section);
+  if(phase==='question'&&(a||title.test(txt))){finishSection();phase='answer';curr=null;group=null;if(!a)continue;}
+  if(phase==='answer'){
+   if(title.test(txt)||s){curr=null;continue;}
+   if(a){
+    const start=+a[1],end=a[2]?+a[2]:start;
+    if(end!==start){
+     const values=clean(a[3]).split(/[、，,；;\s]+/).filter(Boolean);
+     if(end<start||end-start>30||values.length!==end-start+1||!values.every(x=>/^[A-D]+$/i.test(x))||imgs.length)throw Error('第 '+start+'～'+end+' 题合并答案无法安全拆分，请核对原卷。');
+     for(let n=start;n<=end;n++)curr=addAnswer(String(n),values[n-start],[]);
+    }else curr=addAnswer(String(start),a[3],imgs);
+   }else if(m&&(!curr||(+m[1]===+curr.n+1&&seen.has(String(+m[1]))))){
+    const n=String(+m[1]);if(seen.has(n))curr=addAnswer(n,m[2],imgs);else append(curr,b);
+   }else append(curr,b);
+   continue;
+  }
+  if(s){finishSection();type=typeOf(s[1]);sectionName=s[0];const c=txt.match(/共\s*(\d+)\s*(?:小题|道题)/);declared=c?+c[1]:null;curr=null;group=null;continue;}
+  if(m&&+m[1]>0){
+   const n=String(+m[1]);
+   if(seen.has(n))throw Error('原卷题号重复：第 '+n+' 题，请核对题目与答案分界。');
+   if(questions.length&&+n!==+questions.at(-1).n+1)warnings.push('题号不连续：第 '+questions.at(-1).n+' 题之后为第 '+n+' 题');
+   curr={n,text:clean(m[2]),images:[...imgs],type};questions.push(curr);seen.add(n);sectionCount++;
+   if(group){if(group.start==null){group.start=+n;group.end=group.end??ranges.get(+n)??+n;if(group.end===+n)warnings.push('第 '+n+' 题前有共用材料，未明确后续题号范围，请复核。');}
+    if(+n>=group.start&&+n<=group.end){curr.text=[group.text,curr.text].filter(Boolean).join('\n');curr.images=[...group.images,...curr.images];}if(+n>=group.end)group=null;
+   }
+   continue;
+  }
+  if(/(?:完成|回答|解答|作答)\s*(?:下列|以下|各|有关|相关|第|\d)/.test(txt)&&/(?:小题|各题|题)/.test(txt)&&(!curr||/^(?![（(①②③④⑤⑥]|[A-D][．.、])/.test(txt))){
+   const match=txt.match(/(\d{1,3})\s*[~～—–－\-至]\s*(\d{1,3})\s*(?:小题|题)/);
+   group={start:null,end:match?+match[2]:null,text:txt,images:[...imgs]};continue;
+  }
+  if(group&&group.start==null){append(group,b);continue;}
+  append(curr,b);
+ }
+ if(phase==='question')finishSection();
+ if(!questions.length)throw Error('没有识别到编号题（格式应类似 1．题干）');
+ if(answers.size){const missing=questions.filter(q=>!answers.has(q.n)).map(q=>q.n),extra=[...answers.keys()].filter(n=>!seen.has(n));if(missing.length)warnings.push('缺少参考答案：第 '+missing.join('、')+' 题');if(extra.length)warnings.push('未找到对应题干的答案：第 '+extra.join('、')+' 题');}
+ return {questions,answers,warnings:[...new Set(warnings)]};
+}
 async function prepareDocx(file){if(!window.JSZip)throw Error('缺少 JSZip');let zip=await JSZip.loadAsync(await file.arrayBuffer()),f=zip.file('word/document.xml');if(!f)throw Error('不是有效的 DOCX 文件');let doc=new DOMParser().parseFromString(await f.async('text'),'application/xml'),body=Array.from(doc.getElementsByTagName('*')).find(x=>x.localName==='body');if(!body)throw Error('缺少 Word 正文');
 let rels={},rel=zip.file('word/_rels/document.xml.rels');if(rel){let rd=new DOMParser().parseFromString(await rel.async('text'),'application/xml');Array.from(rd.getElementsByTagName('*')).filter(x=>x.localName==='Relationship').forEach(x=>{let path=x.getAttribute('Target')||'';if(/image/i.test(x.getAttribute('Type')||'')&&!/^https?:/.test(path))rels[x.getAttribute('Id')]=path.startsWith('/')?path.slice(1):'word/'+path.replace(/^\.\//,'')})}
-let questions=[],answers=new Map(),curr=null,phase='question',type='其他',cache={};
+let cache={};
 async function imagesFrom(p){let out=[];for(let n of Array.from(p.getElementsByTagName('*')).filter(x=>x.localName==='blip')){let rid=n.getAttribute('r:embed')||n.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships','embed'),path=rels[rid];if(!path)continue;path=path.replace(/word\/\.\.\//g,'');if(!cache[path]){let z=zip.file(path);if(!z)throw Error('Word配图文件缺失：'+path);let ext=path.split('.').pop().toLowerCase();cache[path]={data:'data:'+(ext==='jpg'||ext==='jpeg'?'image/jpeg':ext==='gif'?'image/gif':ext==='svg'?'image/svg+xml':'image/png')+';base64,'+await z.async('base64'),sourcePath:path}}out.push({...cache[path]})}return out}
-for(let child of Array.from(body.children)){let paras=child.localName==='p'?[child]:child.localName==='tbl'?[child]:[];for(let p of paras){let txt=(window.PhysicsMathContent?window.PhysicsMathContent.fromWordNode(p):Array.from(p.getElementsByTagName('*')).filter(x=>['t','tab','br'].includes(x.localName)).map(x=>x.localName==='t'?x.textContent:x.localName==='tab'?' ':'\n').join('')).trim();if(txt.includes('答案解析部分')){phase='answer';curr=null;continue}let m=txt.match(/^\s*(\d{1,3})[．.、]\s*(.*)$/),a=txt.match(/^\s*(\d{1,3})[．.、]\s*【答案】(.*)$/);if(phase==='question'&&/^[一二三四五六七八九十]+[、．.]\s*(选择|填空|作图|计算|实验|综合)/.test(txt)){type=inferType(txt);continue}
-if(phase==='answer'&&a){curr={n:a[1],text:a[2],images:[]};answers.set(curr.n,curr)}
-else if(phase==='question'&&m){curr={n:m[1],text:m[2],images:[],type};questions.push(curr)}
-else if(curr&&txt)curr.text+=(curr.text?'\n':'')+txt;
-if(curr)curr.images.push(...await imagesFrom(p))}}
-if(!questions.length)throw Error('没有识别到编号题（格式应类似 1．题干）');
+const blocks=[];
+for(const p of Array.from(body.children)){if(!['p','tbl'].includes(p.localName))continue;const text=(window.PhysicsMathContent?window.PhysicsMathContent.fromWordNode(p):Array.from(p.getElementsByTagName('*')).filter(x=>['t','tab','br'].includes(x.localName)).map(x=>x.localName==='t'?x.textContent:x.localName==='tab'?' ':'\n').join(''));blocks.push({text,images:await imagesFrom(p)});}
+const {questions,answers,warnings}=parseDocxBlocks(blocks);
 const batch=[];
 for(const item of questions){
  let ans=answers.get(item.n);
- const id='q'+hash(norm(item.text)+'|'+item.images.map(x=>hash(x.data||'')).join('|'));
+ const baseId='q'+hash(norm(item.text)+'|'+item.images.map(x=>hash(x.data||'')).join('|'));
+ let id=baseId,attempt=0;
+ // Keep established IDs for compatible imports, but never merge unrelated records merely because a hash collides.
+ const sameSource=q=>[...(q.sourceRefs||[]),{file:q.source,no:q.sourceNo}].some(r=>r.file===file.name&&String(r.no)===item.n);
+ const compatible=q=>sameSource(q)||(String(q.stem)===item.text&&sameMedia(q.images||[],item.images));
+ while(batch.some(q=>q.id===id)||state.questions.some(q=>q.id===id&&!compatible(q))){
+  id=baseId+'-'+hash(file.name+'|'+item.n+'|'+item.text+'|'+(++attempt));
+ }
  const q={id,source:file.name,sourceNo:item.n,type:item.type,
    stem:item.text,answer:ans?.text||'',images:item.images,answerImages:ans?.images||[],
    difficulty:'',tags:[],concept_ids:[],relation:'pending',review:'pending',revision:1,
    parts:[],sourceRefs:[{file:file.name,no:item.n}],createdAt:now(),updatedAt:now()};
  q.sourceEvidenceV1={kind:'docx-extracted',source:file.name,sourceNo:item.n,stem:item.text,answer:ans?.text||'',at:now()};applyIndex(q);batch.push(q);
 }
+Object.defineProperty(batch,'importWarnings',{value:warnings,enumerable:false});
 return batch;
 }
 
@@ -283,7 +341,7 @@ function estimateMerge(questions){
  return {added,existing,conflicts:0};
 }
 async function prepareImportFile(file){
- if(/\.docx$/i.test(file.name)){const questions=await prepareDocx(file);await window.PhysicsBankPackage.read({format:'physics-training-bank-v1',questions});return {file,kind:'docx',questions,plan:estimateMerge(questions),description:'Word试卷：按题号提取题干、答案和配图，保留原文件名。导入后请核对公式与图片。'}}
+ if(/\.docx$/i.test(file.name)){const questions=await prepareDocx(file);await window.PhysicsBankPackage.read({format:'physics-training-bank-v1',questions});return {file,kind:'docx',questions,plan:estimateMerge(questions),description:'Word试卷：识别 '+questions.length+' 题，匹配答案 '+questions.filter(q=>q.answer.trim()||q.answerImages.length).length+' 题。'+(questions.importWarnings?.length?' 预检提示：'+questions.importWarnings.join('；')+'。':' 题号预检无异常。')+' 导入后请核对公式与图片。'}}
  if(/\.doc$/i.test(file.name)){const text=new TextDecoder().decode(await file.arrayBuffer());if(!/<table/i.test(text))throw Error('旧版二进制 DOC 请先另存为 DOCX。');return {file,kind:'index',description:'配套题目目录：补充现有题目的知识点、难度和题型，不作为完整试卷导入。'}}
  let j;
  if(/\.zip$/i.test(file.name))return preparePackage(file,await window.PhysicsBankPackage.read(file));
