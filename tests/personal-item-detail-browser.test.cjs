@@ -36,7 +36,7 @@ const root = path.resolve(__dirname, '..');
             const questionScores = {
                 '1':{score:0,maxScore:2,studentAnswer:'B',correctAnswer:'A'},
                 '2':{score:2,maxScore:4,answerColumnPresent:true},
-                '3':{score:1},
+                '3':{score:1,studentAnswer:'D、Ａ',correctAnswer:'AD'},
                 '4':{score:2},
                 '全卷':{score:5,maxScore:10,summaryOf:['1','2','3','4']},
                 ...Object.fromEntries(Array.from({length:34},(_,i)=>[String(i+5),{score:1,maxScore:1}]))
@@ -60,6 +60,12 @@ const root = path.resolve(__dirname, '..');
             combinedStudentData = students;
             allSubjectHeaders = headers;
             applyDuplicateDisplayNames(students);
+            window.copiedPersonalInk=[];
+            const fillText=CanvasRenderingContext2D.prototype.fillText;
+            CanvasRenderingContext2D.prototype.fillText=function(text,...args){
+                if(this.canvas.width>=2000&&['A','B','D、Ａ'].includes(text))window.copiedPersonalInk.push([text,this.fillStyle]);
+                return fillText.call(this,text,...args);
+            };
             Object.defineProperty(navigator,'clipboard',{configurable:true,value:{write:async ([item])=>{
                 const blob = await item.getType('image/png');
                 window.copiedPersonalPng = [...new Uint8Array(await blob.slice(0,24).arrayBuffer())];
@@ -78,6 +84,9 @@ const root = path.resolve(__dirname, '..');
         const detailRows=details.locator('tbody tr');
         assert.deepEqual((await detailRows.nth(0).locator('td').allTextContents()).map(v=>v.trim()),
             ['1','0 / 2','B','A','0%','50% · 2人','-50 个百分点']);
+        assert.equal(await detailRows.nth(0).locator('.personal-item-wrong-option').textContent(),'B');
+        assert.equal(await detailRows.nth(1).locator('.personal-item-wrong-option').count(),0);
+        assert.equal(await detailRows.nth(2).locator('.personal-item-wrong-option').count(),0,'multi-select is compared independently of order and punctuation');
         assert.equal(await detailRows.nth(1).locator('td').nth(2).textContent(),'空白');
         assert.equal(await detailRows.nth(1).locator('td').nth(5).textContent(),'50% · 1人');
         assert.equal(await detailRows.nth(2).locator('td').nth(4).textContent(),'25%');
@@ -90,6 +99,9 @@ const root = path.resolve(__dirname, '..');
         const personalImage=Buffer.from(await page.evaluate(()=>window.copiedPersonalPng));
         assert.equal(personalImage.subarray(1,4).toString(),'PNG');
         assert.ok(personalImage.readUInt32BE(20)>2000,'copied PNG includes all rows beyond the scroll viewport');
+        const inks=await page.evaluate(()=>window.copiedPersonalInk);
+        assert.ok(inks.some(([text,color])=>text==='B'&&color==='#b91c1c'),'wrong choice stays red in the copied image');
+        assert.ok(inks.some(([text,color])=>text==='A'&&color==='#15803d'),'correct choice stays green in the copied image');
         await subjects.getByRole('button',{name:'数学',exact:true}).click();
         assert.match(await details.locator('table').innerText(),/3 \/ 3/);
         await details.getByRole('button',{name:'关闭小题对比'}).click();

@@ -13,25 +13,46 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'打印预览验收样例
  await page.fill('#bwy','2026—2027');await page.selectOption('#bwg','八年级');
  await page.getByRole('button',{name:'创建并进入'}).click();
  await page.waitForFunction(()=>document.querySelector('[data-concept-module="光学"]'));
- const categories=page.locator('#conceptModuleChoices');
- const knowledgeLayout=()=>page.locator('.bank-knowledge-controls').evaluate(controls=>{
-  const chips=controls.querySelector('.bank-module-choices').getBoundingClientRect();
-  const field=controls.querySelector('#conceptFilter').getBoundingClientRect();
-  return {aligned:Math.abs(chips.left-field.left)<2,below:field.top>=chips.bottom,width:field.width};
+ const mainPicker=page.locator('#mainConceptPicker'),relatedPicker=page.locator('#relatedConceptPicker');
+ const categories=mainPicker.getByRole('group',{name:'主要知识点大类'});
+ const topics=mainPicker.locator('.bank-concept-options');
+ assert.equal(await categories.isVisible(),false);
+ const knowledgeLayout=()=>mainPicker.evaluate(picker=>{
+  const label=picker.querySelector('summary').getBoundingClientRect();
+  const panel=picker.querySelector('.bank-concept-panel').getBoundingClientRect();
+  return {aligned:Math.abs(label.left-panel.left)<2,below:panel.top>=label.bottom,width:label.width,right:panel.right,windowWidth:innerWidth};
  });
+ await mainPicker.locator('summary').click();
+ await categories.getByRole('button',{name:'全部大类',exact:true}).waitFor();
+ assert.deepEqual(await categories.getByRole('button').allTextContents(),['全部大类','力学','热学','光学','电磁学','能量','数学','跨学科支撑']);
+ assert.ok(await topics.getByRole('button',{name:'平面镜成像',exact:true}).isVisible());
  const desktopFields=await knowledgeLayout();assert.ok(desktopFields.aligned&&desktopFields.below&&desktopFields.width>150);
  await page.setViewportSize({width:390,height:800});
- const mobileFields=await knowledgeLayout();assert.ok(mobileFields.aligned&&mobileFields.below&&mobileFields.width>180);
+ const mobileFields=await knowledgeLayout();assert.ok(mobileFields.aligned&&mobileFields.below&&mobileFields.width>180&&mobileFields.right<=mobileFields.windowWidth);
  await page.setViewportSize({width:1440,height:1100});
  await categories.getByRole('button',{name:'力学',exact:true}).click();
- assert.ok(await page.locator('#conceptFilter option[value="参照物"]').count());
- assert.equal(await page.locator('#conceptFilter option[value="平面镜成像"]').count(),0);
+ assert.ok(await topics.getByRole('button',{name:'参照物',exact:true}).isVisible());
+ assert.equal(await topics.getByRole('button',{name:'平面镜成像',exact:true}).count(),0);
+ assert.equal(await page.locator('#conceptFilter').inputValue(),'');
  await categories.getByRole('button',{name:'光学',exact:true}).click();
- assert.ok(await page.locator('#conceptFilter option[value="平面镜成像"]').count());
- await page.selectOption('#relatedModule','热学');
- assert.ok(await page.locator('#conceptFilter2 optgroup').count());
+ assert.ok(await topics.getByRole('button',{name:'平面镜成像',exact:true}).isVisible());
+ await topics.getByRole('button',{name:'平面镜成像',exact:true}).click();
+ assert.equal(await categories.isVisible(),false);
+ assert.match(await mainPicker.locator('summary').innerText(),/光学.*平面镜成像/);
+ await relatedPicker.locator('summary').click();
+ await relatedPicker.getByRole('button',{name:'热学',exact:true}).click();
+ await relatedPicker.getByRole('button',{name:'全部热学知识点',exact:true}).click();
+ assert.equal(await page.locator('#relatedModule').inputValue(),'热学');
+ await mainPicker.locator('summary').click();
+ await categories.getByRole('button',{name:'数学',exact:true}).focus();
+ await page.keyboard.press('Escape');
+ assert.equal(await categories.isVisible(),false);
+ assert.equal(await mainPicker.locator('summary').evaluate(el=>document.activeElement===el),true);
+ await mainPicker.locator('summary').click();
  await page.click('#resetFiltersBtn');
- assert.ok(await page.locator('#conceptFilter').isDisabled());
+ assert.equal(await mainPicker.locator('summary').innerText(),'全部知识点');
+ assert.equal(await relatedPicker.locator('summary').innerText(),'不限');
+ assert.equal(await categories.isVisible(),false);
  const items=[...Array.from({length:4},(_,i)=>q('SHORT'+i,'短题'+i+'：根据图示判断物理现象。')),
  q('LONG',Array.from({length:10},(_,i)=>'题干段'+i+'：登月服由多层结构组成，包括舒适层、保暖层、水冷服、气密限制层和外保护层，请说明其作用。').join('\n'),Array.from({length:24},(_,i)=>'解析段'+i+'：根据已知条件分析物理量，写出关系式，再代入数据并说明计算结果。').join('\n')),
  q('OPTIONS','选择正确说法。\nA. 第一项的文字说明。\n这一段仍是A项的内容。\nB. 第二项的文字说明。 C. 第三项。 D. 第四项。','正确选项为A',{type:'选择题',tags:['平面镜成像'],images:[{data:image('B'),optionLabel:'B'},{data:image('A'),optionLabel:'A'}]}),
@@ -41,15 +62,17 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'打印预览验收样例
  q('ILLUSTRATED','《天工开物》中的场景。\nA、拉弓 | B、推车 | C、制糖 | D、桔槔\n拉力 | 推力 | 密度 | 杠杆\nA. A\nB. B\nC. C\nD. D','B',{type:'选择题',images:[{data:image('A')},{data:image('B')},{data:image('C')}]}),
  q('HUGE','不可拆分答题表。\n项目 | 数值\n'+Array.from({length:65},(_,i)=>'实验'+i+' | 待填写').join('\n'))];
  await page.evaluate(qs=>new Promise(resolve=>{const r=indexedDB.open(PhysicsBankWorkspace.current().dbName);r.onsuccess=()=>{const tx=r.result.transaction('questions','readwrite');qs.forEach(q=>tx.objectStore('questions').put(q));tx.oncomplete=()=>{r.result.close();resolve();};};}),items);await page.reload();await page.waitForSelector('[data-add="LONG"]');
+ await mainPicker.locator('summary').click();
  await categories.getByRole('button',{name:'光学',exact:true}).click();
- assert.equal(await page.locator('#results .qcard').count(),1);
- await page.selectOption('#conceptFilter','平面镜成像');
+ assert.equal(await page.locator('#results .qcard').count(),items.length,'browsing a category leaves the applied filter alone');
+ await topics.getByRole('button',{name:'平面镜成像',exact:true}).click();
  assert.equal(await page.locator('#results .qcard').count(),1);
  await page.click('#resetFiltersBtn');
  const url=new URL(page.url());url.searchParams.set('concept_name','平面镜成像');
  await page.goto(url.href);
  await page.waitForSelector('[data-add="OPTIONS"]');
  assert.equal(await page.locator('#conceptFilter').inputValue(),'平面镜成像');
+ assert.match(await mainPicker.locator('summary').innerText(),/光学.*平面镜成像/);
  await page.click('#resetFiltersBtn');
  const basket=async ids=>{if(await page.locator('#previewDialog').isVisible())await page.click('#previewCloseBtn');const b=page.locator('#clearBasketBtn');await b.click();for(const id of ids)await page.locator('[data-add="'+id+'"]').click();};
  const preview=async layout=>{await page.selectOption('#layout',layout);await page.click('#previewBtn');await page.waitForFunction(()=>document.querySelector('#previewStatus').textContent.includes('采用')||document.querySelector('#previewStatus').textContent.includes('预览失败'));assert.ok(!(await page.locator('#previewStatus').innerText()).includes('预览失败'));};

@@ -379,14 +379,14 @@ function drawReportListImage(section, title, caption) {
             const header = row.parentElement === table.tHead;
             const cells = [...row.cells].filter((_, index) => index !== actionColumn).map((cell, index) => {
                 useFont(14, header ? 700 : 400);
-                const correct = cell.querySelector('.collective-correct-option');
-                if (correct) {
-                    const marked = correct.textContent.trim();
-                    const style = getComputedStyle(correct);
+                const highlight = cell.querySelector('.collective-correct-option, .personal-item-wrong-option');
+                if (highlight) {
+                    const marked = highlight.textContent.trim();
+                    const style = getComputedStyle(highlight);
                     const runs = [];
                     const nodes = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
                     for (let node; (node = nodes.nextNode());) {
-                        runs.push({text:node.textContent, highlighted:correct.contains(node)});
+                        runs.push({text:node.textContent, highlighted:highlight.contains(node)});
                     }
                     const lines = [[]];
                     let lineWidth = 0;

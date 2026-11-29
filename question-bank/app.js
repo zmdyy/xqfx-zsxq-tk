@@ -24,7 +24,7 @@ function del(table,id){return new Promise((yes,no)=>{const tx=db.transaction(tab
 async function bankSetting(key){return (await getOne('settings',key))?.value}
 async function saveBankSetting(key,value){await put('settings',{id:key,value})}
 async function init(){try{const workspace=await window.PhysicsBankWorkspace.resolve();DB_NAME=workspace.dbName;db=await openDB();state.questions=await getAll('questions');state.events=await getAll('events');let m=await getOne('settings','meta');state.meta=m?m.value:{};await loadCatalog();const imports=await bankSetting('bankImportHistoryV1')||[];state.importSelection=imports.filter(r=>r.addedIds?.length).at(-1)||null;bind();initTeacherEditor();initBankManagement();window.PhysicsBankClassify.init({questions:()=>state.questions,getQuestion:id=>getOne('questions',id),catalogById:state.catalogById,catalogByName:state.catalogByName,save:commitClassification});window.PhysicsBankInlineDetails?.init?.({getQuestions:()=>state.questions,catalogById:state.catalogById,catalogByName:state.catalogByName,focusConcept,focusDistribution,classifyDistribution,resetDetailFilters,focusExam,addQuestion});window.PhysicsImageRepair?.init?.({getQuestions:()=>state.questions,getEvents:()=>state.events,getMeta:()=>state.meta,backup:options=>window.PhysicsBankManagement.backup(options),save:q=>put('questions',q),onChange:()=>{invalidateWordDownload();render()}});window.PhysicsQualityReview?.init?.({getQuestions:()=>state.questions.filter(q=>!q.archivedAsDuplicate),save:q=>put('questions',q),saveMany:putManyQuestions,openEditor,updateConcepts:applyConcepts,catalogByName:state.catalogByName,getSetting:bankSetting,setSetting:saveBankSetting,onChange:()=>{invalidateWordDownload();render()}});if(window.StudentPracticeExport){await window.StudentPracticeExport.init({getEvents:()=>state.events,onSelectionChange:invalidateWordDownload})}window.WrongPractice?.init({questions:()=>state.questions,catalogById:state.catalogById,units:q=>window.PhysicsConceptAssessment?.units(q)||[{concept_ids:q.concept_ids||[],assessment_ids:q.assessment_ids||[]}],addQuestion,openEditor,inBasket:id=>state.basket.includes(id)});const params=new URLSearchParams(location.search);if(params.has('distribution_category')||params.has('distribution_type')||params.has('distribution_concept')||params.has('distribution_approved'))state.distributionSelection={category:params.get('distribution_category')||'',type:params.get('distribution_type')||'',concept:params.get('distribution_concept')||'',approved:params.get('distribution_approved')==='1'};const cid=params.get('concept_id'),cname=params.get('concept_name');if(cname){focusConcept(cname)}else if(cid){const c=state.catalogById.get(cid);if(c){setMainConcept(c.name);tell('已从知识星球定位：'+c.name)}}renderAssessmentOptions();if(params.get('assessment_id')&&$('assessmentFilter'))$('assessmentFilter').value=params.get('assessment_id');render();if(params.get('classify')==='1')classifyDistribution(state.distributionSelection||{})}catch(e){console.error(e);tell('题库启动失败：'+e.message,true)}}
-async function loadCatalog(){try{let r=await fetch('../data/knowledge/exam-annotation-catalog.json');if(!r.ok)throw Error('HTTP '+r.status);let j=await r.json();state.catalog=j.concepts||[];state.catalog.forEach(c=>{state.catalogByName.set(norm(c.name),c);state.catalogById.set(c.concept_id,c)});const modules=[...new Set(state.catalog.map(c=>c.module).filter(Boolean))];$('conceptModuleChoices').innerHTML=['',...modules].map(m=>'<button type="button" data-concept-module="'+esc(m)+'" aria-pressed="'+!m+'">'+esc(m||'全部大类')+'</button>').join('');$('relatedModule').insertAdjacentHTML('beforeend',modules.map(m=>'<option>'+esc(m)+'</option>').join(''));window.PhysicsConceptAssessment?.configure(window.CONCEPT_ASSESSMENT_CATALOG);state.questions.forEach(applyConcepts);renderAssessmentOptions()}catch(e){tell('知识点目录暂不可用，仍可通过题目文字检索。',true)}}
+async function loadCatalog(){try{let r=await fetch('../data/knowledge/exam-annotation-catalog.json');if(!r.ok)throw Error('HTTP '+r.status);let j=await r.json();state.catalog=j.concepts||[];state.catalog.forEach(c=>{state.catalogByName.set(norm(c.name),c);state.catalogById.set(c.concept_id,c)});window.PhysicsConceptAssessment?.configure(window.CONCEPT_ASSESSMENT_CATALOG);state.questions.forEach(applyConcepts);renderAssessmentOptions()}catch(e){tell('知识点目录暂不可用，仍可通过题目文字检索。',true)}}
 function actualAssignments(id,cls){return state.events.filter(e=>e.status==='assigned'&&(!cls||e.className===cls)&&e.items.some(t=>t.id.split('::')[0]===id))}
 function usedRecently(id,cls){return actualAssignments(id,cls).some(e=>new Date(e.date).getTime()>Date.now()-30*86400000)}
 function tagMatches(q,label){
@@ -51,36 +51,85 @@ function findQuestion(id){return state.questions.find(q=>q.id===id.split('::')[0
 function selectedLabel(id){const q=findQuestion(id);if(!q)return '题目不存在';let pi=id.split('::')[1],p=(q.parts||[]).find(x=>x.id===pi);return(q.sourceNo||'')+(p?p.label:'')+' · '+(p?p.stem:q.stem||'').slice(0,36)}
 function addQuestion(id){if(state.basket.includes(id))return tell('这道题已经在试题篮');let parent=id.split('::')[0];if(state.basket.some(x=>x.split('::')[0]===parent&&(x===parent||id===parent)))return tell('不能同时加入整题和该题的某个小问。',true);state.basket.push(id);invalidateWordDownload();renderBasket();tell('已加入试题篮：'+selectedLabel(id))}
 
-function renderConceptOptions(moduleId,conceptId){
- const module=$(moduleId)?.value||'',field=$(conceptId);
- if(!field)return;
- const groups=new Map();
- if(module)for(const concept of state.catalog){
-  if(concept.module!==module)continue;
-  const chapter=concept.chapter||'其他';
-  if(!groups.has(chapter))groups.set(chapter,[]);
-  groups.get(chapter).push('<option value="'+esc(concept.name)+'">'+esc(concept.name)+'</option>');
+const CONCEPT_PICKERS=[
+ {id:'mainConceptPicker',moduleId:'conceptModule',valueId:'conceptFilter',captionId:'mainConceptValue',empty:'全部知识点'},
+ {id:'relatedConceptPicker',moduleId:'relatedModule',valueId:'conceptFilter2',captionId:'relatedConceptValue',empty:'不限'}
+];
+function updateConceptCaptions(){
+ for(const picker of CONCEPT_PICKERS){
+  const caption=$(picker.captionId);
+  if(!caption)continue;
+  const module=$(picker.moduleId).value,concept=$(picker.valueId).value;
+  caption.textContent=module?(concept?module+' / '+concept:module+' · 全部知识点'):concept||picker.empty;
  }
- field.innerHTML='<option value="">'+(module?'全部该类知识点':'先选知识点大类')+'</option>'+
-  [...groups].map(([chapter,options])=>'<optgroup label="'+esc(chapter)+'">'+options.join('')+'</optgroup>').join('');
- field.disabled=!module;
- if(moduleId==='conceptModule')$('conceptModuleChoices')?.querySelectorAll('button').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.conceptModule===module)));
 }
 function setMainConcept(label){
- const select=$('conceptFilter'),concept=state.catalogByName.get(norm(label));
+ const concept=state.catalogByName.get(norm(label));
  if($('conceptModule'))$('conceptModule').value=concept?.module||'';
- if($('conceptModuleChoices'))renderConceptOptions('conceptModule','conceptFilter');
- const value=concept?.name||label;
- if(!Array.from(select.options||[]).some(o=>o.value===value)){
-   const option=document.createElement('option');option.value=value;option.textContent=value+'（题库标签）';select.appendChild(option);
+ $('conceptFilter').value=concept?.name||label;
+ updateConceptCaptions();
+}
+function bindConceptPickers(){
+ for(const picker of CONCEPT_PICKERS){
+  const details=$(picker.id);
+  if(!details)continue;
+  const summary=details.querySelector('summary');
+  const categories=details.querySelector('.bank-module-choices');
+  const options=details.querySelector('.bank-concept-options');
+  const modules=[...new Set(state.catalog.map(concept=>concept.module).filter(Boolean))];
+  categories.innerHTML=['',...modules].map(module=>'<button type="button" data-concept-module="'+esc(module)+'" aria-pressed="false">'+esc(module||'全部大类')+'</button>').join('');
+  let browsing='';
+  function browse(module){
+   browsing=module;
+   const groups=new Map();
+   for(const concept of state.catalog){
+    if(module&&concept.module!==module)continue;
+    const chapter=(module?'':concept.module+' · ')+(concept.chapter||'其他');
+    if(!groups.has(chapter))groups.set(chapter,[]);
+    groups.get(chapter).push(concept.name);
+   }
+   const selected=$(picker.valueId).value,currentModule=$(picker.moduleId).value;
+   const option=(value,label,all=false)=>'<button type="button" data-concept-value="'+esc(value)+'" aria-pressed="'+(selected===value&&(!all||currentModule===module))+'"'+(all?' class="bank-concept-all"':'')+'>'+esc(label)+'</button>';
+   options.innerHTML=option('',module?'全部'+module+'知识点':picker.empty,true)+[...groups].map(([chapter,names])=>
+    '<section class="bank-concept-section"><h4>'+esc(chapter)+'</h4><div class="bank-concept-list">'+names.map(name=>option(name,name)).join('')+'</div></section>').join('');
+   categories.querySelectorAll('button').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.conceptModule===module)));
+   options.scrollTop=0;
+  }
+  details.addEventListener('toggle',()=>{if(details.open)browse($(picker.moduleId).value);});
+  categories.addEventListener('click',event=>{
+   const button=event.target.closest('[data-concept-module]');
+   if(button)browse(button.dataset.conceptModule);
+  });
+  options.addEventListener('click',event=>{
+   const button=event.target.closest('[data-concept-value]');
+   if(!button)return;
+   const value=button.dataset.conceptValue;
+   $(picker.valueId).value=value;
+   $(picker.moduleId).value=value?(state.catalogByName.get(norm(value))?.module||browsing):browsing;
+   updateConceptCaptions();
+   if(picker.valueId==='conceptFilter')renderAssessmentOptions();
+   render();
+   details.open=false;
+   summary.focus();
+  });
+  details.addEventListener('keydown',event=>{
+   if(event.key!=='Escape'||!details.open)return;
+   event.preventDefault();
+   event.stopPropagation();
+   details.open=false;
+   summary.focus();
+  });
+  document.addEventListener('click',event=>{
+   if(details.open&&!details.contains(event.target))details.open=false;
+  });
  }
- select.disabled=false;
- select.value=value;
+ updateConceptCaptions();
 }
 function focusConcept(label){
  setMainConcept(label);
  for(const id of ['relatedModule','typeFilter','difficultyFilter','usedFilter','reviewFilter','assessmentFilter'])if($(id))$(id).value='';
- if($('relatedModule'))renderConceptOptions('relatedModule','conceptFilter2');else $('conceptFilter2').value='';
+ $('conceptFilter2').value='';
+ updateConceptCaptions();
  if($('conceptRoleFilter'))$('conceptRoleFilter').value='any';
  renderAssessmentOptions();
  $('relationFilter').value='any';$('search').value='';render();
@@ -120,7 +169,8 @@ function resetQuestionFilters(){
    const field=$(id);
    if(field)field.value=['relationFilter','conceptRoleFilter'].includes(id)?'any':id==='classFilter'?'801':'';
  }
- if($('conceptModule')){renderConceptOptions('conceptModule','conceptFilter');renderConceptOptions('relatedModule','conceptFilter2');renderAssessmentOptions();}
+ updateConceptCaptions();
+ if($('conceptModule'))renderAssessmentOptions();
  render();
  tell('筛选条件已重置');
 }
@@ -289,20 +339,15 @@ $('activeFilterSummary').addEventListener('click',e=>{
  if(id==='exam'){state.examSelection=null;render();return}
  if(id==='distribution'){state.distributionSelection=null;if(typeof location!=='undefined'&&location.search.includes('distribution_')){const url=new URL(location.href);for(const key of [...url.searchParams.keys()])if(key.startsWith('distribution_'))url.searchParams.delete(key);history.replaceState(history.state,'',url)};render();return}if(!BANK_FILTER_IDS.includes(id))return;
  $(id).value=['relationFilter','conceptRoleFilter'].includes(id)?'any':id==='classFilter'?'801':'';
- if(id==='conceptModule')renderConceptOptions(id,'conceptFilter');
- if(id==='relatedModule')renderConceptOptions(id,'conceptFilter2');
+ if(id==='conceptModule')$('conceptFilter').value='';
+ if(id==='relatedModule')$('conceptFilter2').value='';
+ updateConceptCaptions();
  if(id==='conceptModule'||id==='conceptFilter')renderAssessmentOptions();
  render();
 });
-$('conceptModuleChoices')?.addEventListener('click',event=>{
- const button=event.target.closest('[data-concept-module]');
- if(!button||($('conceptModule').value===button.dataset.conceptModule&&!$('conceptFilter').value))return;
- $('conceptModule').value=button.dataset.conceptModule;
- renderConceptOptions('conceptModule','conceptFilter');renderAssessmentOptions();render();
-});
-$('relatedModule')?.addEventListener('change',()=>{renderConceptOptions('relatedModule','conceptFilter2');render()});
+bindConceptPickers();
 for(let id of ['search','classFilter'])$(id).addEventListener('input',render);
-for(let id of ['conceptFilter','conceptFilter2','typeFilter','difficultyFilter','usedFilter','relationFilter','reviewFilter','assessmentFilter','conceptRoleFilter','sourceFilter','batchFilter'])$(id)?.addEventListener('change',()=>{if(id==='conceptFilter')renderAssessmentOptions();render()});
+for(let id of ['typeFilter','difficultyFilter','usedFilter','relationFilter','reviewFilter','assessmentFilter','conceptRoleFilter','sourceFilter','batchFilter'])$(id)?.addEventListener('change',render);
 
 $('results').addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.add)addQuestion(b.dataset.add);if(b.dataset.edit)openEditor(b.dataset.edit)});
 $('basket').addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;let val=b.dataset.remove??b.dataset.up??b.dataset.down;if(val==null)return;let n=Number(val);if(b.dataset.remove!=null)state.basket.splice(n,1);else if(b.dataset.up!=null&&n>0)[state.basket[n-1],state.basket[n]]=[state.basket[n],state.basket[n-1]];else if(b.dataset.down!=null&&n<state.basket.length-1)[state.basket[n+1],state.basket[n]]=[state.basket[n],state.basket[n+1]];invalidateWordDownload();renderBasket()});
