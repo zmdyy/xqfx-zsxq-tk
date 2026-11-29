@@ -363,6 +363,7 @@ function drawReportListImage(section, title, caption) {
         return lines;
     };
     const weights = {
+        'personal-items':[.145, .11, .115, .125, .145, .155, .205],
         'weak-items':[.085, .125, .075, .115, .14, .16, .15, .15],
         'priority-students':[.16, .12, .20, .20, .16, .16],
         'choice-distribution':[.10, .11, .10, .11, .25, .33],
@@ -405,12 +406,16 @@ function drawReportListImage(section, title, caption) {
                     return {lines, color:'#1e293b', accent:style.color, fill:style.backgroundColor};
                 }
                 const badge = cell.querySelector('.sr-pill');
+                const meter = cell.querySelector('.personal-item-meter i');
                 return {
+                    meter:meter ? parseFloat(meter.style.width)/100 : null,
+                    meterColor:meter ? getComputedStyle(meter).backgroundColor : null,
                     lines:wrap(cell.textContent.trim().replace(/\s+/g, ' '), columns[index] - 2 * padding),
                     color:header ? '#ffffff' : badge ? getComputedStyle(badge).color : '#1e293b'
                 };
             });
-            return {header, cells, height:2 * padding + lineHeight * Math.max(1, ...cells.map(cell => cell.lines.length))};
+            const meterHeight = cells.some(cell => cell.meter != null) ? 8 : 0;
+            return {header, cells, meterHeight, height:2 * padding + meterHeight + lineHeight * Math.max(1, ...cells.map(cell => cell.lines.length))};
         });
         return {columns, rows};
     });
@@ -447,7 +452,7 @@ function drawReportListImage(section, title, caption) {
                 context.strokeStyle = '#e2e8f0';
                 context.strokeRect(x, y, cellWidth, row.height);
                 context.fillStyle = color;
-                const start = y + (row.height - (lines.length - 1) * lineHeight) / 2;
+                const start = y + (row.height - row.meterHeight - (lines.length - 1) * lineHeight) / 2;
                 lines.forEach((text, line) => {
                     const baseline = start + line * lineHeight;
                     if (typeof text === 'string') {
@@ -470,6 +475,13 @@ function drawReportListImage(section, title, caption) {
                         cursor += run.width;
                     }
                 });
+                if (cell.meter != null) {
+                    const barWidth = cellWidth - 2 * padding;
+                    context.fillStyle = '#e5edf5';
+                    context.fillRect(x+padding,y+row.height-10,barWidth,4);
+                    context.fillStyle = cell.meterColor;
+                    context.fillRect(x+padding,y+row.height-10,barWidth*cell.meter,4);
+                }
                 x += cellWidth;
             });
             y += row.height;
@@ -490,7 +502,7 @@ async function exportReportListImage(button, copy = false) {
     const reportName = report?.querySelector('h2')?.textContent.trim() || '';
     const metadata = [...(report?.querySelectorAll('.sr-meta > div, .cr-meta > div') || [])]
         .map(node => node.textContent.trim()).filter(text => !text.startsWith('生成时间'));
-    const caption = [reportName, ...metadata].filter(Boolean).join(' · ');
+    const caption = section.dataset.reportImageCaption || [reportName, ...metadata].filter(Boolean).join(' · ');
     const renderPng = async () => {
         if (document.fonts?.ready) await document.fonts.ready;
         return AppCore.images.canvasPng(drawReportListImage(section, title, caption));

@@ -14,6 +14,15 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'打印预览验收样例
  await page.getByRole('button',{name:'创建并进入'}).click();
  await page.waitForFunction(()=>document.querySelector('[data-concept-module="光学"]'));
  const categories=page.locator('#conceptModuleChoices');
+ const knowledgeLayout=()=>page.locator('.bank-knowledge-controls').evaluate(controls=>{
+  const chips=controls.querySelector('.bank-module-choices').getBoundingClientRect();
+  const field=controls.querySelector('#conceptFilter').getBoundingClientRect();
+  return {aligned:Math.abs(chips.left-field.left)<2,below:field.top>=chips.bottom,width:field.width};
+ });
+ const desktopFields=await knowledgeLayout();assert.ok(desktopFields.aligned&&desktopFields.below&&desktopFields.width>150);
+ await page.setViewportSize({width:390,height:800});
+ const mobileFields=await knowledgeLayout();assert.ok(mobileFields.aligned&&mobileFields.below&&mobileFields.width>180);
+ await page.setViewportSize({width:1440,height:1100});
  await categories.getByRole('button',{name:'力学',exact:true}).click();
  assert.ok(await page.locator('#conceptFilter option[value="参照物"]').count());
  assert.equal(await page.locator('#conceptFilter option[value="平面镜成像"]').count(),0);
