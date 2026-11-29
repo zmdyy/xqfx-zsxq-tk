@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>题库 · 学情可视化</title>
 <link rel="stylesheet" href="./teacher-editor.css?v=20261014export7">
-<link rel="stylesheet" href="./style.css?v=knowledge-layout">
+<link rel="stylesheet" href="./style.css?v=topic-picker">
 <link rel="stylesheet" href="./quality-review.css?v=20261013review5">
 <script src="../jszip.min.js"></script>
 <script src="./workspace.js?v=20261123ws2"></script>
@@ -47,16 +47,31 @@
       <strong>知识点定位</strong><small>筛选知识内容</small>
     </div>
     <div class="bank-knowledge-controls">
-      <input id="conceptModule" type="hidden" value="">
-      <div id="conceptModuleChoices" class="bank-module-choices" role="group" aria-label="知识点大类"></div>
       <div class="bank-query-fields bank-query-knowledge">
-        <label for="conceptFilter">主要知识点
-          <select id="conceptFilter" disabled><option value="">先选知识点大类</option></select>
-        </label>
-        <label for="relatedModule">关联知识点大类<select id="relatedModule"><option value="">不限</option></select></label>
-        <label for="conceptFilter2">同时涉及知识点
-          <select id="conceptFilter2" disabled><option value="">先选关联大类</option></select>
-        </label>
+        <div class="bank-concept-field">
+          <span id="mainConceptTitle">主要知识点</span>
+          <input id="conceptModule" type="hidden" value="">
+          <input id="conceptFilter" type="hidden" value="">
+          <details class="bank-concept-picker" id="mainConceptPicker" name="bank-concepts">
+            <summary aria-labelledby="mainConceptTitle mainConceptValue"><span id="mainConceptValue">全部知识点</span></summary>
+            <div class="bank-concept-panel">
+              <div class="bank-module-choices" role="group" aria-label="主要知识点大类"></div>
+              <div class="bank-concept-options"></div>
+            </div>
+          </details>
+        </div>
+        <div class="bank-concept-field">
+          <span id="relatedConceptTitle">同时涉及知识点</span>
+          <input id="relatedModule" type="hidden" value="">
+          <input id="conceptFilter2" type="hidden" value="">
+          <details class="bank-concept-picker" id="relatedConceptPicker" name="bank-concepts">
+            <summary aria-labelledby="relatedConceptTitle relatedConceptValue"><span id="relatedConceptValue">不限</span></summary>
+            <div class="bank-concept-panel">
+              <div class="bank-module-choices" role="group" aria-label="关联知识点大类"></div>
+              <div class="bank-concept-options"></div>
+            </div>
+          </details>
+        </div>
         <label for="relationFilter">知识点关系
           <select id="relationFilter">
             <option value="any">任一匹配</option>
@@ -231,7 +246,7 @@
 <script src="./teacher-editor.js?v=20261014formula8"></script>
 <script src="../wrong-question-recommendations.js?v=1"></script>
 <script src="./wrong-practice.js?v=2"></script>
-<script src="./app.js?v=inline-picture-options"></script>
+<script src="./app.js?v=topic-picker"></script>
 </body>
 </html>
 

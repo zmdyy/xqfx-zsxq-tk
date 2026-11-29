@@ -109,9 +109,14 @@ function showDialog(student, subjects, preferredSubject, students, headers) {
         section.innerHTML = renderReportListImageHeading(title,{heading:'h3'})+
             '<div class="scroll-container"><table class="sr-table"><thead><tr><th scope="col">题号 / 模块</th><th scope="col">得分 / 满分</th><th scope="col">学生作答</th><th scope="col">正确答案</th><th scope="col">个人得分率</th><th scope="col">全体得分率</th><th scope="col">与全体差值</th></tr></thead><tbody>'+
             items.map(row=>{
-                const response = escapeHtml(row.response || '—');
+                const chosenKey = answerKey(row.response);
+                const correctKey = answerKey(row.correct);
+                const correctIsChoice = /^[A-H]{1,8}$/.test(correctKey);
+                const wrongChoice = correctIsChoice && /^[A-H]{1,8}$/.test(chosenKey) && chosenKey !== correctKey;
+                const answer = escapeHtml(row.response || '—');
+                const response = wrongChoice ? '<span class="personal-item-wrong-option" aria-label="错选 '+answer+'">'+answer+'</span>' : answer;
                 const correct = row.correct
-                    ? (/^[A-H]{1,8}$/.test(answerKey(row.correct)) ? '<span class="collective-correct-option">'+escapeHtml(row.correct)+'</span>' : escapeHtml(row.correct))
+                    ? (correctIsChoice ? '<span class="collective-correct-option">'+escapeHtml(row.correct)+'</span>' : escapeHtml(row.correct))
                     : row.conflictingAnswers ? '记录不一致' : '—';
                 return '<tr><td>'+escapeHtml(row.name)+'</td><td>'+(row.score ?? '—')+' / '+(row.max ?? '—')+
                     '</td><td>'+response+'</td><td>'+correct+'</td><td>'+rateCell(row.rate)+
