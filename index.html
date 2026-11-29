@@ -57,6 +57,34 @@
         }
         .container { max-width: 1600px; margin: 0 auto; background: var(--surface); border-radius: 14px; box-shadow: var(--shadow-lg); padding: 28px; }
         h1 { text-align: center; margin-bottom: 20px; color: var(--primary); padding-bottom: 14px; font-size: 1.5rem; font-weight: 700; letter-spacing: .04em; border-bottom: 2px solid var(--border); }
+        .workspace-trigger, .workspace-dialog button {
+            border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface);
+            color: var(--primary); padding: 8px 12px; font: inherit; font-size: 13px; cursor: pointer;
+        }
+        .workspace-trigger { display: inline-flex; align-items: center; gap: 12px; min-height: 36px; font-weight: 600; max-width: 100%; }
+        .workspace-trigger > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .workspace-chevron { width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); flex: none; }
+        .workspace-trigger:hover, .workspace-dialog button:hover { background: var(--bg); }
+        .workspace-trigger:focus-visible, .workspace-dialog button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+        .workspace-dialog { width: min(460px, calc(100% - 32px)); max-height: calc(100% - 32px); margin: auto; padding: 22px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--text-primary); box-shadow: var(--shadow-lg); }
+        .workspace-dialog::backdrop { background: rgb(18 34 51 / 32%); }
+        .workspace-dialog h2 { margin: 0 0 14px; color: var(--primary); font-size: 18px; }
+        .workspace-list { border-block: 1px solid var(--border); }
+        .workspace-row { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 2px 8px; }
+        .workspace-row + .workspace-row { border-top: 1px solid var(--border); }
+        .workspace-row-label { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+        .workspace-row-label small { display: block; margin-top: 2px; color: var(--text-tertiary); }
+        .workspace-current-badge, .workspace-enter-label { color: var(--text-secondary); font-size: 12px; white-space: nowrap; }
+        .workspace-dialog .workspace-choice { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 0; border: 0; }
+        .workspace-dialog .primary { color: #fff; background: var(--primary); border-color: var(--primary); }
+        .workspace-dialog .primary:hover { background: var(--primary-light); }
+        .workspace-dialog-footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+        .workspace-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .workspace-form label { display: grid; gap: 4px; font-size: 13px; }
+        .workspace-form input, .workspace-form select { width: 100%; padding: 7px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); font: inherit; }
+        .workspace-form-wide { grid-column: 1/-1; }
+        .workspace-lock-note { color: var(--text-secondary); }
+        @media print { .workspace-trigger { display: none; } }
         .tab-nav { display: flex; gap: 2px; margin-bottom: 24px; background: var(--bg); border-radius: var(--radius); padding: 4px; }
         .tab-nav button { flex: 1; padding: 10px 14px; border: none; background: transparent; border-radius: var(--radius-sm); cursor: pointer; font-size: 14px; font-weight: 600; color: var(--text-tertiary); transition: var(--transition); position: relative; }
         .tab-nav button.active { background: var(--surface); color: var(--primary); box-shadow: var(--shadow); }
@@ -773,7 +801,7 @@
 <body>
 <div class="container">
     <h1>学情可视化展板</h1>
-    <div style="margin:-4px 0 14px;display:flex;gap:8px;flex-wrap:wrap"><a href="question-bank/index.html" target="_blank" rel="noopener" style="background:#245a85;color:#fff;border-radius:8px;padding:9px 14px;text-decoration:none;font-weight:700;font-size:14px">▣ 精准练习题库 · 选题组卷</a></div>
+    <div id="scoreToolsRow" class="system-tools-row" style="margin:-4px 0 14px;display:flex;gap:8px;flex-wrap:wrap"><a href="question-bank/index.html" target="_blank" rel="noopener" style="background:#245a85;color:#fff;border-radius:8px;padding:9px 14px;text-decoration:none;font-weight:700;font-size:14px">▣ 精准练习题库 · 选题组卷</a></div>
 
     <div class="tab-nav">
         <button class="active" data-tab="tab-upload">上传管理</button>
@@ -2052,134 +2080,63 @@ function showAlert(msg) {
 }
 
 
-function persistBatches() {
-    return new Promise(function(resolve) {
-        var compact = DataPool.batches.map(function(b) {
-            var ufd = {};
-            Object.keys(b.uploadedFilesData || {}).forEach(function(k) {
-                var fe = b.uploadedFilesData[k];
-                ufd[k] = { fileName: fe.fileName, fileType: fe.fileType, studentData: fe.studentData, subjectHeaders: fe.subjectHeaders, headerRows: fe.headerRows, rawData: fe.rawData || null, headerMerges: fe.headerMerges || [], parseVersion: fe.parseVersion };
-            });
-            var pdfs = (b.uploadedPdfs || []).map(function(p) {
-                var copy = Object.assign({}, p);
-                if (copy.fileData) {
-                    var encoded = pdfBytesToBase64(copy.fileData);
-                    if (encoded) copy.fileDataB64 = encoded;
-                    delete copy.fileData;
-                }
-                delete copy._qi;
-                return copy;
-            });
-            return {
-                id: b.id, label: b.label, createdAt: b.createdAt,
-                combinedStudentData: b.combinedStudentData,
-                allSubjectHeaders: b.allSubjectHeaders,
-                uploadedPdfs: pdfs,
-                uploadedFilesData: ufd,
-                questionConceptMap: b.questionConceptMap || {},
-                questionAnnotationImports: b.questionAnnotationImports || [],
-                manualQuestionOverrides: b.manualQuestionOverrides,
-                notebookCropReviews: b.notebookCropReviews || {},
-                paperReviewStates: b.paperReviewStates || {},
-                aiPracticeTasks: b.aiPracticeTasks || []
-            };
+function serializeScoreBatches(batches) {
+    return JSON.stringify(compactScoreBatches(batches));
+}
+function compactScoreBatches(batches) {
+    return batches.map(function(b) {
+        var ufd = {};
+        Object.keys(b.uploadedFilesData || {}).forEach(function(k) {
+            var fe = b.uploadedFilesData[k];
+            ufd[k] = { fileName: fe.fileName, fileType: fe.fileType, studentData: fe.studentData, subjectHeaders: fe.subjectHeaders, headerRows: fe.headerRows, rawData: fe.rawData || null, headerMerges: fe.headerMerges || [], parseVersion: fe.parseVersion };
         });
-        var json = JSON.stringify(compact);
-        var sizeMB = json.length / 1024 / 1024;
-        var request = indexedDB.open('ScoreAnalysisDB', 1);
-        request.onupgradeneeded = function(e) {
-            var db = e.target.result;
-            if (!db.objectStoreNames.contains('batches')) {
-                db.createObjectStore('batches', { keyPath: 'key' });
+        var pdfs = (b.uploadedPdfs || []).map(function(p) {
+            var copy = Object.assign({}, p);
+            if (copy.fileData) {
+                var encoded = pdfBytesToBase64(copy.fileData);
+                if (encoded) copy.fileDataB64 = encoded;
+                delete copy.fileData;
             }
-        };
-        request.onsuccess = function(e) {
-            var db = e.target.result;
-            try {
-                var tx = db.transaction('batches', 'readwrite');
-                var store = tx.objectStore('batches');
-                store.put({ key: 'scoreBatches', value: json });
-                tx.oncomplete = function() {
-                    db.close();
-                    console.log('数据已持久化 (' + sizeMB.toFixed(1) + 'MB)');
-                    resolve(true);
-                };
-                tx.onerror = function() {
-                    console.warn('IndexedDB写入失败: ' + (tx.error && tx.error.message));
-                    var st = document.getElementById('batchStatus');
-                    if (st) st.textContent = '⚠ 保存失败！存储空间不足，请清理旧批次后重试';
-                    resolve(false);
-                };
-            } catch(e) {
-                console.warn('持久化失败 (' + sizeMB.toFixed(1) + 'MB): ' + e.message);
-                var st = document.getElementById('batchStatus');
-                if (st) st.textContent = '⚠ 保存失败！数据量(' + sizeMB.toFixed(1) + 'MB)超过浏览器存储配额，请清理旧批次或减少数据后重试';
-                resolve(false);
-            }
-        };
-        request.onerror = function() {
-            console.warn('IndexedDB无法打开');
-            var st = document.getElementById('batchStatus');
-            if (st) st.textContent = '⚠ 保存失败！无法访问浏览器存储';
-            resolve(false);
-        };
-        request.onblocked = function() {
-            console.warn('IndexedDB被阻塞');
-            resolve(false);
+            delete copy._qi;
+            return copy;
+        });
+        return {
+            id: b.id, label: b.label, createdAt: b.createdAt,
+            combinedStudentData: b.combinedStudentData,
+            allSubjectHeaders: b.allSubjectHeaders,
+            uploadedPdfs: pdfs,
+            uploadedFilesData: ufd,
+            questionConceptMap: b.questionConceptMap || {},
+            questionAnnotationImports: b.questionAnnotationImports || [],
+            manualQuestionOverrides: b.manualQuestionOverrides,
+            notebookCropReviews: b.notebookCropReviews || {},
+            paperReviewStates: b.paperReviewStates || {},
+            aiPracticeTasks: b.aiPracticeTasks || []
         };
     });
 }
 
-function restoreBatches() {
-    return new Promise(function(resolve) {
-        var request = indexedDB.open('ScoreAnalysisDB', 1);
-        request.onupgradeneeded = function(e) {
-            var db = e.target.result;
-            if (!db.objectStoreNames.contains('batches')) {
-                db.createObjectStore('batches', { keyPath: 'key' });
-            }
-        };
-        request.onsuccess = function(e) {
-            var db = e.target.result;
-            try {
-                var tx = db.transaction('batches', 'readonly');
-                var store = tx.objectStore('batches');
-                var getReq = store.get('scoreBatches');
-                getReq.onsuccess = function() {
-                    db.close();
-                    if (getReq.result && getReq.result.value) {
-                        try {
-                            var batches = JSON.parse(getReq.result.value);
-                            batches.forEach(function(b) {
-                                window.ScoreUnitRelations?.upgradeBatch(b);
-                                if (!b.questionConceptMap || typeof b.questionConceptMap !== 'object' || Array.isArray(b.questionConceptMap)) b.questionConceptMap = {};
-                            });
-                            DataPool.batches = batches;
-                            if (batches.length) DataPool.currentBatchId = batches[batches.length - 1].id;
-                            console.log('数据已恢复 (' + batches.length + '个批次)');
-                        } catch(e) { console.warn('恢复数据解析失败', e); }
-                    }
-                    resolve();
-                };
-                getReq.onerror = function() {
-                    db.close();
-                    console.warn('IndexedDB读取失败');
-                    resolve();
-                };
-            } catch(e) {
-                console.warn('恢复数据失败', e);
-                resolve();
-            }
-        };
-        request.onerror = function() {
-            console.warn('IndexedDB无法打开');
-            resolve();
-        };
-        request.onblocked = function() {
-            console.warn('IndexedDB恢复被阻塞');
-            resolve();
-        };
-    });
+async function persistBatches() {
+    try {
+        await AppCore.storage.write('scoreBatches', serializeScoreBatches(DataPool.batches));
+        return true;
+    } catch (error) {
+        console.warn('成绩保存失败', error);
+        const status = document.getElementById('batchStatus');
+        if (status) status.textContent = '保存失败：' + error.message;
+        return false;
+    }
+}
+
+async function restoreBatches() {
+    const stored = AppCore.storage.decode(await AppCore.storage.read('scoreBatches'), []);
+    const batches = Array.isArray(stored) ? stored : stored.batches || [];
+    for (const batch of batches) {
+        window.ScoreUnitRelations?.upgradeBatch(batch);
+        if (!batch.questionConceptMap || typeof batch.questionConceptMap !== 'object' || Array.isArray(batch.questionConceptMap)) batch.questionConceptMap = {};
+    }
+    DataPool.batches = batches;
+    DataPool.currentBatchId = batches.at(-1)?.id || null;
 }
 
 // ============================================================
@@ -18731,10 +18688,11 @@ try { var s2 = document.createElement('script'); s2.src = './pdf.min.js'; docume
 
 // Initial refresh (delayed restore for smooth startup)
 document.getElementById('batchStatus').textContent = '⏳ 正在恢复上次数据…';
-setTimeout(async function() {
+const dataStartupPromise = new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, {once:true})).then(async () => {
+    if (!await WorkspaceUI.resolve()) return false;
     await restoreBatches();
     refreshBatchList();
-    if (DataPool.currentBatchId) {
+    if (!await FullDataBackup.restoreInitialView() && DataPool.currentBatchId) {
         loadBatch(DataPool.currentBatchId);
     }
     // Re-render the currently active tab so it's not stuck on "no data" placeholder
@@ -18742,7 +18700,11 @@ setTimeout(async function() {
     if (activeTabBtn && combinedStudentData.length) {
         switchTab(activeTabBtn.dataset.tab);
     }
-}, 60);
+    return true;
+}).catch(error => {
+    document.getElementById('batchStatus').textContent = '工作区加载失败：' + error.message;
+    return false;
+});
 
 // Initialize Vision AI UI
 (function initVisionUI() {
@@ -18765,11 +18727,12 @@ setTimeout(async function() {
 
 // 座位逻辑见 seating.js；其余功能保留源仓库实现。
 </script>
-<script src="app-core.js?v=image-copy-sync"></script>
+<script src="app-core.js?v=score-workspaces"></script>
+<script src="workspace-manager.js?v=score-workspaces"></script>
 <script src="analysis-leaderboards.js?v=question-table-copy"></script>
 <script src="seating-data.js"></script>
 <script src="seating-engine.js"></script>
-<script src="seating.js?v=image-copy-sync"></script>
+<script src="seating.js?v=score-workspaces"></script>
 <!-- 个人错题本弹窗 -->
 <div id="studentErrorNotebookModal" style="display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);z-index:10001;justify-content:center;align-items:center;" onclick="if(event.target===this)closeErrorNotebookModal()">
     <div class="error-notebook-panel">
@@ -18833,8 +18796,8 @@ function closeStudentListModal() {
 <script src="paper-crop-engine.js"></script>
 <script src="notebook-crop-review.js?v=10"></script>
 <script src="wrong-question-recommendations.js?v=1"></script>
-<script src="notebook-practice.js?v=2"></script>
-<script src="full-data-backup.js?v=4"></script>
+<script src="notebook-practice.js?v=score-workspaces"></script>
+<script src="full-data-backup.js?v=score-workspaces"></script>
 <script src="question-bank/math-content.js?v=20261014export7"></script>
 <script src="question-bank/paper-layout.js?v=20261028feedback1"></script>
 <script src="question-bank/word-export.js?v=20261029paired1"></script>
@@ -18843,7 +18806,7 @@ function closeStudentListModal() {
 <script src="ai-practice-core.js?v=20261105personal6"></script>
 <script src="ai-practice-preview.js?v=3"></script>
 <script src="ai-practice-audit.js?v=20261105personal6"></script>
-<script src="ai-practice-ui.js?v=20261105personal6"></script>
+<script src="ai-practice-ui.js?v=score-workspaces"></script>
 </body>
 </html>
 

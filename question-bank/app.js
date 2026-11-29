@@ -337,7 +337,7 @@ const imgSel=Array.from($('partsEditor').querySelectorAll('[data-part-image]')).
 const ansSel=Array.from($('partsEditor').querySelectorAll('[data-part-answer-image]')).filter(el=>el.checked&&el.dataset.partAnswerImage.startsWith(i+':')).map(el=>Number(el.dataset.partAnswerImage.split(':')[1]));
 return {...p,stem:($('part_'+i)?.value||p.stem).trim(),answer:($('partAnswer_'+i)?.value||'').trim(),imageIndexes:imgSel,answerImageIndexes:ansSel,verifiedImages:true}
 });q.revision++;q.updatedAt=now();applyConcepts(q);try{await put('questions',q);$('editorDialog').close();render();tell('已保存题目，历史使用事件继续保留原版本信息。')}catch(e){tell(e.message,true)}};
-$('removeEditor').onclick=async()=>{if(!confirm('从当前浏览器本地题库删除？原始文件不会被删除，历史事件保留。'))return;await del('questions',id);state.questions=state.questions.filter(x=>x.id!==id);state.basket=state.basket.filter(x=>x.split('::')[0]!==id);$('editorDialog').close();render()};
+$('removeEditor').onclick=async()=>{if(!confirm('从当前浏览器本地题库删除？原始文件不会被删除，历史事件保留。'))return;await del('questions',id);state.questions=state.questions.filter(x=>x.id!==id);state.basket=state.basket.filter(x=>x.split('::')[0]!==id);invalidateWordDownload();$('editorDialog').close();render()};
 $('editorDialog').showModal()}
 function download(blob,name){let url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2500)}
 async function backup(onlyHistory){let j={settings:onlyHistory?[]:await getAll('settings'),format:'physics-training-bank-v1',exportedAt:now(),questions:onlyHistory?[]:state.questions,events:state.events,meta:onlyHistory?{}:state.meta};download(new Blob([JSON.stringify(j)],{type:'application/json'}),(onlyHistory?'题目使用历史_':'私人题库完整备份_')+today()+'.json');tell('本地备份已导出，请避免公开传播第三方题目。')}
@@ -409,7 +409,7 @@ async function waitForPreviewMedia(){
  await Promise.allSettled([...Array.from($('printPreview').querySelectorAll('img')).map(img=>img.decode?.()),document.fonts?.ready]);
  if(typeof requestAnimationFrame==='function')await new Promise(resolve=>requestAnimationFrame(()=>resolve()));
 }
-async function preparePreview(p){drawPreview(p);await waitForPreviewMedia();p.pagination=window.PhysicsPaperLayout?.paginate($('printPreview'));if(p.pagination)p.pagedHtml=Array.from($('printPreview').querySelectorAll('.sheet')).map(s=>s.outerHTML).join('');return inspectPageFit();}
+async function preparePreview(p){drawPreview(p);await waitForPreviewMedia();if(state.preview!==p)return null;p.pagination=window.PhysicsPaperLayout?.paginate($('printPreview'));if(p.pagination)p.pagedHtml=Array.from($('printPreview').querySelectorAll('.sheet')).map(s=>s.outerHTML).join('');return inspectPageFit();}
 function inspectPageFit(){
  if(state.preview?.pagination){
   const p=state.preview.pagination,issues=[];if(p.frontPages>1)issues.push('题目页');if(p.backPages>1)issues.push('答案页');
@@ -467,6 +467,7 @@ function checkPageOverflow(probe,layout,autoSwitched){
  return result.fits;
 }
 async function showPreview(){
+ clearPreview();
  try{
    $('previewStatus').textContent='正在依据A4尺寸检查版式…';
    $('previewStatus').dataset.overflow='yes';
@@ -474,22 +475,24 @@ async function showPreview(){
    const chosen=$('layout').value;
    let p=buildPages(chosen==='auto'?'single':chosen);
    let fit=await preparePreview(p),autoSwitched=false;
+   if(!fit||state.preview!==p)return null;
    if(chosen==='auto'&&!fit.fits){
      const single={...fit,p};
      p=buildPages('double');
      const double=await preparePreview(p);
+     if(!double||state.preview!==p)return null;
      if(double.fits||double.score<=single.score){
        fit=double;autoSwitched=true;
      }else{
        p=single.p;
        fit=single;
-       await preparePreview(p);
+       if(!await preparePreview(p)||state.preview!==p)return null;
      }
    }
    checkPageOverflow(fit,p.layout,autoSwitched);
    return p;
  }catch(e){
-   state.preview=null;
+   clearPreview();
    $('previewStatus').textContent='预览失败：'+(e.message||e);
    $('previewStatus').dataset.overflow='yes';
    tell('预览失败：'+e.message,true);
@@ -503,7 +506,13 @@ function invalidateWordDownload(){
   for(const id of ['wordDownloadLink','previewDownloadLink']){
     const link=$(id);if(link){link.removeAttribute('href');link.style.display='none'}
   }
+  clearPreview();
+}
+function clearPreview(){
   state.preview=null;
+  const preview=$('printPreview'),layout=$('layoutDecision');
+  if(preview)preview.innerHTML='';
+  if(layout)layout.textContent='';
 }
 function safeFilePart(value){
   return String(value||'').trim().replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').replace(/\s+/g,'').replace(/[. ]+$/g,'').slice(0,50)||'unnamed';
@@ -523,6 +532,7 @@ async function exportWord(){
    notice.style.color='#a12729';
  };
  if(exportingWord)return;
+ if(!state.basket.length)return noticeError('请先添加题目到试题篮');
  exportingWord=true;
  for(const id of ['wordBtn','previewExportBtn'])$(id).disabled=true;
  try{
@@ -563,6 +573,7 @@ async function exportWord(){
      answerSections:answerSections(),
      feedback:$('feedback').checked
    });
+   if(state.preview!==p)throw Error('试题篮或导出设置已变化，请重新导出。');
    if(!(blob instanceof Blob)||blob.size<500)throw Error('生成的 Word 文件数据为空');
    // 生成过程中如果教师切换到了另一名学生，禁止为先前的学生保存/记账。
    const modeNow=Boolean(window.StudentPracticeExport?.isStudentMode?.());
