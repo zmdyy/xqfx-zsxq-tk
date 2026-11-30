@@ -49,7 +49,7 @@ async function execute(){
    try{result=await api.apply(p,mode)}catch(e){error=e}
    const addedIds=api.questions().filter(q=>!before.has(q.id)).map(q=>q.id);
    const text=error?'未全部完成：'+error.message:result.summary;
-   const record={id:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2),at:new Date().toISOString(),fileName:p.file.name,action:mode==='restore'?'恢复完整备份':p.kind==='update'?'更新题库':p.kind==='index'?'补充目录':'添加题目',status:error?'failed':'done',added:addedIds.length,addedIds,merged:result?.merged||0,updated:result?.updated||0,conflicts:result?.conflicts||0,summary:text};
+   const record={id:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2),at:new Date().toISOString(),fileName:p.file.name,action:mode==='restore'?'恢复完整备份':p.kind==='update'?'更新题库':p.kind==='index'?'补充目录':p.kind==='text-patch'?'文字修订':'添加题目',status:error?'failed':'done',added:addedIds.length,addedIds,merged:result?.merged||0,updated:result?.updated||0,conflicts:result?.conflicts||0,summary:text};
    records.push(record);if(addedIds.length)last=record;
    try{const stored=await api.getSetting(historyKey)||[];await api.setSetting(historyKey,[...stored,record])}catch(e){record.summary+='；导入记录保存失败：'+e.message}
    if(addedIds.length)api.rememberAdded?.(record);api.onChange();if(error)break;

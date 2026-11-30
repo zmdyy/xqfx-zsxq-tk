@@ -114,6 +114,25 @@ const q=(id,stem)=>({id,stem,answer:'原答案',source:'资源校验样例.docx'
  assert.ok(await exportQueue.isVisible());
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  assert.deepEqual(await Promise.all(['questions','events','settings'].map(read)),beforeQueueExport,'queue export is read-only');
+ await page.click('#qrClose');await page.waitForSelector('#questionBankHome',{state:'visible'});
+ const textPatch={format:'physics-question-text-patch-v1',patches:[
+   {id:'PACK-A',revision:a.revision,fields:{answer:{before:'原答案',after:'只修订答案文字'}}},
+   {id:'PACK-B',revision:1,fields:{answer:{before:'原答案',after:'版本冲突时跳过'}}}
+ ]};
+ const textFile={name:'保留图片的文字修订.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(textPatch))};
+ const priorA=(await read('questions')).find(q=>q.id==='PACK-A');
+ await preview(textFile);assert.match(await page.locator('#bmPreview').innerText(),/匹配 1 道.*找不到 1 道/);
+ await done();assert.match(await page.locator('#bmResult').innerText(),/文字已修订 1 道，已是修订版 0 道，冲突跳过 1 道/);
+ await page.click('[data-bm-close="bankImportDialog"]');
+ const revised=(await read('questions')).find(q=>q.id==='PACK-A');
+ assert.equal(revised.answer,'只修订答案文字');
+ assert.equal(revised.revision,priorA.revision+1);
+ assert.deepEqual(revised.images,priorA.images);
+ assert.deepEqual(revised.answerImages,priorA.answerImages);
+ assert.deepEqual(revised.teacherHistoryV1,priorA.teacherHistoryV1);
+ await preview(textFile);await done();
+ assert.match(await page.locator('#bmResult').innerText(),/文字已修订 0 道，已是修订版 1 道/);
+ await page.click('[data-bm-close="bankImportDialog"]');
  assert.deepEqual(errors,[]);console.log('PASS: real V2 download/dedup, diagram export, empty-bank restore of images/history/drafts/events, protected update, missing-resource rejection, image-only updates and atomic rollback for add/update/restore');
  }finally{await browser.close();server.close()}
 })().catch(e=>{console.error(e);process.exitCode=1;server.close()});
