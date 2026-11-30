@@ -181,6 +181,7 @@ function resetQuestionFilters(){
    const field=$(id);
    if(field)field.value=['relationFilter','conceptRoleFilter'].includes(id)?'any':id==='classFilter'?'801':'';
  }
+ $('advancedFilters').hidden=true;
  updateConceptCaptions();
  if($('conceptModule'))renderAssessmentOptions();
  render();
@@ -195,6 +196,7 @@ function renderActiveFilters(){
    reviewFilter:'审核状态',usedFilter:'布置记录',classFilter:'班级',assessmentFilter:'考法',conceptRoleFilter:'角色',sourceFilter:'试卷来源',batchFilter:'导入范围'
  };
  const active=[];
+ let advancedCount=0;
  if(state.examTypes.length)active.push({id:'examTypes',label:'考情题型：'+state.examTypes.join(' / ')});
  if(state.examSelection)active.push({id:'exam',label:'考情知识点：'+state.examSelection.conceptIds.map(id=>state.catalogById.get(id)?.name||id).join(' / ')});
  if(state.distributionSelection){const f=state.distributionSelection;active.push({id:'distribution',label:'旭日图范围：'+([f.category,f.type,f.concept==='category-only'?'知识点待细化':f.concept==='pending'?'主知识点待确认':state.catalogById.get(f.concept)?.name,f.approved?'已审核':''].filter(Boolean).join(' / ')||'全部题目')})}
@@ -203,7 +205,14 @@ function renderActiveFilters(){
    if(!value||(['relationFilter','conceptRoleFilter'].includes(id)&&value==='any')||(id==='classFilter'&&(value==='801'||!$('usedFilter').value)))continue;
    const selected=field.tagName==='SELECT'?field.options[field.selectedIndex]?.textContent:value;
    active.push({id,label:names[id]+'：'+(selected||value)});
+   if(id==='search'||id==='typeFilter')continue;
+   if((id==='conceptModule'&&$('conceptFilter').value)||(id==='relatedModule'&&$('conceptFilter2').value))continue;
+   if(id==='classFilter'&&$('usedFilter').value!=='recent')continue;
+   advancedCount++;
  }
+ const expanded=!$('advancedFilters').hidden;
+ $('moreFiltersBtn').setAttribute('aria-expanded',String(expanded));
+ $('moreFiltersLabel').textContent=expanded?'收起筛选':'更多筛选'+(advancedCount?' · '+advancedCount:'');
  host.hidden=!active.length;
  host.innerHTML=active.length?
    '<span>当前筛选</span>'+active.map(x=>
@@ -699,6 +708,11 @@ async function applyPreparedImport(p,mode){
 function initBankManagement(){window.PhysicsBankBackup.init({dbName:DB_NAME,workspaceInfo:window.PhysicsBankWorkspace.current().meta,setSetting:saveBankSetting});window.PhysicsBankManagement.init({dbName:DB_NAME,workspaceInfo:window.PhysicsBankWorkspace.current().meta,questions:()=>state.questions,prepare:prepareImportFile,apply:applyPreparedImport,getSetting:bankSetting,setSetting:saveBankSetting,newQuestion,backup:options=>window.PhysicsBankBackup.backup(options),viewAdded:viewImportAdded,notify:tell,rememberAdded:record=>{state.importSelection=record},onChange:()=>{invalidateWordDownload();render()}})}
 
 function bind(){
+$('moreFiltersBtn').addEventListener('click',()=>{
+ const panel=$('advancedFilters');
+ panel.hidden=!panel.hidden;
+ renderActiveFilters();
+});
 $('resetFiltersBtn').addEventListener('click',resetQuestionFilters);
 $('activeFilterSummary').addEventListener('click',e=>{
  const chip=e.target.closest('[data-clear-filter]');if(!chip)return;

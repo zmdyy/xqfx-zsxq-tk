@@ -131,6 +131,15 @@
   display:grid;grid-template-columns:minmax(240px,1fr) auto;
   align-items:center;gap:12px;padding-bottom:14px;
 }
+.bank-query-actions{display:flex;gap:8px;align-items:stretch;flex-wrap:wrap}
+.bank-query-actions #typeFilter{
+  min-width:112px;height:44px;padding:0 10px;border:1px solid #c7d4e2;
+  border-radius:8px;background:#fff;color:#23384c;font-size:13px;
+}
+.bank-more-button{display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.bank-more-arrow{width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
+.bank-more-button[aria-expanded="true"]{background:#eff6fc;color:#245e88}
+.bank-more-button[aria-expanded="true"] .bank-more-arrow{transform:translateY(2px) rotate(225deg)}
 .bank-import-button{min-width:147px;min-height:44px;white-space:nowrap;font-size:13px;cursor:pointer}
 .bank-search-field{
   display:flex;align-items:center;position:relative;min-width:0;min-height:44px;
@@ -160,7 +169,7 @@
 .bank-query-heading small{font-size:11px;font-weight:400;color:#8696a8}
 .bank-query-fields{display:grid;gap:12px;min-width:0}
 .bank-query-knowledge{grid-template-columns:repeat(3,minmax(0,1fr))}
-.bank-query-conditions{grid-template-columns:repeat(5,minmax(0,1fr))}
+.bank-query-conditions{grid-template-columns:repeat(4,minmax(0,1fr))}
 .bank-query-fields>label{
   min-width:0;display:flex;flex-direction:column;gap:5px;
   color:#5a6d82;font-size:12px;font-weight:600;
@@ -188,8 +197,7 @@
   .bank-query-conditions{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 @media(max-width:860px){
-  .bank-query-main{grid-template-columns:minmax(0,1fr) auto;gap:9px}
-  .bank-reset-button{grid-column:1/-1;justify-self:end;min-height:34px}
+  .bank-query-main{grid-template-columns:minmax(0,1fr);gap:9px}
   .bank-query-group{grid-template-columns:1fr;gap:10px}
   .bank-query-heading{flex-direction:row;gap:12px;align-items:baseline}
   .bank-active-filters{padding-left:0}
@@ -198,7 +206,8 @@
   .bank-query-panel{padding:12px 12px 9px}
   .bank-query-main{grid-template-columns:1fr}
   .bank-import-button{width:100%;justify-content:center}
-  .bank-reset-button{grid-column:auto;width:100%}
+  .bank-query-actions #typeFilter{flex:1;min-width:94px}
+  .bank-query-actions .bank-reset-button{padding-inline:10px}
   .bank-query-knowledge,.bank-query-conditions{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 }
 @media(max-width:440px){
