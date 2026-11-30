@@ -38,3 +38,6 @@
 @media(max-width:760px){.te-dialog{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border-radius:0}.te-layout{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,32%)}.te-controls{border-left:0;border-top:1px solid #cbdbe8;padding:0 12px 15px}.te-issue{position:static;padding:10px 0}.te-issue-heading{flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between}.te-toolbar{margin-top:10px}.te-head,.te-foot{padding:8px;gap:6px}.te-head h2{font-size:19px}.te-head span{font-size:11px}.te-dialog button{font-size:12px;padding:6px 8px}.te-head>div:nth-child(2){gap:4px}.te-document-head{padding:7px 10px}.te-document-head .te-tools{gap:4px}#teViewState{font-size:12px;margin:5px 0}.te-document-scroll{padding:0 10px 20px}.te-rich{font-size:17px;padding:10px}.te-diff{grid-template-columns:1fr}}
 
 .te-fill-blank{display:inline-block;min-width:3em;border-bottom:1px solid currentColor;white-space:pre;line-height:1.1}
+
+.te-dialog .te-delete{color:#a11f2d;border-color:#e4b4bc}
+.te-dialog .te-delete:hover{background:#fff0f2}

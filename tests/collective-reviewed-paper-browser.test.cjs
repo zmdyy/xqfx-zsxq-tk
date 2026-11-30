@@ -21,7 +21,7 @@ const server=http.createServer((req,res)=>{
   await page.evaluate(()=>{
    function pdf(id,color){
     const doc=new jspdf.jsPDF();
-    doc.setFillColor(color);doc.rect(0,0,210,297,'F');
+    doc.setFillColor(color);doc.rect(50,110,35,40,'F');
     return {id,fileName:id+'.pdf',fileData:new Uint8Array(doc.output('arraybuffer'))};
    }
    const physics=pdf('physics','#ff0000'),math=pdf('math','#0000ff'),old=pdf('old','#00ff00');
@@ -47,7 +47,7 @@ const server=http.createServer((req,res)=>{
    };
    window.colorOf=async img=>{
     await img.decode();const canvas=document.createElement('canvas');canvas.width=1;canvas.height=1;
-    const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0,1,1);
+    const ctx=canvas.getContext('2d');ctx.drawImage(img,Math.floor(img.naturalWidth/2),Math.floor(img.naturalHeight/2),1,1,0,0,1,1);
     return Array.from(ctx.getImageData(0,0,1,1).data).slice(0,3);
    };
   });
@@ -56,6 +56,11 @@ const server=http.createServer((req,res)=>{
   await open('14(1-3)');
   await images.first().waitFor();
   assert.deepEqual(await images.first().evaluate(img=>window.colorOf(img)),[255,0,0]);
+  const previewSize=await images.first().evaluate(img=>({pixels:img.naturalWidth,css:img.clientWidth}));
+  assert.ok(previewSize.css>=600,'the default preview uses the width of the modal');
+  assert.ok(previewSize.pixels>=2*previewSize.css,'render the PDF crop at high pixel density');
+  assert.ok(await images.first().evaluate(img=>img.naturalHeight<=4096),'bound large crop canvases');
+
   assert.ok(await modal.locator('[data-ai-start]').isVisible());
   assert.ok(await modal.getByText('样本甲').isVisible());
   const zoom=modal.getByRole('button',{name:'放大原题图'});
