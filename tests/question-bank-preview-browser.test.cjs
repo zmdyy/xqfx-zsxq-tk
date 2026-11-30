@@ -211,12 +211,13 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'打印预览验收样例
  const drawing=rid=>'<w:r><w:drawing><a:blip r:embed="'+rid+'"/></w:drawing></w:r>';
  const sourceRows=[[run('左列'),run('右列')],[run('甲'),drawing('rIdLeft')],[drawing('rIdRight'),run('乙')]];
  const sourceTable='<w:tbl>'+sourceRows.map(row=>'<w:tr>'+row.map(cell=>'<w:tc>'+para(cell)+'</w:tc>').join('')+'</w:tr>').join('')+'</w:tbl>';
- sourceDoc.file('word/document.xml','<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>'+
+ sourceDoc.file('word/document.xml','<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:v="urn:schemas-microsoft-com:vml"><w:body>'+
   para(run('1．比较表格数据。'))+sourceTable+para(run('根据')+drawing('rIdMiddle')+run('写出判断过程。'))+
   para(run('2．找出费力杠杆。'))+['A. 撬石头','B. 船桨','C. 小推车','D. 修树剪刀'].map(text=>para(run(text))).join('')+
   ['Left','Right','Middle','Answer'].map(id=>para(drawing('rId'+id))).join('')+
-  para(run('参考答案'))+para(run('1．【答案】计算结果如下'))+para(drawing('rIdAnswer'))+para(run('可按表格逐项核对。'))+
-  para(run('2．【答案】B'))+'</w:body></w:document>');
+  para(run('3．参看甲图。')+'<w:r><w:pict><v:shape><v:imagedata r:id="rIdLeft"/><v:textbox><w:txbxContent><w:p><w:r><w:t>白纸玻璃板支架</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict><w:br/></w:r>'+run('4．参看乙图。')+drawing('rIdRight'))+
+  para(run('参考答案与试题解析'))+para(run('1．【答案】计算结果如下'))+para(drawing('rIdAnswer'))+para(run('可按表格逐项核对。'))+
+  para(run('2．【答案】B'))+para(run('3．【答案】甲')+'<w:r><w:br/></w:r>'+run('4．【答案】乙'))+'</w:body></w:document>');
  const ids=['Left','Right','Middle','Answer'];
  sourceDoc.file('word/_rels/document.xml.rels','<Relationships>'+ids.map(id=>'<Relationship Id="rId'+id+'" Type="image" Target="media/'+id+'.svg"/>').join('')+'</Relationships>');
  ids.forEach(id=>sourceDoc.file('word/media/'+id+'.svg',Buffer.from(image(id).split(',')[1],'base64')));
@@ -229,6 +230,12 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'打印预览验收样例
   const req=indexedDB.open(PhysicsBankWorkspace.current().dbName);req.onerror=()=>reject(req.error);
   req.onsuccess=()=>{const all=req.result.transaction('questions').objectStore('questions').getAll();all.onsuccess=()=>{req.result.close();resolve(all.result.filter(q=>q.source===source));};};
  }),sourceName);
+ assert.equal(imported.length,4);
+ const withLegacyImage=imported.find(q=>q.sourceNo==='3'),withModernImage=imported.find(q=>q.sourceNo==='4');
+ assert.equal(withLegacyImage.stem,'参看甲图。');assert.equal(withLegacyImage.answer,'甲');
+ assert.equal(withModernImage.stem,'参看乙图。');assert.equal(withModernImage.answer,'乙');
+ assert.equal(withLegacyImage.images[0].data,image('Left'));
+ assert.equal(withModernImage.images[0].data,image('Right'));
  const stored=imported.find(q=>q.sourceNo==='1'),detached=imported.find(q=>q.sourceNo==='2');
  assert.ok(detached.images.every(im=>im.sourcePlacement.kind==='detached'));
  assert.deepEqual(stored.images.map(m=>[m.sourcePlacement.kind,m.sourcePlacement.row,m.sourcePlacement.column]),[['table',1,1],['table',2,0],['paragraph',undefined,undefined]]);

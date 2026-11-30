@@ -36,4 +36,31 @@ const old=parse([b('1.原题'),b('答案解析部分'),b('1.【答案】B'),b('0
 assert.equal(old.answers.get('1').text,'B\n0.4');
 assert.throws(()=>parse([b('1.甲'),b('1.乙')]),/题号重复/);
 assert.throws(()=>parse([b('1.甲'),b('2.乙'),b('1~2.【答案】A')]),/无法安全拆分/);
+const sameParagraph='18．如图，探究平面镜成像。\n19．如图，探究感应电流的方向。';
+const joined=parse([
+ b(sameParagraph,[{media:'mirror',position:'18．如图'},{media:'magnet',position:sameParagraph}]),
+ b('参考答案与试题解析'),
+ b('18．【答案】B、A\n19．【答案】感应电流方向改变')
+]);
+assert.deepEqual(plain(joined.questions.map(q=>[q.n,q.text,q.images[0].media])),[
+ ['18','如图，探究平面镜成像。','mirror'],['19','如图，探究感应电流的方向。','magnet']
+]);
+assert.equal(joined.answers.get('19').text,'感应电流方向改变');
+const inline=parse([
+ b('1.第一题\n【答案】B'),b('【解析】用于说明第一题。',['explanation']),
+ b('2.第二题'),b('【答案】C')
+]);
+assert.equal(inline.questions[0].text,'第一题');
+assert.equal(inline.answers.get('1').text,'【答案】B\n【解析】用于说明第一题。');
+assert.deepEqual(plain(inline.answers.get('1').images),['explanation']);
+assert.equal(inline.questions[1].text,'第二题');
+const scored=parse([
+ b('24．已有题面'),b('25．（4分）'),b('（1）由图乙可得，电阻R＝10Ω（1分）'),
+ b('（2）由图乙可知，功率P＝0.2W（2分）')
+]);
+assert.deepEqual(plain(scored.questions.map(q=>q.n)),['24']);
+assert.match(scored.answers.get('25').text,/10Ω/);
+assert.match(scored.warnings.join(),/未找到对应题干的答案：第 25 题/);
+const scoredPrompt=parse([b('25．（4分）'),b('（1）根据图乙，电阻R＝____（1分）。')]);
+assert.equal(scoredPrompt.questions[0].n,'25');
 console.log('DOCX import boundary regression passed');
