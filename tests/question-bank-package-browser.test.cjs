@@ -141,7 +141,8 @@ const q=(id,stem)=>({id,stem,answer:'原答案',source:'资源校验样例.docx'
     request.onsuccess=()=>resolve(request.result);
    });
    await new Promise(resolve=>{
-    const tx=db.transaction('settings','readwrite'),store=tx.objectStore('settings');
+    const tx=db.transaction(['settings','questions'],'readwrite'),store=tx.objectStore('settings');
+    tx.objectStore('questions').delete('QUEUE-009'); // Invalid image used to test the audit export above.
     store.put({id:'teacher-draft:PACK-A',value:{content:{stem:'DELETE-DRAFT-MARKER'}}});
     store.put({id:'bankRollbackV2',value:{updated:[{id:'PACK-A',fields:{stem:'DELETE-ROLLBACK-MARKER'}},{id:'PACK-B',fields:{stem:'keep'}}]}});
     store.put({id:'bankUpdateConflictsV2',value:[{id:'PACK-A',incoming:{stem:'DELETE-CONFLICT-MARKER'}},{id:'PACK-B'}]});
@@ -191,6 +192,6 @@ const q=(id,stem)=>({id,stem,answer:'原答案',source:'资源校验样例.docx'
  assert.ok((await read('questions')).every(q=>q.id!=='PACK-B'));
  assert.ok((await read('settings')).every(s=>s.id!=='teacher-draft:PACK-B'));
 
- assert.deepEqual(errors,[]);console.log('PASS: real V2 download/dedup, diagram export, empty-bank restore of images/history/drafts/events, protected update, missing-resource rejection, image-only updates and atomic rollback for add/update/restore');
+ assert.deepEqual(errors,[]);console.log('PASS: real V2 download/dedup, diagram export, empty-bank restore of images/history/drafts/events, protected update, missing-resource rejection, image-only updates, atomic rollback, text patches, and permanent deletion excluded from new backups');
  }finally{await browser.close();server.close()}
 })().catch(e=>{console.error(e);process.exitCode=1;server.close()});
