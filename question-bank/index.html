@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>题库 · 学情可视化</title>
 <link rel="stylesheet" href="./teacher-editor.css?v=delete-question">
-<link rel="stylesheet" href="./style.css?v=question-layout">
+<link rel="stylesheet" href="./style.css?v=compact-filters">
 <link rel="stylesheet" href="./quality-review.css?v=20261013review5">
 <script src="../jszip.min.js"></script>
 <script src="./workspace.js?v=20261123ws2"></script>
@@ -40,78 +40,83 @@
       <span class="bank-search-icon" aria-hidden="true">⌕</span>
       <input id="search" type="search" placeholder="搜索题干、知识点、别名、考法、题号或来源" autocomplete="off" aria-label="搜索题库">
     </label>
-    <button id="resetFiltersBtn" class="bank-reset-button" type="button">重置筛选</button>
-  </div>
-  <div class="bank-query-group bank-query-group-knowledge">
-    <div class="bank-query-heading">
-      <strong>知识点定位</strong><small>筛选知识内容</small>
+    <div class="bank-query-actions">
+      <select id="typeFilter" aria-label="题型"><option value="">全部题型</option>
+        <option>选择题</option><option>填空题</option><option>实验题</option><option>作图题</option><option>计算题</option><option>综合题</option><option>其他</option>
+      </select>
+      <button id="moreFiltersBtn" class="bank-reset-button bank-more-button" type="button" aria-expanded="false" aria-controls="advancedFilters">
+        <span id="moreFiltersLabel">更多筛选</span><span class="bank-more-arrow" aria-hidden="true"></span>
+      </button>
+      <button id="resetFiltersBtn" class="bank-reset-button" type="button">重置筛选</button>
     </div>
-    <div class="bank-knowledge-controls">
-      <div class="bank-query-fields bank-query-knowledge">
-        <div class="bank-concept-field">
-          <span id="mainConceptTitle">主要知识点</span>
-          <input id="conceptModule" type="hidden" value="">
-          <input id="conceptFilter" type="hidden" value="">
-          <details class="bank-concept-picker" id="mainConceptPicker" name="bank-concepts">
-            <summary aria-labelledby="mainConceptTitle mainConceptValue"><span id="mainConceptValue">全部知识点</span></summary>
-            <div class="bank-concept-panel">
-              <div class="bank-module-choices" role="group" aria-label="主要知识点大类"></div>
-              <div class="bank-concept-options"></div>
-            </div>
-          </details>
+  </div>
+  <div id="advancedFilters" hidden>
+    <div class="bank-query-group bank-query-group-knowledge">
+      <div class="bank-query-heading">
+        <strong>知识点定位</strong><small>筛选知识内容</small>
+      </div>
+      <div class="bank-knowledge-controls">
+        <div class="bank-query-fields bank-query-knowledge">
+          <div class="bank-concept-field">
+            <span id="mainConceptTitle">主要知识点</span>
+            <input id="conceptModule" type="hidden" value="">
+            <input id="conceptFilter" type="hidden" value="">
+            <details class="bank-concept-picker" id="mainConceptPicker" name="bank-concepts">
+              <summary aria-labelledby="mainConceptTitle mainConceptValue"><span id="mainConceptValue">全部知识点</span></summary>
+              <div class="bank-concept-panel">
+                <div class="bank-module-choices" role="group" aria-label="主要知识点大类"></div>
+                <div class="bank-concept-options"></div>
+              </div>
+            </details>
+          </div>
+          <div class="bank-concept-field">
+            <span id="relatedConceptTitle">同时涉及知识点</span>
+            <input id="relatedModule" type="hidden" value="">
+            <input id="conceptFilter2" type="hidden" value="">
+            <details class="bank-concept-picker" id="relatedConceptPicker" name="bank-concepts">
+              <summary aria-labelledby="relatedConceptTitle relatedConceptValue"><span id="relatedConceptValue">不限</span></summary>
+              <div class="bank-concept-panel">
+                <div class="bank-module-choices" role="group" aria-label="关联知识点大类"></div>
+                <div class="bank-concept-options"></div>
+              </div>
+            </details>
+          </div>
+          <label for="relationFilter">知识点关系
+            <select id="relationFilter">
+              <option value="any">任一匹配</option>
+              <option value="both">同时涉及</option>
+              <option value="cross">真正交叉应用</option>
+              <option value="parallel">并列小问 / 选项辨析</option>
+            </select>
+          </label>
+          <label for="assessmentFilter">具体考法<select id="assessmentFilter"><option value="">全部考法</option></select></label>
+          <label for="conceptRoleFilter">知识点角色<select id="conceptRoleFilter"><option value="any">涉及即可</option><option value="primary">作为主知识点</option></select></label>
         </div>
-        <div class="bank-concept-field">
-          <span id="relatedConceptTitle">同时涉及知识点</span>
-          <input id="relatedModule" type="hidden" value="">
-          <input id="conceptFilter2" type="hidden" value="">
-          <details class="bank-concept-picker" id="relatedConceptPicker" name="bank-concepts">
-            <summary aria-labelledby="relatedConceptTitle relatedConceptValue"><span id="relatedConceptValue">不限</span></summary>
-            <div class="bank-concept-panel">
-              <div class="bank-module-choices" role="group" aria-label="关联知识点大类"></div>
-              <div class="bank-concept-options"></div>
-            </div>
-          </details>
-        </div>
-        <label for="relationFilter">知识点关系
-          <select id="relationFilter">
-            <option value="any">任一匹配</option>
-            <option value="both">同时涉及</option>
-            <option value="cross">真正交叉应用</option>
-            <option value="parallel">并列小问 / 选项辨析</option>
-          </select>
-        </label>
-        <label for="assessmentFilter">具体考法<select id="assessmentFilter"><option value="">全部考法</option></select></label>
-        <label for="conceptRoleFilter">知识点角色<select id="conceptRoleFilter"><option value="any">涉及即可</option><option value="primary">作为主知识点</option></select></label>
       </div>
     </div>
-  </div>
-  <div class="bank-query-group bank-query-group-last">
-    <div class="bank-query-heading">
-      <strong>题目条件</strong><small>缩小检索范围</small>
+    <div class="bank-query-group bank-query-group-last">
+      <div class="bank-query-heading">
+        <strong>题目条件</strong><small>缩小检索范围</small>
+      </div>
+      <div class="bank-query-fields bank-query-conditions">
+        <label for="difficultyFilter">难度
+          <select id="difficultyFilter"><option value="">全部难度</option><option>容易</option><option>普通</option><option>困难</option></select>
+        </label>
+        <label for="reviewFilter">审核状态
+          <select id="reviewFilter"><option value="">全部状态</option><option value="approved">已审核</option><option value="pending">待审核</option></select>
+        </label>
+        <label for="usedFilter">布置记录
+          <select id="usedFilter"><option value="">不限</option><option value="unused">从未布置</option><option value="recent">本班近30天未使用</option><option value="used">曾经布置</option></select>
+        </label>
+        <label for="classFilter">班级
+          <input id="classFilter" value="801" maxlength="24" aria-label="班级，用于筛选该班30天内未使用的题目及布置记录">
+        </label>
+      </div>
     </div>
-    <div class="bank-query-fields bank-query-conditions">
-      <label for="typeFilter">题型
-        <select id="typeFilter"><option value="">全部题型</option>
-          <option>选择题</option><option>填空题</option><option>实验题</option><option>作图题</option><option>计算题</option><option>综合题</option><option>其他</option>
-        </select>
-      </label>
-      <label for="difficultyFilter">难度
-        <select id="difficultyFilter"><option value="">全部难度</option><option>容易</option><option>普通</option><option>困难</option></select>
-      </label>
-      <label for="reviewFilter">审核状态
-        <select id="reviewFilter"><option value="">全部状态</option><option value="approved">已审核</option><option value="pending">待审核</option></select>
-      </label>
-      <label for="usedFilter">布置记录
-        <select id="usedFilter"><option value="">不限</option><option value="unused">从未布置</option><option value="recent">本班近30天未使用</option><option value="used">曾经布置</option></select>
-      </label>
-      <label for="classFilter">班级
-        <input id="classFilter" value="801" maxlength="24" aria-label="班级，用于筛选该班30天内未使用的题目及布置记录">
-      </label>
+    <div class="bank-source-filters">
+      <label>试卷来源<select id="sourceFilter"><option value="">全部来源</option></select></label>
+      <label>导入范围<select id="batchFilter"><option value="">全部题目</option><option value="added">最近一次新增题目</option></select></label>
     </div>
-  </div>
-  <div class="bank-source-filters">
-    <label>试卷来源<select id="sourceFilter"><option value="">全部来源</option></select></label>
-    <label>导入范围<select id="batchFilter"><option value="">全部题目</option><option value="added">最近一次新增题目</option></select></label>
   </div>
   <div id="activeFilterSummary" class="bank-active-filters" aria-live="polite" hidden></div>
 </section>
@@ -247,7 +252,7 @@
 <script src="./teacher-editor.js?v=delete-question"></script>
 <script src="../wrong-question-recommendations.js?v=1"></script>
 <script src="./wrong-practice.js?v=2"></script>
-<script src="./app.js?v=delete-question"></script>
+<script src="./app.js?v=compact-filters"></script>
 </body>
 </html>
 

@@ -21,9 +21,43 @@ const server=http.createServer((req,res)=>{const u=decodeURIComponent(req.url.sp
   await page.getByRole('button',{name:'新建年级题库'}).click();await page.fill('#bwy','2026—2027');await page.selectOption('#bwg','八年级');await page.getByRole('button',{name:'创建并进入'}).click();
   await page.waitForFunction(()=>{try{return window.PhysicsBankWorkspace.current().meta.grade==='八年级'}catch(_){return false}});
   const grade8=await page.evaluate(()=>PhysicsBankWorkspace.current().meta.id);
-  async function add(id,stem){await page.evaluate(({id,stem})=>new Promise((resolve,reject)=>{const name=PhysicsBankWorkspace.current().dbName,r=indexedDB.open(name);r.onsuccess=()=>{const tx=r.result.transaction('questions','readwrite');tx.objectStore('questions').put({id,stem,images:[]});tx.oncomplete=()=>{r.result.close();resolve()};tx.onerror=()=>reject(tx.error)}}),{id,stem})}
+  async function add(id,stem){await page.evaluate(({id,stem})=>new Promise((resolve,reject)=>{const name=PhysicsBankWorkspace.current().dbName,r=indexedDB.open(name);r.onsuccess=()=>{const tx=r.result.transaction('questions','readwrite');tx.objectStore('questions').put({id,stem,images:[],source:'工作区测验',type:'选择题',difficulty:'普通',review:'pending'});tx.oncomplete=()=>{r.result.close();resolve()};tx.onerror=()=>reject(tx.error)}}),{id,stem})}
   async function ids(){return page.evaluate(()=>new Promise((resolve,reject)=>{const r=indexedDB.open(PhysicsBankWorkspace.current().dbName);r.onsuccess=()=>{const q=r.result.transaction('questions').objectStore('questions').getAll();q.onsuccess=()=>{r.result.close();resolve(q.result.map(x=>x.id).sort())};q.onerror=()=>reject(q.error)}}))}
   await add('G8-Q','八年级题目');
+  await page.reload();
+  await page.waitForSelector('[data-add="G8-Q"]');
+  const more=page.locator('#moreFiltersBtn'),advanced=page.locator('#advancedFilters');
+  assert.equal(await advanced.isVisible(),false);
+  assert.ok(await page.locator('#search').isVisible());
+  assert.ok(await page.locator('#typeFilter').isVisible());
+  await more.focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await more.getAttribute('aria-expanded'),'true');
+  assert.ok(await advanced.isVisible());
+  assert.equal(await more.innerText(),'收起筛选');
+  await page.selectOption('#difficultyFilter','普通');
+  await page.selectOption('#reviewFilter','approved');
+  assert.equal(await page.locator('.qcard').count(),0);
+  await more.click();
+  assert.equal(await more.innerText(),'更多筛选 · 2');
+  assert.equal(await advanced.isVisible(),false);
+  assert.equal(await page.locator('.qcard').count(),0);
+  await page.locator('[data-clear-filter="reviewFilter"]').click();
+  assert.equal(await more.innerText(),'更多筛选 · 1');
+  assert.equal(await page.locator('.qcard').count(),1);
+  await page.selectOption('#typeFilter','实验题');
+  assert.equal(await more.innerText(),'更多筛选 · 1');
+  assert.equal(await page.locator('.qcard').count(),0);
+  await page.click('#resetFiltersBtn');
+  assert.equal(await more.innerText(),'更多筛选');
+  assert.equal(await advanced.isVisible(),false);
+  assert.equal(await page.locator('.qcard').count(),1);
+  await page.setViewportSize({width:390,height:840});
+  const actions=await page.locator('.bank-query-actions').boundingBox();
+  const reset=await page.locator('#resetFiltersBtn').boundingBox();
+  assert.ok(reset.x+reset.width<=actions.x+actions.width+1);
+  await page.setViewportSize({width:1440,height:900});
+
   await page.getByRole('button',{name:'切换工作区'}).click();await page.waitForSelector('.bank-ws-panel');
   await page.getByRole('button',{name:'新建学年／年级题库'}).click();await page.fill('#bwy','2026—2027');await page.selectOption('#bwg','九年级');await page.getByRole('button',{name:'创建并进入'}).click();
   await page.waitForFunction(()=>{try{return window.PhysicsBankWorkspace.current().meta.grade==='九年级'}catch(_){return false}});
