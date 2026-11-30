@@ -749,17 +749,75 @@ $('partsEditor').innerHTML=(q.parts||[]).length?'<h3>独立小问 · 图与答�
 }
 function openEditor(id,options){return window.PhysicsTeacherEditor.open(id,options)}
 function initTeacherEditor(){
- window.PhysicsTeacherEditor.init({questions:()=>state.questions,getQuestion:async id=>{const q=await getOne('questions',id);if(q){const i=state.questions.findIndex(x=>x.id===id);if(i>=0)state.questions[i]=q;}return q;},split:splitParts,getDraft:id=>bankSetting('teacher-draft:'+id),setDraft:(id,value)=>value?saveBankSetting('teacher-draft:'+id,value):del('settings','teacher-draft:'+id),commit:commitTeacherEdit,onClose:()=>{if($('qualityReviewDialog').open)window.PhysicsQualityReview.refresh()}});
+ window.PhysicsTeacherEditor.init({questions:()=>state.questions,getQuestion:async id=>{const q=await getOne('questions',id);if(q){const i=state.questions.findIndex(x=>x.id===id);if(i>=0)state.questions[i]=q;}return q;},split:splitParts,getDraft:id=>bankSetting('teacher-draft:'+id),setDraft:saveTeacherDraft,commit:commitTeacherEdit,remove:deleteTeacherQuestion,onClose:()=>{if($('qualityReviewDialog').open)window.PhysicsQualityReview.refresh()}});
  /* new question entry is supplied by the management panel. */
 }
 function newQuestion(){resetQuestionFilters();return openEditor('new-'+uid(),{newQuestion:{id:'',stem:'',answer:'',source:'网页新建',sourceNo:'',type:'其他',tags:[],images:[],answerImages:[],parts:[],review:'pending',relation:'pending',revision:0}});
 }
-async function commitTeacherEdit(base,work){
+function saveTeacherDraft(id,value,creating){
+ const key='teacher-draft:'+id;
+ if(!value)return del('settings',key);
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction(['questions','settings'],'readwrite'),store=tx.objectStore('settings');
+  let failure;
+  const request=tx.objectStore('questions').get(id);
+  request.onsuccess=()=>{
+   if(request.result||creating)store.put({id:key,value});
+   else {failure=Error('该题已删除，请关闭后重新打开题库。');tx.abort();}
+  };
+  tx.oncomplete=resolve;tx.onabort=()=>reject(failure||tx.error||Error('草稿保存失败'));
+ });
+}
+async function deleteTeacherQuestion(base){
+ const id=base.id;
+ await new Promise((resolve,reject)=>{
+  const tx=db.transaction(['questions','settings'],'readwrite'),questions=tx.objectStore('questions'),settings=tx.objectStore('settings');
+  let failure;
+  const request=questions.get(id);
+  request.onsuccess=()=>{
+   try{
+    const current=request.result;
+    if(current&&((current.revision||0)!==(base.revision||0)||
+       window.PhysicsTeacherEditor.fingerprint(current)!==window.PhysicsTeacherEditor.fingerprint(base)))
+     throw Error('此题已被其他操作修改，请重新打开后再删除。');
+    questions.delete(id);
+    settings.delete('teacher-draft:'+id);
+    // Update checkpoints and conflicts can retain full question text and images.
+    const rollback=settings.get('bankRollbackV2'), conflicts=settings.get('bankUpdateConflictsV2');
+    rollback.onsuccess=()=>{
+     const record=rollback.result;
+     if(!record?.value)return;
+     const value=record.value;
+     for(const field of ['updated','metadataPrevious']){
+      if(Array.isArray(value[field]))value[field]=value[field].filter(row=>row.id!==id);
+     }
+     if(Array.isArray(value.addedIds))value.addedIds=value.addedIds.filter(questionId=>questionId!==id);
+     settings.put(record);
+    };
+    conflicts.onsuccess=()=>{
+     const record=conflicts.result;
+     if(Array.isArray(record?.value)){
+      record.value=record.value.filter(row=>row.id!==id);
+      settings.put(record);
+     }
+    };
+   }catch(error){failure=error;tx.abort();}
+  };
+  tx.oncomplete=resolve;tx.onabort=()=>reject(failure||tx.error||Error('删除事务未完成'));
+ });
+ state.questions=state.questions.filter(question=>question.id!==id);
+ state.basket=state.basket.filter(key=>key.split('::')[0]!==id);
+ invalidateWordDownload();
+ render();
+ tell('已删除该题。');
+}
+async function commitTeacherEdit(base,work,creating=false){
  const Editor=window.PhysicsTeacherEditor;
  const saved=await new Promise((yes,no)=>{
  const tx=db.transaction(['questions','settings'],'readwrite'),store=tx.objectStore('questions'),request=store.get(work.id);let result,failure;
  request.onsuccess=()=>{try{
  const current=request.result;
+ if(!current&&!creating)throw Error('该题已删除，请关闭后重新打开题库。');
  if(current&&((current.revision||0)!==(base.revision||0)||Editor.fingerprint(current)!==Editor.fingerprint(base)))throw Error('此题已被其他操作修改，请重开后核对草稿，未覆盖新版本');
  result={...(current||base),...structuredClone(Editor.content(work)),id:work.id};
  const changed=Object.keys(Editor.content(work)).filter(k=>JSON.stringify(Editor.content(base)[k])!==JSON.stringify(Editor.content(work)[k]));
@@ -796,7 +854,7 @@ const imgSel=Array.from($('partsEditor').querySelectorAll('[data-part-image]')).
 const ansSel=Array.from($('partsEditor').querySelectorAll('[data-part-answer-image]')).filter(el=>el.checked&&el.dataset.partAnswerImage.startsWith(i+':')).map(el=>Number(el.dataset.partAnswerImage.split(':')[1]));
 return {...p,stem:($('part_'+i)?.value||p.stem).trim(),answer:($('partAnswer_'+i)?.value||'').trim(),imageIndexes:imgSel,answerImageIndexes:ansSel,verifiedImages:true}
 });q.revision++;q.updatedAt=now();applyConcepts(q);try{await put('questions',q);$('editorDialog').close();render();tell('已保存题目，历史使用事件继续保留原版本信息。')}catch(e){tell(e.message,true)}};
-$('removeEditor').onclick=async()=>{if(!confirm('从当前浏览器本地题库删除？原始文件不会被删除，历史事件保留。'))return;await del('questions',id);state.questions=state.questions.filter(x=>x.id!==id);state.basket=state.basket.filter(x=>x.split('::')[0]!==id);invalidateWordDownload();$('editorDialog').close();render()};
+$('removeEditor').onclick=async()=>{if(!confirm('永久删除这道题？本次操作无法撤销，新备份将不再包含这道题。'))return;try{await deleteTeacherQuestion(q);$('editorDialog').close()}catch(error){tell(error.message,true)}};
 $('editorDialog').showModal()}
 function download(blob,name){let url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2500)}
 async function backup(onlyHistory){let j={settings:onlyHistory?[]:await getAll('settings'),format:'physics-training-bank-v1',exportedAt:now(),questions:onlyHistory?[]:state.questions,events:state.events,meta:onlyHistory?{}:state.meta};download(new Blob([JSON.stringify(j)],{type:'application/json'}),(onlyHistory?'题目使用历史_':'私人题库完整备份_')+today()+'.json');tell('本地备份已导出，请避免公开传播第三方题目。')}

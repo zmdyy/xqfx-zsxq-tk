@@ -133,6 +133,64 @@ const q=(id,stem)=>({id,stem,answer:'原答案',source:'资源校验样例.docx'
  await preview(textFile);await done();
  assert.match(await page.locator('#bmResult').innerText(),/文字已修订 0 道，已是修订版 1 道/);
  await page.click('[data-bm-close="bankImportDialog"]');
+ // A teacher can delete an approved question. Fresh backups retain history but
+ // must omit its question, draft and full copies held by update checkpoints.
+ await page.evaluate(async()=>{
+   const db=await new Promise(resolve=>{
+    const request=indexedDB.open(PhysicsBankWorkspace.current().dbName);
+    request.onsuccess=()=>resolve(request.result);
+   });
+   await new Promise(resolve=>{
+    const tx=db.transaction('settings','readwrite'),store=tx.objectStore('settings');
+    store.put({id:'teacher-draft:PACK-A',value:{content:{stem:'DELETE-DRAFT-MARKER'}}});
+    store.put({id:'bankRollbackV2',value:{updated:[{id:'PACK-A',fields:{stem:'DELETE-ROLLBACK-MARKER'}},{id:'PACK-B',fields:{stem:'keep'}}]}});
+    store.put({id:'bankUpdateConflictsV2',value:[{id:'PACK-A',incoming:{stem:'DELETE-CONFLICT-MARKER'}},{id:'PACK-B'}]});
+    tx.oncomplete=resolve;
+   });
+   db.close();
+ });
+ await page.locator('[data-add="PACK-A"]').click();
+ await page.locator('[data-edit="PACK-A"]').click();
+ const remove=page.getByRole('button',{name:'删除该题'});
+ page.removeAllListeners('dialog');
+ page.once('dialog',dialog=>dialog.dismiss());
+ await remove.click();
+ assert.equal(await remove.isVisible(),true);
+ assert.ok((await read('questions')).some(q=>q.id==='PACK-A'));
+ page.once('dialog',dialog=>{assert.match(dialog.message(),/新备份将不再包含/);return dialog.accept();});
+ await remove.click();
+ await page.waitForSelector('#teacherEditorDialog',{state:'hidden'});
+ assert.equal(await page.locator('[data-edit="PACK-A"]').count(),0);
+ assert.match(await page.locator('#basketCount').innerText(),/0道/);
+ assert.ok((await read('questions')).every(q=>q.id!=='PACK-A'));
+ assert.ok((await read('events')).some(e=>e.id==='PACK-EVENT'));
+ assert.ok((await read('settings')).every(s=>s.id!=='teacher-draft:PACK-A'));
+ const afterDeleteDownload=page.waitForEvent('download');
+ await page.click('#bankManageBtn');await page.click('#backupZipBtn');
+ const afterDeleteFile=await afterDeleteDownload;
+ const afterDeleteZip=await JSZip.loadAsync(fs.readFileSync(await afterDeleteFile.path()));
+ const afterDeleteBank=await afterDeleteZip.file('bank.json').async('text');
+ const backupQuestions=JSON.parse(afterDeleteBank).questions;
+ assert.equal(backupQuestions.some(q=>q.id==='PACK-A'),false);
+ assert.equal(backupQuestions.some(q=>q.id==='PACK-B'),true);
+ assert.doesNotMatch(afterDeleteBank,/DELETE-.*-MARKER|teacher-draft:PACK-A/);
+ // A stale editor cannot recreate a record that vanished after it opened.
+ await page.locator('[data-edit="PACK-B"]').click();
+ await page.evaluate(()=>new Promise(resolve=>{
+    const request=indexedDB.open(PhysicsBankWorkspace.current().dbName);
+    request.onsuccess=()=>{
+      const tx=request.result.transaction('questions','readwrite');
+      tx.objectStore('questions').delete('PACK-B');
+      tx.oncomplete=()=>{request.result.close();resolve();};
+    };
+ }));
+ await page.locator('[data-action="save"]').click();
+ await page.waitForFunction(()=>document.querySelector('#teStatus').textContent.includes('该题已删除'));
+ await page.locator('[data-field="stem"]').fill('旧标签页试图写入草稿');
+ await page.waitForFunction(()=>document.querySelector('#teStatus').textContent.includes('草稿保存失败'));
+ assert.ok((await read('questions')).every(q=>q.id!=='PACK-B'));
+ assert.ok((await read('settings')).every(s=>s.id!=='teacher-draft:PACK-B'));
+
  assert.deepEqual(errors,[]);console.log('PASS: real V2 download/dedup, diagram export, empty-bank restore of images/history/drafts/events, protected update, missing-resource rejection, image-only updates and atomic rollback for add/update/restore');
  }finally{await browser.close();server.close()}
 })().catch(e=>{console.error(e);process.exitCode=1;server.close()});

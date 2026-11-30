@@ -8,6 +8,7 @@ const fields=root.PhysicsBankPackage.editorFields;
 const content=q=>Object.fromEntries(fields.map(k=>[k,q[k]??(['tags','parts','images','answerImages','normalizationDecisionsV1'].includes(k)?[]:'')]));
 const fingerprint=q=>root.PhysicsBankPackage.fingerprint(q);
 let api,base,work,dialog,range,activeField,mathTarget,mathRange,undo=[],redo=[],writing=Promise.resolve(),saveBusy=false,session=0,issues=[],issueIndex=0;
+let creating=false;
 let viewMode='edit',viewScroll={},backgroundScroll=null;
 let recentChanges=[],feedback=null,resumeIndex=0,scanTimer,appliedTimer,composing=false;
 function resetFeedback(){feedback=null;recentChanges=[];clearTimeout(appliedTimer);}
@@ -87,7 +88,8 @@ function changed(){collect();resetFeedback();clearHighlights();draft();scheduleS
 function scheduleScan(){clearTimeout(scanTimer);if(!composing)scanTimer=setTimeout(()=>{if(dialog.open)scan();},150);}
 function draft(){
  const id=work.id,s=session,payload={id,baseRevision:base.revision||0,baseFingerprint:fingerprint(base),content:clone(content(work)),at:stamp()};
- status('正在保存草稿…');writing=writing.catch(()=>{}).then(()=>api.setDraft(id,payload)).then(()=>{if(s===session)status('草稿已保存 · 尚未正式保存')}).catch(e=>{if(s===session)status('草稿保存失败：'+e.message,true);throw e});writing.catch(()=>{});return writing;
+ const allowCreate=creating;
+ status('正在保存草稿…');writing=writing.catch(()=>{}).then(()=>api.setDraft(id,payload,allowCreate)).then(()=>{if(s===session)status('草稿已保存 · 尚未正式保存')}).catch(e=>{if(s===session)status('草稿保存失败：'+e.message,true);throw e});writing.catch(()=>{});return writing;
 }
 function rememberRange(){const sel=getSelection();if(!sel.rangeCount)return;const r=sel.getRangeAt(0);const el=(r.startContainer.nodeType===1?r.startContainer:r.startContainer.parentElement).closest('[data-field]');if(el&&dialog.contains(el)&&el.contains(r.endContainer)&&viewMode==='edit'){range=r.cloneRange();activeField=el;}}
 function selectRange(r){const sel=getSelection();sel.removeAllRanges();sel.addRange(r)}
@@ -202,18 +204,49 @@ function accept(all=false){
 function palette(){const group=$('teGroup').value,term=$('teSearch').value.toLowerCase().replace(/[²³]/g,c=>c==='²'?'2':'3');$('tePresets').innerHTML=root.PhysicsInput.presets.map((p,i)=>({p,i})).filter(({p})=>(!group||p.group===group)&&(!term||(p.label+' '+p.tex+' '+p.note).toLowerCase().replace(/[²³]/g,c=>c==='²'?'2':'3').includes(term))).map(({p,i})=>'<button type="button" data-preset="'+i+'" title="'+E(p.note)+'">'+E(p.label)+'</button>').join('')}
 function mathOpen(tex,target=null){rememberRange();mathTarget=target;mathRange=defaultRange().cloneRange();$('teMathValue').value=tex;$('teMathDialog').showModal();$('teMathValue').focus();$('teMathError').textContent='';}
 function diff(){collect();return fields.filter(k=>JSON.stringify(base[k]??content(base)[k])!==JSON.stringify(work[k]??content(work)[k]))}
+function setEditorBusy(value){
+ saveBusy=value;
+ dialog.querySelector('.te-layout').inert=value;
+ dialog.querySelectorAll('button').forEach(button=>button.disabled=value);
+ if(!value)updateView();
+}
+async function removeQuestion(){
+ if(saveBusy||creating)return;
+ if(!confirm('永久删除这道题及其编辑草稿？本次操作无法撤销，新备份将不再包含这道题。'))return;
+ setEditorBusy(true);
+ status('正在删除题目…');
+ try {
+  await writing.catch(()=>{});
+  await api.remove(base);
+  writing=Promise.resolve();
+  dialog.close();
+  unlockBackground();
+  api.onClose?.();
+ } catch(error) {
+  status('删除失败：'+error.message,true);
+ } finally {
+  setEditorBusy(false);
+ }
+}
 async function save(next=false){
  if(saveBusy)return false;collect();if(!work.stem.trim()){status('题干不能为空',true);return false}
  const invalid=fieldNodes().flatMap(n=>root.PhysicsMathContent.validate(getField(n.dataset.field)).filter(e=>e.type==='数学结构解析失败'||e.type==='数学定界符不成对'));
  if(invalid.length){status('公式结构未通过检查，请先修复：'+invalid[0].type,true);return false}
- saveBusy=true;dialog.querySelector('.te-layout').inert=true;dialog.querySelectorAll('button').forEach(b=>b.disabled=true);
- try{await writing;const result=await api.commit(base,work);base=clone(result);work=clone(result);undo=[];redo=[];status('正式版本已保存 · '+new Date().toLocaleTimeString());fillMeta();comparison();if(feedback){feedback.saved=true;showIssue();}if(next)await navigate(1);return true}catch(e){status('保存失败，草稿保留：'+e.message,true);return false}finally{saveBusy=false;dialog.querySelector('.te-layout').inert=false;dialog.querySelectorAll('button').forEach(b=>b.disabled=false);updateView();}
+ setEditorBusy(true);
+ try{await writing;const result=await api.commit(base,work,creating);if(creating){
+  creating=false;
+  if(api.remove)dialog.querySelector('[data-action="cancel"]').insertAdjacentHTML('afterend',
+   '<button class="te-delete" data-action="delete" disabled>删除该题</button>');
+ }base=clone(result);work=clone(result);undo=[];redo=[];status('正式版本已保存 · '+new Date().toLocaleTimeString());fillMeta();comparison();if(feedback){feedback.saved=true;showIssue();}if(next)await navigate(1);return true}catch(e){status('保存失败，草稿保留：'+e.message,true);return false}finally{setEditorBusy(false);}
 }
 async function navigate(delta){await writing;const list=api.questions().filter(q=>!q.archivedAsDuplicate),i=list.findIndex(q=>q.id===work.id),next=list[i+delta];if(next)await open(next.id);else status(delta>0?'已到最后一题':'已到第一题')}
 async function close(){if(saveBusy)return false;try{await writing;dialog.close();unlockBackground();api.onClose?.();return true}catch(e){status('草稿未保存，暂不关闭：'+e.message,true);return false}}
 function restoreHistory(){const records=base.teacherHistoryV1||[];$('teHistoryBody').innerHTML=records.length?records.map((h,i)=>'<p>'+E(h.at)+' · '+E(h.fields.join('、'))+' <button data-history="'+i+'">恢复此修改前版本为草稿</button></p>').join(''):'暂无历史版本';$('teHistoryDialog').showModal()}
 async function open(id,options={}){
- if(dialog?.open){collect();await writing;}const found=await api.getQuestion(id)||options.newQuestion;if(!found)return;
+ if(dialog?.open){collect();await writing;}
+ const stored=await api.getQuestion(id),found=stored||options.newQuestion;
+ if(!found)return;
+ creating=!stored;
  session++;base=clone(found);if(!base.id)base.id=id;work=clone(base);undo=[];redo=[];issueIndex=0;const d=await api.getDraft(id);let note='未修改';
  if(d){if(root.PhysicsBankPackage.normalizeFingerprint(d.baseFingerprint)===fingerprint(base)){Object.assign(work,clone(d.content));note='已恢复未正式保存的草稿'}else{note='存在基于旧版本的草稿，请在历史中查看后恢复';}}
  build(options);renderFields();fillMeta();comparison();palette();scan();status(note);if(d&&root.PhysicsBankPackage.normalizeFingerprint(d.baseFingerprint)!==fingerprint(base)){$('teOldDraft').hidden=false;$('teOldDraft').onclick=()=>{if(confirm('恢复旧草稿会替换当前编辑内容，正式版本在点击保存前不变。继续？')){checkpoint();Object.assign(work,clone(d.content));renderFields();fillMeta();draft();scan()}}}lockBackground();if(!dialog.open)dialog.showModal();$('teDocumentScroll').scrollTop=0;$('teControls').scrollTop=0;getSelection().removeAllRanges();locate(false);
@@ -230,7 +263,7 @@ function build(options){
  <aside id="teControls" class="te-controls" tabindex="0" aria-label="疑点与编辑工具"><section id="teIssue" class="te-issue"></section>
  <section class="te-toolbar"><h3>编辑工具</h3><div class="te-tools"><button data-action="undo">撤销</button><button data-action="redo">重做</button><button data-action="sub">下标</button><button data-action="sup">上标</button><button data-action="fraction">分式</button><button data-action="science">科学计数法</button><button data-action="table">表格</button><button data-action="scan">检查书写</button></div>
  <details id="tePalette" class="te-palette" open><summary>单位 · 符号 · 公式</summary><div class="te-palette-search"><select id="teGroup">${['常用','力学','热学','电学','符号','结构','公式','拓展'].map(g=>'<option>'+g+'</option>').join('')}<option value="">全部</option></select><input id="teSearch" placeholder="搜索 cm3、比热容、吸热…" aria-label="搜索物理输入块"></div><div id="tePresets"></div></details></section></aside></div>
- <footer class="te-foot"><div><button data-action="compare">编辑 / 对照</button><button data-action="diff">查看修改</button><button data-action="history">历史版本</button><button id="teOldDraft" hidden>恢复旧草稿</button><button data-action="cancel">取消本次修改</button></div><div><button data-action="save" class="primary">保存</button><button data-action="saveNext" class="primary">保存并下一题</button></div></footer>`;
+ <footer class="te-foot"><div><button data-action="compare">编辑 / 对照</button><button data-action="diff">查看修改</button><button data-action="history">历史版本</button><button id="teOldDraft" hidden>恢复旧草稿</button><button data-action="cancel">取消本次修改</button>${!creating&&api.remove?'<button class="te-delete" data-action="delete">删除该题</button>':''}</div><div><button data-action="save" class="primary">保存</button><button data-action="saveNext" class="primary">保存并下一题</button></div></footer>`;
  dialog.classList.remove('te-preview');
 }
 function init(options){
@@ -279,6 +312,7 @@ function init(options){
  if(b.dataset.preset!==undefined){const p=root.PhysicsInput.presets[Number(b.dataset.preset)];if(['公式','结构'].includes(p.group))mathOpen(p.tex);else insertTex(p.tex);return}
  if(b.dataset.imageZoom){const[k,i]=b.dataset.imageZoom.split(':');$('teImageDialog').querySelector('img').src=mediaSrc(work[k][i]);$('teImageDialog').showModal();return}
  const a=b.dataset.action;if(!a)return;
+ if(a==='delete'){await removeQuestion();return}
  if(a==='save'||a==='saveNext'){await save(a==='saveNext');return}if(a==='close'){await close();return}if(a==='prev'||a==='next'){await navigate(a==='next'?1:-1);return}
  if(a==='compare'){setView($('teCompare').hidden?'before':'edit');return}if(a==='preview'){setView(viewMode==='read'?'edit':'read');return}
  if(['jumpStem','jumpImages','jumpAnswer'].includes(a)){if(viewMode!=='edit')setView('edit');const target=a==='jumpImages'?dialog.querySelector('.te-images'):fieldNodes().find(n=>n.dataset.field===(a==='jumpStem'?'stem':'answer')).closest('section');scrollDocumentTo(target);return}
