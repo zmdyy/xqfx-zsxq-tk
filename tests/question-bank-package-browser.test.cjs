@@ -55,7 +55,30 @@ const q=(id,stem)=>({id,stem,answer:'原答案',source:'资源校验样例.docx'
      tx.oncomplete=()=>{request.result.close();resolve();};
    };
  }),[...reviewQuestions,complete]);
- await page.reload();await page.waitForSelector('[data-add]');await page.locator('#qualityReviewBtn').evaluate(b=>b.click());
+ await page.reload();await page.waitForSelector('[data-add]');
+ const workspaceBounds=()=>page.evaluate(()=>{
+  const library=document.querySelector('.workspace>.library').getBoundingClientRect();
+  const history=document.querySelector('.workspace .usage-section').getBoundingClientRect();
+  const results=document.querySelector('#results');
+  return {leftBottom:library.bottom,rightBottom:history.bottom,resultsHeight:results.clientHeight,
+   scrollable:results.scrollHeight>results.clientHeight};
+ });
+ for(const width of [1920,1050]){
+  await page.setViewportSize({width,height:1080});
+  const closed=await workspaceBounds();
+  assert.ok(Math.abs(closed.leftBottom-closed.rightBottom)<=1&&closed.scrollable,JSON.stringify(closed));
+  await page.locator('.usage-section>summary').click();
+  const opened=await workspaceBounds();
+  assert.ok(Math.abs(opened.leftBottom-opened.rightBottom)<=1&&opened.resultsHeight>closed.resultsHeight
+    &&opened.scrollable,JSON.stringify(opened));
+  await page.locator('.usage-section>summary').click();
+ }
+ await page.setViewportSize({width:390,height:844});
+ assert.equal(await page.locator('#results').evaluate(el=>getComputedStyle(el).maxHeight),'none');
+ assert.ok(await page.locator('.workspace>.sidebar').evaluate(el=>
+  el.getBoundingClientRect().top>el.previousElementSibling.getBoundingClientRect().bottom));
+ await page.setViewportSize({width:1440,height:1000});
+ await page.locator('#qualityReviewBtn').evaluate(b=>b.click());
  await page.waitForSelector('#qualityReviewDialog[open]');
  const exportQueue=page.getByRole('button',{name:'导出当前列表',exact:true});
  async function getQueueZip(category,count){

@@ -262,6 +262,13 @@
  .workspace{grid-template-columns:minmax(0,1fr) 320px;gap:13px}
  .print-setting-fields label{grid-template-columns:82px minmax(0,1fr)}
 }
+@media(min-width:901px){
+ .workspace{align-items:stretch}
+ .workspace>.library{display:flex;flex-direction:column}
+ .library>.section-heading{flex:none}
+ .library>.results{flex:1 1 170px;max-height:none;contain:size}
+ .workspace>.sidebar>.usage-section{margin-top:auto}
+}
 @media(max-width:900px){
  .workspace{grid-template-columns:1fr}
  .sidebar{position:static}
