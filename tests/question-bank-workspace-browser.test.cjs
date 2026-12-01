@@ -98,7 +98,10 @@ const server=http.createServer((req,res)=>{const u=decodeURIComponent(req.url.sp
 
   // Removing a bank is scoped to the selected database and needs confirmation.
   await page.getByRole('button',{name:'题库管理',exact:true}).click();
-  const remove=page.getByRole('dialog',{name:'移除题库'});
+  const remove=page.getByRole('dialog',{name:'移除题库',exact:true});
+  const second=page.getByRole('dialog',{name:'再次确认移除题库',exact:true});
+  const next=()=>remove.getByRole('button',{name:'继续',exact:true}).click();
+  const permanent=()=>second.getByRole('button',{name:'永久移除',exact:true}).click();
   await manageCard('2026—2027 · 八年级').getByRole('button',{name:'移除'}).click();
   await remove.getByRole('button',{name:'取消'}).click();
   await remove.waitFor({state:'hidden'});
@@ -106,17 +109,25 @@ const server=http.createServer((req,res)=>{const u=decodeURIComponent(req.url.sp
   const other=await context.newPage();
   await other.goto(base+'/question-bank/index.html?workspace='+encodeURIComponent(grade8));
   await other.locator('#bankWorkspaceLabel').waitFor();
+  await other.locator('[data-add="G8-Q"]').waitFor();
   await manageCard('2026—2027 · 八年级').getByRole('button',{name:'移除'}).click();
-  await remove.getByRole('button',{name:'确认移除'}).click();
-  await remove.getByText(/正在另一个页面使用/).waitFor();
+  assert.equal(await remove.getByRole('button',{name:'永久移除',exact:true}).count(),0);
+  await next();
+  await second.getByRole('button',{name:'取消',exact:true}).click();
+  assert.ok(await manageCard('2026—2027 · 八年级').isVisible());
+  await manageCard('2026—2027 · 八年级').getByRole('button',{name:'移除'}).click();
+  await next();
+  await permanent();
+  await second.getByText(/正在另一个页面使用/).waitFor();
   await other.close();
-  await remove.getByRole('button',{name:'确认移除'}).click();
-  await remove.waitFor({state:'hidden'});
+  await permanent();
+  await second.waitFor({state:'hidden'});
   await manageCard('2026—2027 · 八年级').waitFor({state:'detached'});
   assert.deepEqual(await ids(),['G9-Q']);
   assert.equal(await page.evaluate(async id=>(await indexedDB.databases()).some(db=>db.name===PhysicsBankWorkspace.dbName(id)),grade8),false);
   await manageCard('九年级备考').getByRole('button',{name:'移除'}).click();
-  await remove.getByRole('button',{name:'确认移除'}).click();
+  await next();
+  await permanent();
   await chooser.waitFor();
   assert.equal(new URL(page.url()).searchParams.has('workspace'),false);
   assert.equal(await page.evaluate(async id=>(await indexedDB.databases()).some(db=>db.name===PhysicsBankWorkspace.dbName(id)),grade9),false);
@@ -125,7 +136,8 @@ const server=http.createServer((req,res)=>{const u=decodeURIComponent(req.url.sp
   assert.equal(await chooser.getByText('九年级备考').count(),0);
   await chooser.getByRole('button',{name:'题库管理'}).click();
   await manageCard('历史题库（待整理）').getByRole('button',{name:'移除'}).click();
-  await remove.getByRole('button',{name:'确认移除'}).click();
+  await next();
+  await permanent();
   await manageCard('历史题库（待整理）').waitFor({state:'detached'});
   await page.reload();
   await chooser.getByText('尚无题库工作区。').waitFor();
