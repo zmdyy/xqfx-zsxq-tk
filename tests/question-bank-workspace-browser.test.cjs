@@ -6,7 +6,8 @@ const server=http.createServer((req,res)=>{const u=decodeURIComponent(req.url.sp
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const browser=await chromium.launch({executablePath:process.env.CHROME_EXECUTABLE,args:['--no-sandbox','--disable-dev-shm-usage']});
  try{
-  const page=await browser.newPage({viewport:{width:1440,height:900}}),base='http://127.0.0.1:'+server.address().port;
+  const context=await browser.newContext({viewport:{width:1440,height:900}});
+  const page=await context.newPage(),base='http://127.0.0.1:'+server.address().port;
   page.on('pageerror',e=>{throw e});page.on('dialog',async d=>{console.log('BROWSER DIALOG:',d.message());await d.accept()});
   await page.goto(base+'/question-bank/index.html');await page.waitForSelector('.bank-ws-panel');
   // A legacy shared bank is copied into a clearly labelled archive; source remains untouched.
@@ -17,6 +18,12 @@ const server=http.createServer((req,res)=>{const u=decodeURIComponent(req.url.sp
   const archiveId=await page.evaluate(()=>PhysicsBankWorkspace.current().meta.id);
   const legacyRows=await page.evaluate(()=>new Promise(resolve=>{const r=indexedDB.open('PhysicsTrainingBankV1_legacy-archive');r.onsuccess=()=>{const q=r.result.transaction('questions').objectStore('questions').get('LEGACY-Q');q.onsuccess=()=>{r.result.close();resolve(q.result)}}}));
   assert.equal(legacyRows.stem,'旧版共享题库记录');
+  // Cancelling creation works both from an active bank and from the picker.
+  await page.getByRole('button',{name:'新建年级题库',exact:true}).click();
+  const create=page.getByRole('dialog',{name:'新建年级题库'});
+  await create.getByRole('button',{name:'取消'}).click();
+  await create.waitFor({state:'hidden'});
+  assert.equal(await page.evaluate(()=>PhysicsBankWorkspace.current().meta.id),archiveId);
   // Create grade 8 and grade 9 workspaces and write different records.
   await page.getByRole('button',{name:'新建年级题库'}).click();await page.fill('#bwy','2026—2027');await page.selectOption('#bwg','八年级');await page.getByRole('button',{name:'创建并进入'}).click();
   await page.waitForFunction(()=>{try{return window.PhysicsBankWorkspace.current().meta.grade==='八年级'}catch(_){return false}});
@@ -59,6 +66,10 @@ const server=http.createServer((req,res)=>{const u=decodeURIComponent(req.url.sp
   await page.setViewportSize({width:1440,height:900});
 
   await page.getByRole('button',{name:'切换工作区'}).click();await page.waitForSelector('.bank-ws-panel');
+  const chooser=page.getByRole('dialog',{name:'选择题库工作区'});
+  await chooser.getByRole('button',{name:'新建学年／年级题库'}).click();
+  await create.getByRole('button',{name:'取消'}).click();
+  assert.ok(await chooser.isVisible());
   await page.getByRole('button',{name:'新建学年／年级题库'}).click();await page.fill('#bwy','2026—2027');await page.selectOption('#bwg','九年级');await page.getByRole('button',{name:'创建并进入'}).click();
   await page.waitForFunction(()=>{try{return window.PhysicsBankWorkspace.current().meta.grade==='九年级'}catch(_){return false}});
   const grade9=await page.evaluate(()=>PhysicsBankWorkspace.current().meta.id);await add('G9-Q','九年级题目');
@@ -72,6 +83,54 @@ const server=http.createServer((req,res)=>{const u=decodeURIComponent(req.url.sp
   assert.notEqual(grade8,grade9);assert.notEqual(archiveId,grade8);
   const original=await page.evaluate(()=>new Promise(resolve=>{const r=indexedDB.open('PhysicsTrainingBankV1');r.onsuccess=()=>{const q=r.result.transaction('questions').objectStore('questions').get('LEGACY-Q');q.onsuccess=()=>{r.result.close();resolve(q.result)}}}));
   assert.equal(original.stem,'旧版共享题库记录','legacy database must remain intact');
-  console.log('PASS: legacy archive copy, independent grade 8/9 IndexedDB, same workspace dashboard, original legacy DB preserved');
+  const manage=page.getByRole('dialog',{name:'题库管理'});
+  const manageCard=name=>manage.locator('.bank-ws-card').filter({hasText:name});
+  await page.getByRole('button',{name:'题库管理',exact:true}).click();
+  await manageCard('2026—2027 · 九年级').getByRole('button',{name:'重命名'}).click();
+  const rename=page.getByRole('dialog',{name:'重命名题库'});
+  await rename.getByLabel('题库名称').fill('九年级备考');
+  await rename.getByRole('button',{name:'保存名称'}).click();
+  await manageCard('九年级备考').waitFor();
+  assert.match(await page.locator('#bankWorkspaceLabel').textContent(),/九年级备考/);
+  assert.deepEqual(await ids(),['G9-Q']);
+  await page.goto(base+'/question-bank/index.html?workspace='+encodeURIComponent(grade9));
+  await page.locator('#bankWorkspaceLabel').filter({hasText:'九年级备考'}).waitFor();
+
+  // Removing a bank is scoped to the selected database and needs confirmation.
+  await page.getByRole('button',{name:'题库管理',exact:true}).click();
+  const remove=page.getByRole('dialog',{name:'移除题库'});
+  await manageCard('2026—2027 · 八年级').getByRole('button',{name:'移除'}).click();
+  await remove.getByRole('button',{name:'取消'}).click();
+  await remove.waitFor({state:'hidden'});
+  assert.ok(await manageCard('2026—2027 · 八年级').isVisible());
+  const other=await context.newPage();
+  await other.goto(base+'/question-bank/index.html?workspace='+encodeURIComponent(grade8));
+  await other.locator('#bankWorkspaceLabel').waitFor();
+  await manageCard('2026—2027 · 八年级').getByRole('button',{name:'移除'}).click();
+  await remove.getByRole('button',{name:'确认移除'}).click();
+  await remove.getByText(/正在另一个页面使用/).waitFor();
+  await other.close();
+  await remove.getByRole('button',{name:'确认移除'}).click();
+  await remove.waitFor({state:'hidden'});
+  await manageCard('2026—2027 · 八年级').waitFor({state:'detached'});
+  assert.deepEqual(await ids(),['G9-Q']);
+  assert.equal(await page.evaluate(async id=>(await indexedDB.databases()).some(db=>db.name===PhysicsBankWorkspace.dbName(id)),grade8),false);
+  await manageCard('九年级备考').getByRole('button',{name:'移除'}).click();
+  await remove.getByRole('button',{name:'确认移除'}).click();
+  await chooser.waitFor();
+  assert.equal(new URL(page.url()).searchParams.has('workspace'),false);
+  assert.equal(await page.evaluate(async id=>(await indexedDB.databases()).some(db=>db.name===PhysicsBankWorkspace.dbName(id)),grade9),false);
+  await page.goto(base+'/question-bank/index.html?workspace='+encodeURIComponent(grade9));
+  await chooser.waitFor();
+  assert.equal(await chooser.getByText('九年级备考').count(),0);
+  await chooser.getByRole('button',{name:'题库管理'}).click();
+  await manageCard('历史题库（待整理）').getByRole('button',{name:'移除'}).click();
+  await remove.getByRole('button',{name:'确认移除'}).click();
+  await manageCard('历史题库（待整理）').waitFor({state:'detached'});
+  await page.reload();
+  await chooser.getByText('尚无题库工作区。').waitFor();
+  assert.ok(await page.evaluate(async()=>(await indexedDB.databases()).some(db=>db.name==='PhysicsTrainingBankV1')));
+
+  console.log('PASS: legacy archive copy, independent grade 8/9 IndexedDB, cancel creation, rename, scoped removal and locks, same workspace dashboard, original legacy DB preserved');
  }finally{await browser.close();await new Promise(r=>server.close(r))}
 })().catch(e=>{console.error(e);process.exitCode=1});
