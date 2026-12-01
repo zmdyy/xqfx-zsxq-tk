@@ -8,15 +8,37 @@ function message(text,error=false){$('bmImportStatus').textContent=text;$('bmImp
 function lock(value){busy=value;$('bankImportDialog').querySelectorAll('button,input,select').forEach(n=>n.disabled=value)}
 function summary(){
  const ids=new Set(api.questions().map(q=>q.id));
- $('bmPreview').innerHTML=prepared.map(p=>{
+ $('bmPreview').innerHTML=prepared.map((p,index)=>{
   const counts=p.questions?'<p data-merge-plan>识别 '+p.questions.length+' 道题；预计新增 '+p.plan.added+' 道，合并或更新 '+p.plan.existing+' 道'+(p.plan.conflicts?'，冲突保留 '+p.plan.conflicts+' 道':'')+'。</p>':'';
   const restore=p.kind==='backup'?'<label>处理方式 <select data-backup-mode><option value="merge">只添加题目，保留现有修改和使用记录</option><option value="restore">恢复完整备份，同ID记录将覆盖</option></select></label><p data-restore-plan hidden>恢复将写入 '+p.questions.length+' 道题，其中 '+p.questions.filter(q=>ids.has(q.id)).length+' 道与当前ID相同，将使用备份内容覆盖；含 '+(p.data.events||[]).length+' 条使用记录。</p><p class="hint">恢复会读取审核、草稿、修改历史和使用记录；当前其他题目仍保留。</p>':'';
-  return '<section class="bm-summary"><h3>'+E(p.file.name)+'</h3><p>'+E(p.description)+'</p>'+counts+restore+'</section>';
+  const remove='<button type="button" class="bm-remove-file" data-bm-remove-file="'+index+'" aria-label="'+E('移除此文件：'+p.file.name)+'">移除此文件</button>';
+  return '<section class="bm-summary"><div class="bm-summary-heading"><h3>'+E(p.file.name)+'</h3>'+remove+'</div><p>'+E(p.description)+'</p>'+counts+restore+'</section>';
  }).join('');
  $('bmApply').hidden=!prepared.length;
  $('bmApply').textContent='开始导入';
  const select=$('bmPreview').querySelector('[data-backup-mode]');
  if(select)select.onchange=()=>{const restoring=select.value==='restore';$('bmPreview').querySelector('[data-merge-plan]').hidden=restoring;$('bmPreview').querySelector('[data-restore-plan]').hidden=!restoring;$('bmApply').textContent=restoring?'开始恢复':'开始导入'};
+}
+function pendingMessage(){
+ if(!prepared.length)return '待处理列表已清空，可以重新选择文件。';
+ return '待处理 '+prepared.length+' 个文件，请核对后再开始处理。'
+  +(prepared.length>1?'预计数量分别按当前题库估算，实际去重结果以完成报告为准。':'');
+}
+function removePendingFile(event){
+ const button=event.target.closest('[data-bm-remove-file]');
+ if(busy||!button)return;
+ const index=Number(button.dataset.bmRemoveFile);
+ const file=prepared[index]?.file;
+ if(!file)return;
+ prepared.splice(index,1);
+ const dialog=$('bankImportDialog');
+ const scrollTop=dialog.scrollTop;
+ summary();
+ const buttons=$('bmPreview').querySelectorAll('[data-bm-remove-file]');
+ const next=buttons[Math.min(index,buttons.length-1)]||dialog.querySelector('[data-bm-close]');
+ next?.focus({preventScroll:true});
+ dialog.scrollTop=scrollTop;
+ message('已移除「'+file.name+'」。'+pendingMessage());
 }
 async function choose(files,restoreOnly=false){
  if(busy||!files.length)return;
@@ -30,7 +52,7 @@ async function choose(files,restoreOnly=false){
   if(list.some(p=>p.kind==='backup')&&list.length!==1)throw Error('个人备份请单独选择，便于核对恢复范围。');
   prepared=list;summary();
   if(restoreOnly){const select=$('bmPreview').querySelector('[data-backup-mode]');select.value='restore';select.onchange();$('bmAddTitle').textContent='恢复个人备份'}
-  message('请核对文件用途和数量，再开始处理。'+(files.length>1?'多文件的预计数量分别按当前题库估算，实际去重结果以完成报告为准。':''));
+  message(pendingMessage());
  }catch(e){message(e.message,true)}finally{lock(false)}
 }
 async function refreshHistory(){
@@ -127,6 +149,7 @@ function init(options){
  $('restoreInput').onchange=e=>{const files=Array.from(e.target.files||[]);e.target.value='';if(!files.length)return;$('bankManageDialog').close();openAdd();choose(files,true)};
  $('newQuestionBtn').onclick=()=>{$('bankImportDialog').close();api.newQuestion()};
  $('backupZipBtn').onclick=()=>{$('bankManageDialog').close();startBackup().catch(()=>{})};
+ $('bmPreview').onclick=removePendingFile;
  $('bmApply').onclick=execute;
  $('bmHistory').onclick=e=>{const b=e.target.closest('[data-view-import]');if(!b)return;const r=history.slice().reverse()[Number(b.dataset.viewImport)];if(r){api.viewAdded(r);$('bankManageDialog').close()}};
  return {refreshHistory};
