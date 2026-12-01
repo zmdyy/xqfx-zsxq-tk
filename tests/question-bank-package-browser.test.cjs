@@ -261,6 +261,60 @@ const q=(id,stem)=>({id,stem,answer:'原答案',source:'资源校验样例.docx'
  await page.locator('#fileInput').setInputFiles(exams[1]);
  await page.waitForFunction(()=>!document.querySelector('#bmApply').hidden&&!document.querySelector('#bmApply').disabled);
  assert.deepEqual(await previewNames(),[exams[1].name]);
- assert.deepEqual(errors,[]);console.log('PASS: real V2 download/dedup, diagram export, empty-bank restore of images/history/drafts/events, protected update, missing-resource rejection, image-only updates, atomic rollback, text patches, permanent deletion excluded from new backups, and per-file removal from a pending DOCX batch');
+ await page.locator('[data-bm-close="bankImportDialog"]').click();
+ const repeatedStem='用图示电路探究电流和电压关系，分析数据并写出实验结论。';
+ const duplicateA={...q('DUP-A',repeatedStem),source:'对照A',qualityReviewV1:{
+  duplicate:{status:'modified',signature:'old',verdict:'different'}
+ }};
+ const duplicateB={...q('DUP-B',repeatedStem),source:'对照B'};
+ const historyOnly={...q('NO-PEER','此题只有旧记录，修改后的题干已经找不到同题。'),source:'旧记录',
+  qualityReviewV1:{duplicate:{status:'modified',signature:'old',verdict:'same'}}};
+ await page.evaluate(questions=>new Promise((resolve,reject)=>{
+  const request=indexedDB.open(PhysicsBankWorkspace.current().dbName);
+  request.onerror=()=>reject(request.error);
+  request.onsuccess=()=>{
+   const tx=request.result.transaction('questions','readwrite');
+   questions.forEach(item=>tx.objectStore('questions').put(item));
+   tx.oncomplete=()=>{request.result.close();resolve()};
+   tx.onabort=()=>reject(tx.error);
+  };
+ }),[duplicateA,duplicateB,historyOnly]);
+ await page.reload();
+ await page.waitForSelector('.qcard');
+ await page.click('#qualityReviewBtn');
+ const duplicateTab=page.locator('[data-dim="duplicate"]');
+ await duplicateTab.click();
+ assert.match(await duplicateTab.innerText(),/2道待关注/);
+ assert.equal(await page.locator('#qrQueueBadge').textContent(),'(2道)');
+ assert.deepEqual(await page.locator('#qrList [data-id]').evaluateAll(rows=>rows.map(row=>row.dataset.id)),['DUP-A','DUP-B']);
+ assert.equal(await page.locator('#qrPeerPicker').inputValue(),'DUP-B');
+ assert.equal(await page.locator('#qrDuplicateVerdict').inputValue(),'unknown','a past decision is not the default verdict for a live pair');
+ const bounds=()=>page.evaluate(()=>{
+  const panel=document.querySelector('#qualityReviewDialog');
+  const controls=panel.querySelector('.qr-duplicate-controls');
+  const footer=panel.querySelector('.qr-paging');
+  const inside=[...controls.querySelectorAll('select,textarea,button')].every(el=>{
+   const r=el.getBoundingClientRect(),c=controls.getBoundingClientRect();
+   return r.top>=c.top&&r.bottom<=c.bottom&&r.left>=c.left&&r.right<=c.right;
+  });
+  const overflow=[panel,panel.querySelector('.qr-tabs'),panel.querySelector('.qr-content'),
+   controls,...panel.querySelectorAll('.qr-evidence')].map(el=>el.scrollWidth-el.clientWidth);
+  return {bottom:controls.getBoundingClientRect().bottom,footer:footer.getBoundingClientRect().top,
+   heightOverflow:controls.scrollHeight-controls.clientHeight,overflow,inside};
+ });
+ for(const viewport of [{width:1920,height:1080},{width:1920,height:911},{width:1366,height:768},
+   {width:390,height:844},{width:844,height:390}]){
+  await page.setViewportSize(viewport);
+  const layout=await bounds();
+  assert.ok(layout.inside&&layout.bottom<=layout.footer+1&&layout.heightOverflow<=1
+    &&layout.overflow.every(x=>x<=1),JSON.stringify({viewport,layout}));
+ }
+ await page.setViewportSize({width:1440,height:900});
+ await page.selectOption('#qrDuplicateVerdict','different');
+ await page.locator('[data-save-all]').click();
+ await page.getByText('没有符合条件的疑似重复题',{exact:true}).waitFor();
+ assert.match(await duplicateTab.innerText(),/0道待关注/);
+ assert.equal(await page.locator('#qrQueueBadge').textContent(),'(0道)');
+ assert.deepEqual(errors,[]);console.log('PASS: real V2 download/dedup, diagram export, empty-bank restore of images/history/drafts/events, protected update, missing-resource rejection, image-only updates, atomic rollback, text patches, permanent deletion excluded from new backups, per-file removal from a pending DOCX batch, and duplicate queue/layout');
  }finally{await browser.close();server.close()}
 })().catch(e=>{console.error(e);process.exitCode=1;server.close()});

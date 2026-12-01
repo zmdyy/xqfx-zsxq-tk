@@ -61,14 +61,14 @@ function overall(q){
 }
 function relevant(q){
  if(mode==='image')return !!((q.images||[]).length||(q.answerImages||[]).length||issues(q,'image').length);
- if(mode==='duplicate')return dupes.has(q.id)||!!q.qualityReviewV1?.duplicate;
+ if(mode==='duplicate')return dupes.has(q.id);
  return true;
 }
 function include(q){
  if(!relevant(q))return false;
  if(query&&!normalize([q.id,root.PhysicsQuestionSources?.search(q)||q.source,q.sourceNo,q.stem,(q.tags||[]).join(' ')].join(' ')).includes(normalize(query)))return false;
  const states=mode==='overview'?MODES.slice(1).map(([d])=>audit(q,d).status):[audit(q,mode).status];
- if(scope==='all')return true;
+ if(scope==='all'||(mode==='duplicate'&&scope==='risks'))return true;
  if(scope==='repair')return states.includes('repair');
  if(scope==='approved')return mode==='overview'?overall(q).code==='screened'||overall(q).code==='teacher':states.includes('dismissed')||states.includes('approved');
  if(scope==='discuss')return states.includes('discuss');
@@ -81,7 +81,7 @@ function tabs(){
  const qs=api.getQuestions();
  $('qrTabs').innerHTML=MODES.map(([d,title])=>{
   const count=d==='overview'?qs.filter(q=>!['screened','teacher'].includes(overall(q).code)).length:
-  qs.filter(q=>issues(q,d).length&&audit(q,d).status!=='dismissed'&&audit(q,d).status!=='approved').length;
+  d==='duplicate'?dupes.size:qs.filter(q=>issues(q,d).length&&audit(q,d).status!=='dismissed'&&audit(q,d).status!=='approved').length;
   return '<button type="button" class="qr-tab '+(mode===d?'active':'')+'" data-dim="'+d+'">'+title+'<small>'+count+'道待关注</small></button>';
  }).join('');
  $('qrSummary').textContent='';
@@ -160,23 +160,26 @@ function special(q){
   return '<h4>次级考法</h4><div class="qr-tasks">'+TASKS.map(t=>'<label><input type="checkbox" data-task="'+esc(t)+'"'+(tasks.includes(t)?' checked':'')+'>'+esc(t)+'</label>').join('')+'</div>';
  }
  if(mode==='duplicate'){
-  return '<label>两题比较结论<select id="qrDuplicateVerdict">'+Object.entries({unknown:'待判断',same:'完全重复',variation:'同题变式',different:'不是重复题'}).map(([k,t])=>'<option value="'+k+'"'+(q.qualityReviewV1?.duplicate?.verdict===k?' selected':'')+'>'+t+'</option>').join('')+'</select></label><label>完全重复时保留<select id="qrDuplicateKeep"><option value="current">题目A</option><option value="peer">题目B</option></select></label>';
+  return '<label>两题比较结论<select id="qrDuplicateVerdict">'+Object.entries({unknown:'待判断',same:'完全重复',variation:'同题变式',different:'不是重复题'}).map(([k,t])=>'<option value="'+k+'">'+t+'</option>').join('')+'</select></label><label>完全重复时保留<select id="qrDuplicateKeep"><option value="current">题目A</option><option value="peer">题目B</option></select></label>';
  }
  if(mode==='image')return '<button type="button" data-image-batch>高级图片对照与整库ZIP导出</button>';
  return '';
 }
 function rendered(){
  const q=api.getQuestions().find(x=>x.id===id),host=$('qrContent');
- if(!q){host.innerHTML='<p class="qr-empty">没有符合条件的题目</p>';return}
+ if(!q){
+  host.innerHTML='<p class="qr-empty">'+(mode==='duplicate'?'没有符合条件的疑似重复题':'没有符合条件的题目')+'</p>';
+  return;
+ }
  const peer=mode==='duplicate'?(dupes.get(q.id)||[]).find(x=>x.id===peerId)||(dupes.get(q.id)||[])[0]:null;
  if(peer)peerId=peer.id;
  let left=original(q,mode==='duplicate'?'题目A · '+q.id:q.id,mode==='image');
  if(mode==='duplicate'){
   const choices=(dupes.get(q.id)||[]).map(t=>'<option value="'+esc(t.id)+'"'+(t.id===peerId?' selected':'')+'>'+esc(t.id)+' · '+esc(t.sourceNo||'')+'题</option>').join('');
   left='<div class="qr-pair-header"><b>题目A（当前题）</b></div>'+left;
-  const right=peer?'<div class="qr-pair-header"><b>题目B（疑似重复）</b><select id="qrPeerPicker" aria-label="选择对照题">'+choices+'</select></div>'+original(peer,'题目B · '+peer.id,false):'<div class="qr-empty">暂无疑似重复题</div>';
+  const right='<div class="qr-pair-header"><b>题目B（疑似重复）</b><select id="qrPeerPicker" aria-label="选择对照题">'+choices+'</select></div>'+original(peer,'题目B · '+peer.id,false);
   host.innerHTML='<div class="qr-duplicate-workspace"><div class="qr-review-layout qr-duplicate-mode"><section class="qr-evidence">'+left+'</section><section class="qr-evidence qr-evidence-b">'+right+'</section></div>'+
-  '<div class="qr-duplicate-controls">'+diagnosticPanel(q)+special(q)+'<label>教师备注<textarea id="qrNote">'+esc(audit(q,mode).note||'')+'</textarea></label>'+actions(q)+'</div></div>';
+  '<div class="qr-duplicate-controls">'+special(q)+'<label>教师备注<textarea id="qrNote">'+esc(audit(q,mode).note||'')+'</textarea></label>'+actions(q)+'</div></div>';
   return;
  }
  const side='<div class="qr-side"><div class="qr-side-title"><b>'+esc(Object.fromEntries(MODES)[mode])+'</b></div>'+
@@ -192,7 +195,7 @@ function actions(q){
  '<button type="button" data-decision="repair">需修复</button>'+
  '<button type="button" data-decision="dismissed">排除疑点</button>'+
  '<button type="button" class="primary" data-save-all>保存修改</button>'+
- '<label>题型 <select id="qrMainType" aria-label="题目主类型">'+TYPES.map(t=>'<option'+(q.type===t?' selected':'')+'>'+t+'</option>').join('')+'</select></label></div>'+
+ (mode==='duplicate'?'':'<label>题型 <select id="qrMainType" aria-label="题目主类型">'+TYPES.map(t=>'<option'+(q.type===t?' selected':'')+'>'+t+'</option>').join('')+'</select></label>')+'</div>'+
  '<span class="qr-result">'+esc(STATUS[audit(q,mode).status]||'待核查')+' · '+esc(overall(q).label)+' · '+esc(message)+'</span></div>';
 }
 function render(){
