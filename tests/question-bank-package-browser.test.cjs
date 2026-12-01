@@ -78,6 +78,25 @@ const q=(id,stem)=>({id,stem,answer:'原答案',source:'资源校验样例.docx'
  assert.ok(await page.locator('.workspace>.sidebar').evaluate(el=>
   el.getBoundingClientRect().top>el.previousElementSibling.getBoundingClientRect().bottom));
  await page.setViewportSize({width:1440,height:1000});
+ await page.locator('[data-add="QUEUE-001"]').click();
+ await page.locator('[data-add="QUEUE-002"]').click();
+ await page.locator('[data-park="QUEUE-002"]').click();
+ await page.waitForFunction(()=>document.querySelector('#savedBasketCount').textContent==='1道');
+ await page.click('#previewBtn');
+ const practice=page.locator('#printPreview');
+ await practice.getByText(/QUEUE-001/).first().waitFor();
+ assert.doesNotMatch(await practice.textContent(),/QUEUE-002/);
+ await page.click('#previewCloseBtn');
+ await page.click('#clearBasketBtn');
+ await page.locator('.basket-shelf summary').click();
+ await page.locator('[data-shelf-add="QUEUE-002"]').click();
+ await page.click('#previewBtn');
+ await practice.getByText(/QUEUE-002/).first().waitFor();
+ assert.doesNotMatch(await practice.textContent(),/QUEUE-001/);
+ await page.click('#previewCloseBtn');
+ await page.click('#clearBasketBtn');
+ await page.locator('[data-shelf-remove="QUEUE-002"]').click();
+ await page.waitForFunction(()=>document.querySelector('#savedBasketCount').textContent==='0道');
  await page.locator('#qualityReviewBtn').evaluate(b=>b.click());
  await page.waitForSelector('#qualityReviewDialog[open]');
  const exportQueue=page.getByRole('button',{name:'导出当前列表',exact:true});

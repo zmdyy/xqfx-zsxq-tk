@@ -5,7 +5,9 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[c]));
 let DB_NAME='';
 let db;
-const state={questions:[],events:[],basket:[],catalog:[],catalogByName:new Map(),catalogById:new Map(),meta:{},current:null,draw:null,preview:null,importSelection:null,distributionSelection:null,examSelection:null,examTypes:[]};
+const state={questions:[],events:[],basket:[],savedForLater:[],catalog:[],catalogByName:new Map(),catalogById:new Map(),meta:{},current:null,draw:null,preview:null,importSelection:null,distributionSelection:null,examSelection:null,examTypes:[]};
+const SAVED_FOR_LATER_KEY='basketSavedForLaterV1';
+let savingShelf=false;
 const norm=s=>String(s||'').replace(/\s+/g,'').replace(/[，。；:：、,.!?？！]/g,'').toLowerCase();
 function hash(str){let h=2166136261;str=String(str||'');for(let i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,16777619)}return(h>>>0).toString(36)}
 const uid=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);
@@ -23,7 +25,7 @@ function putManyQuestions(items){return new Promise((yes,no)=>{const tx=db.trans
 function del(table,id){return new Promise((yes,no)=>{const tx=db.transaction(table,'readwrite');tx.objectStore(table).delete(id);tx.oncomplete=()=>yes();tx.onerror=()=>no(tx.error)})}
 async function bankSetting(key){return (await getOne('settings',key))?.value}
 async function saveBankSetting(key,value){await put('settings',{id:key,value})}
-async function init(){try{const workspace=await window.PhysicsBankWorkspace.resolve();DB_NAME=workspace.dbName;db=await openDB();state.questions=await getAll('questions');state.events=await getAll('events');let m=await getOne('settings','meta');state.meta=m?m.value:{};await loadCatalog();const imports=await bankSetting('bankImportHistoryV1')||[];state.importSelection=imports.filter(r=>r.addedIds?.length).at(-1)||null;bind();initTeacherEditor();initBankManagement();window.PhysicsBankClassify.init({questions:()=>state.questions,getQuestion:id=>getOne('questions',id),catalogById:state.catalogById,catalogByName:state.catalogByName,save:commitClassification});window.PhysicsBankInlineDetails?.init?.({getQuestions:()=>state.questions,catalogById:state.catalogById,catalogByName:state.catalogByName,focusConcept,focusDistribution,classifyDistribution,resetDetailFilters,focusExam,addQuestion});window.PhysicsImageRepair?.init?.({getQuestions:()=>state.questions,getEvents:()=>state.events,getMeta:()=>state.meta,backup:options=>window.PhysicsBankManagement.backup(options),save:q=>put('questions',q),onChange:()=>{invalidateWordDownload();render()}});window.PhysicsQualityReview?.init?.({getQuestions:()=>state.questions.filter(q=>!q.archivedAsDuplicate),save:q=>put('questions',q),saveMany:putManyQuestions,openEditor,updateConcepts:applyConcepts,catalogByName:state.catalogByName,getSetting:bankSetting,setSetting:saveBankSetting,onChange:()=>{invalidateWordDownload();render()}});if(window.StudentPracticeExport){await window.StudentPracticeExport.init({getEvents:()=>state.events,onSelectionChange:invalidateWordDownload})}window.WrongPractice?.init({questions:()=>state.questions,catalogById:state.catalogById,units:q=>window.PhysicsConceptAssessment?.units(q)||[{concept_ids:q.concept_ids||[],assessment_ids:q.assessment_ids||[]}],addQuestion,openEditor,inBasket:id=>state.basket.includes(id)});const params=new URLSearchParams(location.search);if(params.has('distribution_category')||params.has('distribution_type')||params.has('distribution_concept')||params.has('distribution_approved'))state.distributionSelection={category:params.get('distribution_category')||'',type:params.get('distribution_type')||'',concept:params.get('distribution_concept')||'',approved:params.get('distribution_approved')==='1'};const cid=params.get('concept_id'),cname=params.get('concept_name');if(cname){focusConcept(cname)}else if(cid){const c=state.catalogById.get(cid);if(c){setMainConcept(c.name);tell('已从知识星球定位：'+c.name)}}renderAssessmentOptions();if(params.get('assessment_id')&&$('assessmentFilter'))$('assessmentFilter').value=params.get('assessment_id');render();if(params.get('classify')==='1')classifyDistribution(state.distributionSelection||{})}catch(e){console.error(e);tell('题库启动失败：'+e.message,true)}}
+async function init(){try{const workspace=await window.PhysicsBankWorkspace.resolve();DB_NAME=workspace.dbName;db=await openDB();state.questions=await getAll('questions');state.events=await getAll('events');state.savedForLater=readShelf(await bankSetting(SAVED_FOR_LATER_KEY));let m=await getOne('settings','meta');state.meta=m?m.value:{};await loadCatalog();const imports=await bankSetting('bankImportHistoryV1')||[];state.importSelection=imports.filter(r=>r.addedIds?.length).at(-1)||null;bind();initTeacherEditor();initBankManagement();window.PhysicsBankClassify.init({questions:()=>state.questions,getQuestion:id=>getOne('questions',id),catalogById:state.catalogById,catalogByName:state.catalogByName,save:commitClassification});window.PhysicsBankInlineDetails?.init?.({getQuestions:()=>state.questions,catalogById:state.catalogById,catalogByName:state.catalogByName,focusConcept,focusDistribution,classifyDistribution,resetDetailFilters,focusExam,addQuestion});window.PhysicsImageRepair?.init?.({getQuestions:()=>state.questions,getEvents:()=>state.events,getMeta:()=>state.meta,backup:options=>window.PhysicsBankManagement.backup(options),save:q=>put('questions',q),onChange:()=>{invalidateWordDownload();render()}});window.PhysicsQualityReview?.init?.({getQuestions:()=>state.questions.filter(q=>!q.archivedAsDuplicate),save:q=>put('questions',q),saveMany:putManyQuestions,openEditor,updateConcepts:applyConcepts,catalogByName:state.catalogByName,getSetting:bankSetting,setSetting:saveBankSetting,onChange:()=>{invalidateWordDownload();render()}});if(window.StudentPracticeExport){await window.StudentPracticeExport.init({getEvents:()=>state.events,onSelectionChange:invalidateWordDownload})}window.WrongPractice?.init({questions:()=>state.questions,catalogById:state.catalogById,units:q=>window.PhysicsConceptAssessment?.units(q)||[{concept_ids:q.concept_ids||[],assessment_ids:q.assessment_ids||[]}],addQuestion,openEditor,inBasket:id=>state.basket.includes(id)});const params=new URLSearchParams(location.search);if(params.has('distribution_category')||params.has('distribution_type')||params.has('distribution_concept')||params.has('distribution_approved'))state.distributionSelection={category:params.get('distribution_category')||'',type:params.get('distribution_type')||'',concept:params.get('distribution_concept')||'',approved:params.get('distribution_approved')==='1'};const cid=params.get('concept_id'),cname=params.get('concept_name');if(cname){focusConcept(cname)}else if(cid){const c=state.catalogById.get(cid);if(c){setMainConcept(c.name);tell('已从知识星球定位：'+c.name)}}renderAssessmentOptions();if(params.get('assessment_id')&&$('assessmentFilter'))$('assessmentFilter').value=params.get('assessment_id');render();if(params.get('classify')==='1')classifyDistribution(state.distributionSelection||{})}catch(e){console.error(e);tell('题库启动失败：'+e.message,true)}}
 async function loadCatalog(){try{let r=await fetch('../data/knowledge/exam-annotation-catalog.json');if(!r.ok)throw Error('HTTP '+r.status);let j=await r.json();state.catalog=j.concepts||[];state.catalog.forEach(c=>{state.catalogByName.set(norm(c.name),c);state.catalogById.set(c.concept_id,c)});window.PhysicsConceptAssessment?.configure(window.CONCEPT_ASSESSMENT_CATALOG);state.questions.forEach(applyConcepts);renderAssessmentOptions()}catch(e){tell('知识点目录暂不可用，仍可通过题目文字检索。',true)}}
 function actualAssignments(id,cls){return state.events.filter(e=>e.status==='assigned'&&(!cls||e.className===cls)&&e.items.some(t=>t.id.split('::')[0]===id))}
 function usedRecently(id,cls){return actualAssignments(id,cls).some(e=>new Date(e.date).getTime()>Date.now()-30*86400000)}
@@ -288,7 +290,58 @@ function render(){
  resultKey=key;
  renderBasket();renderUsage();renderActiveFilters();window.StudentPracticeExport?.renderHistory?.();window.PhysicsBankInlineDetails?.refreshIfOpen?.();
 }
-function renderBasket(){window.WrongPractice?.render();$('basketCount').textContent=state.basket.length+'道';$('basket').innerHTML=state.basket.length?state.basket.map((id,i)=>'<div class="basket-item"><span class="title">'+esc((i+1)+'. '+selectedLabel(id))+'</span><button data-up="'+i+'" '+(!i?'disabled':'')+'>↑</button><button data-down="'+i+'" '+(i===state.basket.length-1?'disabled':'')+'>↓</button><button data-remove="'+i+'">×</button></div>').join(''):'<p class="hint">尚未选题；可选整题或经审核的独立小问。</p>'}
+function readShelf(value){
+ return Array.isArray(value)?[...new Set(value.filter(id=>typeof id==='string'&&id))]:[];
+}
+function availableForBasket(id){
+ const q=findQuestion(id),part=id.split('::')[1];
+ return q&&!q.archivedAsDuplicate&&(!part||(q.parts||[]).some(p=>String(p.id)===part));
+}
+function renderShelf(){
+ const list=$('savedBasketList');
+ if(!list)return;
+ $('savedBasketCount').textContent=state.savedForLater.length+'道';
+ $('parkBasketBtn').disabled=savingShelf||!state.basket.length;
+ list.innerHTML=state.savedForLater.length?state.savedForLater.map(id=>{
+  const available=availableForBasket(id),inBasket=state.basket.includes(id);
+  return '<div class="basket-item"><span class="title">'+esc(available?selectedLabel(id):'题目已删除或不可用')+'</span>'
+   +'<button type="button" data-shelf-add="'+esc(id)+'"'+(!available||inBasket?' disabled':'')+'>'+(inBasket?'已在篮中':'加回试题篮')+'</button>'
+   +'<button type="button" data-shelf-remove="'+esc(id)+'"'+(savingShelf?' disabled':'')+' aria-label="移出暂存">×</button></div>';
+ }).join(''):'<p class="hint">暂无暂存题目。</p>';
+}
+function renderBasket(){
+ window.WrongPractice?.render();
+ $('basketCount').textContent=state.basket.length+'道';
+ $('basket').innerHTML=state.basket.length?state.basket.map((id,i)=>
+  '<div class="basket-item"><span class="title">'+esc((i+1)+'. '+selectedLabel(id))+'</span>'
+  +'<button type="button" data-park="'+esc(id)+'"'+(savingShelf?' disabled':'')+'>暂存</button>'
+  +'<button data-up="'+i+'" '+(!i?'disabled':'')+'>↑</button>'
+  +'<button data-down="'+i+'" '+(i===state.basket.length-1?'disabled':'')+'>↓</button>'
+  +'<button data-remove="'+i+'">×</button></div>'
+ ).join(''):'<p class="hint">尚未选题；可选整题或经审核的独立小问。</p>';
+ renderShelf();
+}
+async function changeShelf(next,afterSave){
+ if(savingShelf)return;
+ savingShelf=true;
+ renderBasket();
+ try{
+  await saveBankSetting(SAVED_FOR_LATER_KEY,next);
+  state.savedForLater=next;
+  afterSave?.();
+ }catch(error){tell('暂存更新失败：'+error.message,true);}
+ finally{savingShelf=false;renderBasket();}
+}
+function parkQuestions(ids){
+ if(!ids.length||savingShelf)return;
+ const parked=new Set(ids);
+ return changeShelf([...new Set([...state.savedForLater,...ids])],()=>{
+  state.basket=state.basket.filter(id=>!parked.has(id));
+  invalidateWordDownload();
+  tell('已暂存 '+ids.length+' 道题。');
+ });
+}
+
 function renderUsage(){let cls=$('classFilter').value.trim();let list=state.events.filter(e=>e.status==='assigned'&&(!cls||e.className===cls)).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,12);$('usageSummary').innerHTML=list.length?list.map(e=>'<div class="event"><b>'+esc(e.className)+'</b> · '+esc(e.date.slice(0,10))+' · '+e.items.length+'题<br>'+esc(e.title||'精准练习')+'<br><button class="small" data-feedback-event="'+esc(e.id)+'">录入反馈</button> <button class="small" data-cancel-event="'+esc(e.id)+'">撤回布置</button>'+(e.feedback?'<br>'+esc(e.feedback.note||'已反馈'):'')+'</div>').join(''):'<p class="hint">本班尚无已确认的使用记录。</p>'}
 function applyIndex(q,meta=state.meta){for(let r of q.sourceRefs||[{file:q.source,no:q.sourceNo}]){let d=meta[sourceBase(r.file)]?.[r.no];if(!d)continue;q.difficulty=q.difficulty||d.difficulty;q.type=q.type==='其他'?d.type:q.type;q.tags=q.tags?.length?q.tags:d.tags;applyConcepts(q);return true}return false}
 async function parseDocIndex(file){
@@ -820,7 +873,17 @@ for(let id of ['search','classFilter'])$(id).addEventListener('input',render);
 for(let id of ['typeFilter','difficultyFilter','usedFilter','relationFilter','reviewFilter','assessmentFilter','conceptRoleFilter','sourceFilter','batchFilter'])$(id)?.addEventListener('change',render);
 
 $('results').addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.add)addQuestion(b.dataset.add);if(b.dataset.edit)openEditor(b.dataset.edit)});
-$('basket').addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;let val=b.dataset.remove??b.dataset.up??b.dataset.down;if(val==null)return;let n=Number(val);if(b.dataset.remove!=null)state.basket.splice(n,1);else if(b.dataset.up!=null&&n>0)[state.basket[n-1],state.basket[n]]=[state.basket[n],state.basket[n-1]];else if(b.dataset.down!=null&&n<state.basket.length-1)[state.basket[n+1],state.basket[n]]=[state.basket[n],state.basket[n+1]];invalidateWordDownload();renderBasket()});
+$('basket').addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.park)return parkQuestions([b.dataset.park]);let val=b.dataset.remove??b.dataset.up??b.dataset.down;if(val==null)return;let n=Number(val);if(b.dataset.remove!=null)state.basket.splice(n,1);else if(b.dataset.up!=null&&n>0)[state.basket[n-1],state.basket[n]]=[state.basket[n],state.basket[n-1]];else if(b.dataset.down!=null&&n<state.basket.length-1)[state.basket[n+1],state.basket[n]]=[state.basket[n],state.basket[n+1]];invalidateWordDownload();renderBasket()});
+$('parkBasketBtn').onclick=()=>parkQuestions([...state.basket]);
+$('savedBasketList').addEventListener('click',e=>{
+ const button=e.target.closest('button');
+ if(button?.dataset.shelfAdd){
+  const id=button.dataset.shelfAdd;
+  if(availableForBasket(id))addQuestion(id);
+ }else if(button?.dataset.shelfRemove){
+  void changeShelf(state.savedForLater.filter(id=>id!==button.dataset.shelfRemove));
+ }
+});
 $('clearBasketBtn').onclick=()=>{state.basket=[];invalidateWordDownload();renderBasket()};
 $('previewBtn').onclick=showPreview;$('wordBtn').onclick=exportWord;$('previewExportBtn').onclick=exportWord;$('previewCloseBtn').onclick=()=>$('previewDialog').close();$('assignBtn').onclick=assignBasket;
  for(const id of ['layout','answerMode','feedback','answerKnowledge','answerAnalysis','answerExplanation']){
@@ -970,7 +1033,10 @@ async function restoreObject(j){
  });
  // Restore stored question records exactly; derived annotations belong to the display copy.
  for(const q of qs)applyConcepts(q);
- const merged=new Map(state.questions.map(q=>[q.id,q]));for(const q of qs)merged.set(q.id,q);state.questions=[...merged.values()];const ev=new Map(state.events.map(e=>[e.id,e]));for(const e of events)ev.set(e.id,e);state.events=[...ev.values()];state.meta=meta;invalidateWordDownload();window.StudentPracticeExport?.renderHistory?.();
+ const merged=new Map(state.questions.map(q=>[q.id,q]));for(const q of qs)merged.set(q.id,q);state.questions=[...merged.values()];const ev=new Map(state.events.map(e=>[e.id,e]));for(const e of events)ev.set(e.id,e);state.events=[...ev.values()];state.meta=meta;
+ const restoredShelf=settings.find(s=>s.id===SAVED_FOR_LATER_KEY);
+ if(restoredShelf)state.savedForLater=readShelf(restoredShelf.value);
+ invalidateWordDownload();window.StudentPracticeExport?.renderHistory?.();
 }
 async function assignBasket(){if(!state.basket.length)return tell('试题篮为空',true);let cl=prompt('实际布置给哪个班级？',$('classFilter').value||'801');if(!cl||!cl.trim())return;let day=prompt('实际布置日期（YYYY-MM-DD）',today());if(!day)return;if(!/^\d{4}-\d{2}-\d{2}$/.test(day))return tell('日期格式错误',true);let title=prompt('练习名称','物理精准练习')||'物理精准练习';let items=state.basket.map(id=>({id,revision:findQuestion(id)?.revision||1})),fingerprint=hash(cl.trim()+'|'+day+'|'+items.map(x=>x.id).sort().join('|'));if(state.events.some(e=>e.status==='assigned'&&e.fingerprint===fingerprint))return tell('同班同日同一套题已记录，避免重复计次。',true);if(!confirm('已经实际布置或印发给学生？只有确认后才计入使用次数。'))return;let ev={id:uid(),fingerprint,className:cl.trim(),date:day+'T12:00:00',title,items,status:'assigned',createdAt:now()};state.events.push(ev);await put('events',ev);$('classFilter').value=cl.trim();render();tell('已记录 '+cl+' 班实际布置 '+items.length+'题。')}
 

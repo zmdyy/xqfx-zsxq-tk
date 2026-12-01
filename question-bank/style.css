@@ -239,6 +239,12 @@
 .basket-section #basketCount{font-size:12px;background:#eaf4f6;color:#236371;padding:5px 9px;border-radius:6px;font-weight:700}
 .basket-section .basket{min-height:58px;max-height:26vh}
 .basket-section .basket .hint{padding:9px 2px;margin:4px 0}
+.basket-shelf-actions{display:flex;justify-content:flex-end;margin-top:8px}
+.basket-shelf-actions button{font-size:12px;padding:5px 9px}
+.basket-shelf{margin-top:8px;border-top:1px solid #e4edf3;padding-top:8px}
+.basket-shelf summary{font-size:13px;font-weight:700;color:#2e4b65;cursor:pointer}
+#savedBasketCount{margin-left:5px;color:#236371;font-size:12px}
+.basket-shelf #savedBasketList{min-height:0;margin-top:5px}
 .print-settings{margin:0!important;padding:14px!important;border-top:3px solid #2c75a7!important;background:white!important;box-shadow:0 4px 18px #263b5410}
 .print-settings .section-heading{margin-bottom:12px;padding-bottom:13px}
 .print-setting-fields{margin:12px 0}
