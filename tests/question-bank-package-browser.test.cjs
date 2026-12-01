@@ -236,6 +236,22 @@ const q=(id,stem)=>({id,stem,answer:'原答案',source:'资源校验样例.docx'
  const importHistory=(await read('settings')).find(s=>s.id==='bankImportHistoryV1').value;
  assert.ok(importHistory.every(record=>record.fileName!==exams[1].name));
  await page.locator('[data-bm-close="bankImportDialog"]').click();
+ const homeStatus=page.locator('#status');
+ assert.equal(await homeStatus.textContent(),'');
+ assert.equal(await homeStatus.isVisible(),false);
+ await page.click('#bankManageBtn');
+ for(const file of [exams[0],exams[2]]){
+  const record=page.locator('#bmHistory .bm-record').filter({hasText:file.name});
+  await record.waitFor();
+  assert.match(await record.innerText(),/已完成.*新增/s);
+ }
+ await page.locator('[data-bm-close="bankManageDialog"]').click();
+ const indexFile={name:'原题目录.doc',mimeType:'application/msword',buffer:Buffer.from('<table><tr><td>填空题</td></tr><tr><td>1</td><td>普通</td><td>压强</td></tr></table>')};
+ await preview(indexFile);
+ await done();
+ assert.match(await page.locator('#bmResult').innerText(),/目录导入：识别 1 条/);
+ await page.locator('[data-bm-close="bankImportDialog"]').click();
+ assert.equal(await homeStatus.isVisible(),false);
  await preview(exams[1]);
  await removePending().click();
  assert.deepEqual(await previewNames(),[]);
