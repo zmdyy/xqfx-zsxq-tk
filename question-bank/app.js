@@ -305,7 +305,12 @@ function sameMedia(a,b){return a.length===b.length&&a.every((m,i)=>hash(m.data||
 function parseDocxBlocks(blocks){
  const questions=[],answers=new Map(),warnings=[],ranges=new Map(),seen=new Set();
  const answerMark=/^\s*(\d{1,3})(?:\s*[~～—–－\-至]\s*(\d{1,3}))?\s*[．.、]\s*[【\[]\s*(?:参考答案|答案|解答)\s*[】\]]\s*([\s\S]*)$/;
- const number=/^\s*(\d{1,3})\s*(?:[．.](?!\d)|、)\s*([\s\S]*)$/;
+ // Keep numeric continuations such as 2.36 inside the answer, while allowing "2.2026年" as a question header.
+ const number=/^\s*(\d{1,3})\s*(?:[．.](?:(?!\d)|(?=(?:19|20)\d{2}\s*年))|、)\s*([\s\S]*)$/;
+ const plainAnswerRange=/^(\d{1,3})\s*[~～—–－\-至]\s*(\d{1,3})\s*[．.、:：]\s*(.+)$/;
+ const choiceAnswer=/^\s*[A-D]{1,4}\s*$/i;
+ const numberedChoices=/(\d{1,3})\s*[．.、:：]\s*([A-D]{1,4})(?=$|[、，,；;\s])/gi;
+ const choiceSeparators=/^[、，,；;\s]*$/;
  const section=/^[一二三四五六七八九十]+[、．.]\s*(单项选择|单选|多项选择|多选|选择|填空|作图|计算|实验探究|实验|综合|解答|简答|非选择)/;
  const typeOf=s=>/选择|单选|多选/.test(s)&&s!=='非选择'?'选择题':/实验/.test(s)?'实验题':/填空/.test(s)?'填空题':/作图/.test(s)?'作图题':/计算/.test(s)?'计算题':/综合|解答|简答/.test(s)?'综合题':'其他';
  const title=/^(?:[一二三四五六七八九十]+[、．.]\s*)?(?:参考答案|答案)(?:(?:及|与|和)(?:试题)?(?:解析|详解|评分标准|评分说明)|解析部分|部分)?\s*[:：]?\s*$|^试题解析\s*[:：]?\s*$/;
@@ -360,6 +365,25 @@ function parseDocxBlocks(blocks){
   const answer={n,text:'',images:[],blocks:[]};
   append(answer,b||{text:t},t);answers.set(n,answer);return answer;
  };
+ function choiceValues(raw,count){
+  const text=clean(raw);
+  const separated=text.split(/[、，,；;\s]+/).filter(Boolean);
+  if(separated.length===count&&separated.every(value=>choiceAnswer.test(value)))return separated;
+  if(count>1&&text.length===count&&/^[A-D]+$/i.test(text))return [...text];
+  return null;
+ }
+ function numberedChoiceValues(text){
+  const entries=[...text.matchAll(numberedChoices)];
+  if(entries.length<2)return null;
+  let end=0,previous=0;
+  for(const entry of entries){
+   const n=+entry[1];
+   if(n<=previous||!choiceSeparators.test(text.slice(end,entry.index)))return null;
+   previous=n;
+   end=entry.index+entry[0].length;
+  }
+  return choiceSeparators.test(text.slice(end))?entries:null;
+ }
  for(const [index,b] of blocks.entries()){
   const txt=clean(b.text),imgs=b.images||[],a=b.table?null:txt.match(answerMark),m=b.table?null:txt.match(number),s=b.table?null:txt.match(section);
   let scored=false;
@@ -382,15 +406,25 @@ function parseDocxBlocks(blocks){
     taggedAnswer=true;
     const start=+a[1],end=a[2]?+a[2]:start;
     if(end!==start){
-     const values=clean(a[3]).split(/[、，,；;\s]+/).filter(Boolean);
-     if(end<start||end-start>30||values.length!==end-start+1||!values.every(x=>/^[A-D]+$/i.test(x))||imgs.length)throw Error('第 '+start+'～'+end+' 题合并答案无法安全拆分，请核对原卷。');
+     const values=end>=start&&end-start<=30&&!imgs.length?choiceValues(a[3],end-start+1):null;
+     if(!values)throw Error('第 '+start+'～'+end+' 题合并答案无法安全拆分，请核对原卷。');
      for(let n=start;n<=end;n++)curr=addAnswer(String(n),values[n-start]);
     }else curr=addAnswer(String(start),a[3],b);
    }else if(scored){
     curr=addAnswer(String(+m[1]),m[2],b);
-   }else if(m&&(!curr||(!taggedAnswer&&+m[1]===+curr.n+1&&seen.has(String(+m[1]))))){
-    const n=String(+m[1]);if(seen.has(n))curr=addAnswer(n,m[2],b);else append(curr,b);
-   }else append(curr,b);
+   }else{
+    const range=!b.table&&!imgs.length?txt.match(plainAnswerRange):null;
+    const values=range&&+range[1]>0&&+range[2]>+range[1]&&+range[2]-+range[1]<=30
+     ?choiceValues(range[3],+range[2]-+range[1]+1):null;
+    const choiceEntries=!b.table&&!imgs.length?numberedChoiceValues(txt):null;
+    if(values){
+     for(let n=+range[1];n<=+range[2];n++)curr=addAnswer(String(n),values[n-+range[1]]);
+    }else if(choiceEntries){
+     for(const entry of choiceEntries)curr=addAnswer(String(+entry[1]),entry[2]);
+    }else if(m&&(!curr||(!taggedAnswer&&+m[1]===+curr.n+1&&seen.has(String(+m[1]))))){
+     const n=String(+m[1]);if(seen.has(n))curr=addAnswer(n,m[2],b);else append(curr,b);
+    }else append(curr,b);
+   }
    continue;
   }
   if(s){finishSection();inlineAnswer=null;type=typeOf(s[1]);sectionName=s[0];const c=txt.match(/共\s*(\d+)\s*(?:小题|道题)/);declared=c?+c[1]:null;curr=null;group=null;continue;}
