@@ -82,6 +82,20 @@ const q=(id,stem)=>({id,stem,answer:'原答案',source:'资源校验样例.docx'
  await page.locator('[data-add="QUEUE-002"]').click();
  await page.locator('[data-park="QUEUE-002"]').click();
  await page.waitForFunction(()=>document.querySelector('#savedBasketCount').textContent==='1道');
+ await page.locator('.basket-shelf summary').click();
+ const sectionStyles=await page.evaluate(()=>{
+  const color=selector=>getComputedStyle(document.querySelector(selector)).backgroundColor;
+  const stem=document.querySelector('.library .qstem');
+  return {
+   colors:['.basket-current','.basket-shelf','.print-settings','.library .qtop'].map(color),
+   titleOverflow:getComputedStyle(stem).overflowY,
+   stemHeight:getComputedStyle(stem).maxHeight
+  };
+ });
+ assert.equal(new Set(sectionStyles.colors).size,4,'the working areas and question headings are visually distinct');
+ assert.equal(sectionStyles.titleOverflow,'visible','question text stays in the main list scroll');
+ assert.equal(sectionStyles.stemHeight,'none');
+ await page.locator('.basket-shelf summary').click();
  await page.click('#previewBtn');
  const practice=page.locator('#printPreview');
  await practice.getByText(/QUEUE-001/).first().waitFor();

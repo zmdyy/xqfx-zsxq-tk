@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>题库 · 学情可视化</title>
 <link rel="stylesheet" href="./teacher-editor.css?v=delete-question">
-<link rel="stylesheet" href="./style.css?v=basket-shelf">
+<link rel="stylesheet" href="./style.css?v=clear-bank-home">
 <link rel="stylesheet" href="./quality-review.css?v=duplicate-layout">
 <script src="../jszip.min.js"></script>
 <script src="./workspace.js?v=workspace-removal-confirmation"></script>
@@ -149,11 +149,13 @@
 <aside class="sidebar">
 <section class="basket-section workflow-section">
   <div class="section-title section-heading"><div class="workflow-step"><span aria-hidden="true">03</span><div><h2>试题篮</h2><p>调整题目顺序，安排针对性练习</p></div></div><span id="basketCount">0道</span></div>
-  <div id="basket" class="basket"></div>
-  <div class="basket-shelf-actions"><button id="parkBasketBtn" class="muted" type="button" disabled>全部暂存</button></div>
+  <div class="basket-current">
+    <div class="basket-shelf-actions"><strong>本次组卷</strong><button id="parkBasketBtn" class="muted" type="button" disabled>全部暂存</button></div>
+    <div id="basket" class="basket"></div>
+  </div>
   <details class="basket-shelf">
     <summary>暂存题目 <span id="savedBasketCount">0道</span></summary>
-    <p class="hint">可分批加回试题篮。用完后可从暂存区移出。</p>
+    <p class="hint">下次布置时，可挑题加回试题篮。</p>
     <div id="savedBasketList" class="basket"></div>
   </details>
 </section>
@@ -258,7 +260,7 @@
 <script src="./teacher-editor.js?v=delete-question"></script>
 <script src="../wrong-question-recommendations.js?v=1"></script>
 <script src="./wrong-practice.js?v=2"></script>
-<script src="./app.js?v=basket-shelf"></script>
+<script src="./app.js?v=clear-bank-home"></script>
 </body>
 </html>
 
