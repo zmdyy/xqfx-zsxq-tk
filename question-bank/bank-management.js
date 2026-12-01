@@ -81,7 +81,7 @@ async function execute(){
   $('bmViewAdded').hidden=!last;
   $('bmViewAdded').onclick=()=>{api.viewAdded(last);$('bankImportDialog').close()};
   message(records.some(r=>r.status==='failed')?'部分处理未完成，请查看上方结果。':'处理完成。'+(last?'可以直接查看本次新增题目。':''));
-  api.notify?.(records.map(r=>r.fileName+'：'+r.summary).join('；'));prepared=[];summary();await refreshHistory();
+  prepared=[];summary();await refreshHistory();
  }catch(e){message(e.message,true)}finally{lock(false)}
 }
 let backupBusy=false,lastBackup=null,storageSequence=0;

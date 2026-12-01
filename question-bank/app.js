@@ -298,7 +298,8 @@ async function parseDocIndex(file){
  meta[base]=meta[base]||{};
  for(const tr of doc.querySelectorAll('tr')){const cells=tr.querySelectorAll('td');if(cells.length===1){section=cells[0].textContent;continue}if(cells.length<3)continue;const no=cells[0].textContent.trim();if(!/^\d+$/.test(no))continue;meta[base][no]={difficulty:cells[1].textContent.trim(),tags:uniqueTags(cells[2].textContent),type:inferType(section)};count++}
  const original=await getAll('questions'),working=window.PhysicsBankPackage.clone(original),changed=working.filter(q=>applyIndex(q,meta));
- await commitImportedQuestions(changed,original,[{record:{id:'meta',value:meta},previous:previous||null}]);state.questions=working;state.meta=meta;tell('目录导入：识别 '+count+' 条；更新现有原题 '+changed.length+' 条。');
+ await commitImportedQuestions(changed,original,[{record:{id:'meta',value:meta},previous:previous||null}]);state.questions=working;state.meta=meta;
+ return {summary:'目录导入：识别 '+count+' 条；更新现有原题 '+changed.length+' 条。'};
 }
 
 function sameMedia(a,b){return a.length===b.length&&a.every((m,i)=>hash(m.data||'')===hash(b[i]?.data||''))}
@@ -778,7 +779,7 @@ async function commitImportedQuestions(changes,original,settings=[]){
 
 async function applyPreparedImport(p,mode){
  if(p.kind==='text-patch')return applyTextPatch(p.patches);
- if(p.kind==='index'){await parseDocIndex(p.file);return {summary:$('status').textContent}}
+ if(p.kind==='index')return parseDocIndex(p.file);
  if(p.kind==='update'){
   const original=await getAll('questions'),working=window.PhysicsBankPackage.clone(original);
   const r=await window.PhysicsBankVersionUpdate.update(p.file,{db,getQuestions:()=>working,expectedQuestions:original,setQuestions:items=>{state.questions=items},getSetting:bankSetting,package:p.package,onChange:()=>{invalidateWordDownload();render()}});
