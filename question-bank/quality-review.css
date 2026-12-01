@@ -212,11 +212,12 @@
 .qr-duplicate-mode .qr-evidence{min-height:0;overflow:auto;padding-top:5px}
 .qr-pair-header{position:sticky;top:0;background:#eff7fd;border:1px solid #d0e1ee;padding:9px 13px;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:8px}
 .qr-pair-header select{max-width:260px;min-height:32px}
-.qr-duplicate-controls{flex:0 0 auto;border-top:1px solid #bfd1df;background:#f8fbfe;padding:8px 14px;display:grid;grid-template-columns:minmax(170px,1fr) minmax(170px,1fr);align-items:end;gap:8px}
-.qr-duplicate-controls label{font-size:13px;display:block}
-.qr-duplicate-controls textarea{min-height:45px;max-height:80px;width:100%;resize:vertical}
+.qr-duplicate-controls{flex:none;border-top:1px solid #bfd1df;background:#f8fbfe;padding:8px 14px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,2fr);align-items:end;gap:8px}
+.qr-duplicate-controls>label{font-size:13px;display:grid;gap:4px;min-width:0}
+.qr-duplicate-controls select,.qr-duplicate-controls textarea{box-sizing:border-box;width:100%;min-width:0;height:38px}
+.qr-duplicate-controls textarea{resize:none;padding:6px 9px;font:inherit}
+.qr-duplicate-controls .qr-primary-actions{flex-wrap:wrap}
 .qr-duplicate-controls .qr-side-bottom{grid-column:1/-1;padding:0;box-shadow:none}
-.qr-duplicate-controls .qr-diagnostics{display:none}
 @media(max-width:1000px){
  .quality-review-dialog .qr-review-layout{grid-template-columns:minmax(0,43%) minmax(0,57%)}
  .qr-primary-actions>label{min-width:122px;flex:0 1 130px}
@@ -227,7 +228,9 @@
  .qr-primary-actions{flex-wrap:wrap}
  .qr-primary-actions>button{min-width:28%}
  .qr-primary-actions>label{flex:1 1 100%}
- .qr-duplicate-controls{grid-template-columns:1fr}
+ .qr-duplicate-controls{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 8px;padding:7px 10px}
+ .qr-duplicate-controls>label:last-of-type{grid-column:1/-1}
+ .qr-duplicate-controls select,.qr-duplicate-controls textarea{height:32px}
  .quality-review-dialog .qr-duplicate-workspace .qr-duplicate-mode{grid-template-columns:1fr}
 }
 
@@ -257,7 +260,18 @@ html.review-route,body.review-route{overflow:hidden}
 #qualityReviewDialog .qr-content>[data-unified-editor]{flex:none;align-self:flex-start;margin:6px 12px}
 #qualityReviewDialog .qr-content>.qr-review-layout,#qualityReviewDialog .qr-content>.qr-duplicate-workspace{flex:1 1 0;height:auto;min-height:0}
 #qualityReviewDialog .qr-primary-actions>label{white-space:nowrap}
-#qualityReviewDialog .qr-duplicate-controls{flex-shrink:1;min-height:0;max-height:65%;overflow:auto}
+#qualityReviewDialog .qr-tabs{flex-wrap:wrap;overflow:visible}
+#qualityReviewDialog .qr-tab{flex:1 1 112px;min-width:0}
+#qualityReviewDialog .qr-side-scroll,#qualityReviewDialog .qr-drawer .qr-queue,
+#qualityReviewDialog .qr-diagnostic-positions{overflow-x:hidden}
+#qualityReviewDialog .qr-review-layout .physics-data-table{table-layout:fixed;width:100%;overflow-wrap:anywhere}
+#qualityReviewDialog .qr-pair-header{flex-wrap:wrap}
+#qualityReviewDialog .qr-pair-header select{min-width:0;max-width:min(100%,260px)}
+@media(max-width:740px){
+ #qualityReviewDialog .qr-tab{flex-basis:calc(25% - 6px);font-size:12px}
+ #qualityReviewDialog .qr-controls input{flex-basis:130px;min-width:0}
+ #qualityReviewDialog .qr-duplicate-workspace .qr-duplicate-mode{grid-template-rows:repeat(2,minmax(0,1fr))}
+}
 #qrTitle:focus-visible{outline:2px solid #2774b5;outline-offset:3px}
 @media(max-width:740px){
  #qualityReviewDialog .qr-head{flex-wrap:wrap;gap:7px}
