@@ -37,6 +37,16 @@ for(const layout of ['single','double']){
   assert.ok(String(exported.files.get('word/footer1.xml')).includes('NUMPAGES'));
   assert.ok(!x.includes('w:trHeight'),'no fixed row heights');
 }
+// Display dimensions are stored in Word; the original embedded bytes are preserved.
+await root.PhysicsWordExport.createDocx({JSZip:ZipFake,layout:'single',feedback:false,items:[
+ {stem:'普通题图',answer:'答案',images:[img],answerImages:[]},
+ {stem:'手动设置宽度的题图',answer:'答案',images:[img],imageDetails:[{displayWidth:320}],answerImages:[]},
+ {stem:'相邻题图',answer:'答案',images:[img,img],answerImages:[]}
+]});
+const extents=[...String(exported.files.get('word/document.xml')).matchAll(/<wp:extent cx="(\d+)" cy="(\d+)"\/>/g)]
+ .map(([,w,h])=>[Number(w),Number(h)]);
+assert.deepEqual(extents,[[2160000,1080000],[3048000,1524000],[1728000,864000],[1728000,864000]]);
+assert.deepEqual(Buffer.from(exported.files.get('word/media/image1.png')),Buffer.from(img.split(',')[1],'base64'));
 await root.PhysicsWordExport.createDocx({JSZip:ZipFake,layout:'double',feedback:false,items:[{stem:'实验表\n项目 | 数值\n'+Array.from({length:20},(_,i)=>'记录'+i+' | 待填').join('\n'),answer:'答案',images:[],answerImages:[]}]});
 assert.equal((String(exported.files.get('word/document.xml')).match(/<w:tbl>/g)||[]).length,4,'medium table fitting a column is also kept whole');
 const PL=root.PhysicsPaperLayout;
