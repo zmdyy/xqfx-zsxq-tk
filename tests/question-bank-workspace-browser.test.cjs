@@ -65,6 +65,24 @@ const server=http.createServer((req,res)=>{const u=decodeURIComponent(req.url.sp
   assert.ok(reset.x+reset.width<=actions.x+actions.width+1);
   await page.setViewportSize({width:1440,height:900});
 
+  const shelf=page.locator('.basket-shelf');
+  const waitForBasket=(active,saved)=>page.waitForFunction(({active,saved})=>
+   document.querySelector('#basketCount').textContent===active+'道'&&
+   document.querySelector('#savedBasketCount').textContent===saved+'道',{active,saved});
+  await page.locator('[data-add="G8-Q"]').click();
+  await page.locator('#basket').getByRole('button',{name:'暂存',exact:true}).click();
+  await waitForBasket(0,1);
+  await page.reload();
+  await waitForBasket(0,1);
+  await shelf.locator('summary').click();
+  await shelf.getByRole('button',{name:'加回试题篮'}).click();
+  await waitForBasket(1,1);
+  await page.click('#clearBasketBtn');
+  await waitForBasket(0,1);
+  await shelf.getByRole('button',{name:'加回试题篮'}).click();
+  await page.getByRole('button',{name:'全部暂存'}).click();
+  await waitForBasket(0,1);
+
   await page.getByRole('button',{name:'切换工作区'}).click();await page.waitForSelector('.bank-ws-panel');
   const chooser=page.getByRole('dialog',{name:'选择题库工作区'});
   await chooser.getByRole('button',{name:'新建学年／年级题库'}).click();
@@ -73,10 +91,16 @@ const server=http.createServer((req,res)=>{const u=decodeURIComponent(req.url.sp
   await page.getByRole('button',{name:'新建学年／年级题库'}).click();await page.fill('#bwy','2026—2027');await page.selectOption('#bwg','九年级');await page.getByRole('button',{name:'创建并进入'}).click();
   await page.waitForFunction(()=>{try{return window.PhysicsBankWorkspace.current().meta.grade==='九年级'}catch(_){return false}});
   const grade9=await page.evaluate(()=>PhysicsBankWorkspace.current().meta.id);await add('G9-Q','九年级题目');
+  await waitForBasket(0,0);
   assert.deepEqual(await ids(),['G9-Q']);
   await page.getByRole('button',{name:'切换工作区'}).click();await page.waitForSelector('.bank-ws-panel');
   await page.locator('.bank-ws-card').filter({hasText:'2026—2027 · 八年级'}).getByRole('button',{name:'进入题库'}).click();
   await page.waitForFunction(id=>{try{return PhysicsBankWorkspace.current().meta.id===id}catch(_){return false}},grade8);
+  assert.deepEqual(await ids(),['G8-Q']);
+  await waitForBasket(0,1);
+  await shelf.locator('summary').click();
+  await shelf.getByRole('button',{name:'移出暂存'}).click();
+  await waitForBasket(0,0);
   assert.deepEqual(await ids(),['G8-Q']);
   await page.goto(base+'/question-bank/dashboard.html?workspace='+encodeURIComponent(grade9));await page.waitForFunction(()=>{try{return window.PhysicsBankWorkspace.current().meta.grade==='九年级'}catch(_){return false}});
   assert.equal(await page.evaluate(()=>PhysicsBankWorkspace.current().dbName),'PhysicsTrainingBankV1_'+grade9);
