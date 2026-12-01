@@ -223,7 +223,7 @@ function renderActiveFilters(){
 }
 
 function questionCard(q){let name=({'cross':'真实交叉','single':'单知识点','parallel':'并列小问','options':'选项辨析','pending':'关系待审'})[q.relation||'pending'];let quality=q.hasMath?' ⚠ Word公式需逐题核对':'';let pics=(q.images||[]).slice(0,3).map((x,index)=>'<img data-image-index="'+index+'" alt="原题图" loading="lazy" decoding="async">').join('');let parts=(q.parts||[]).map(p=>'<div class="basket-item"><span class="title">'+esc(p.label+' '+p.stem.slice(0,40))+'</span><button class="small" data-add="'+esc(q.id+'::'+p.id)+'">＋此小问</button></div>').join('');
-return '<article class="qcard"><div class="qtop"><strong>'+esc(q.type+' · 第'+(q.sourceNo||'?')+'题')+'</strong><div class="right"><span class="tag">'+esc(q.difficulty||'难度待审')+'</span><span class="tag '+(q.review==='approved'?'approved':'')+'">'+(q.review==='approved'?'已审核':'待审核')+'</span></div></div><div class="qsource"><strong title="'+esc(q.source||'')+'">'+esc(window.PhysicsQuestionSources?.title(q)||q.source)+'</strong>'+esc(name)+' · '+esc(quality)+' · 已布置 '+actualAssignments(q.id,'').length+' 次</div>'+sourceDetails(q)+'<div class="qstem">'+(window.PhysicsMathContent?window.PhysicsMathContent.html(window.PhysicsMathContent.preview(window.PhysicsPaperLayout.fillBlanks(q.stem||''),600)):esc((q.stem||'').slice(0,260)))+'</div><div class="qimage">'+pics+'</div><div class="qfooter"><div class="qfootleft">'+(q.concept_ids?.length?q.concept_ids.map(id=>state.catalogById.get(id)?.name||id):q.tags||[]).slice(0,8).map(x=>'<span class="tag">'+esc(x)+'</span>').join('')+'</div><div class="qfootright"><button class="small" data-edit="'+esc(q.id)+'">编辑 / 审核</button><button class="small primary" data-add="'+esc(q.id)+'">＋整题</button></div></div>'+(parts?'<details><summary>独立子题 ('+q.parts.length+')</summary>'+parts+'</details>':'')+'</article>'}
+return '<article class="qcard"><div class="qtop"><strong>'+esc(q.type+' · 第'+(q.sourceNo||'?')+'题')+'</strong><div class="right"><span class="tag">'+esc(q.difficulty||'难度待审')+'</span><span class="tag q-review '+(q.review==='approved'?'approved':'q-pending')+'">'+(q.review==='approved'?'已审核':'待审核')+'</span></div></div><div class="qsource"><strong title="'+esc(q.source||'')+'">'+esc(window.PhysicsQuestionSources?.title(q)||q.source)+'</strong>'+esc(name)+(quality?' · '+esc(quality):'')+' · 已布置 '+actualAssignments(q.id,'').length+' 次</div>'+sourceDetails(q)+'<div class="qstem">'+(window.PhysicsMathContent?window.PhysicsMathContent.html(window.PhysicsMathContent.preview(window.PhysicsPaperLayout.fillBlanks(q.stem||''),600)):esc((q.stem||'').slice(0,260)))+'</div><div class="qimage">'+pics+'</div><div class="qfooter"><div class="qfootleft">'+(q.concept_ids?.length?q.concept_ids.map(id=>state.catalogById.get(id)?.name||id):q.tags||[]).slice(0,8).map(x=>'<span class="tag">'+esc(x)+'</span>').join('')+'</div><div class="qfootright"><button class="small" data-edit="'+esc(q.id)+'">编辑 / 审核</button><button class="small primary" data-add="'+esc(q.id)+'">＋整题</button></div></div>'+(parts?'<details><summary>独立子题 ('+q.parts.length+')</summary>'+parts+'</details>':'')+'</article>'}
 
 let resultObserver=null,resultKey='',renderedQuestions=0;
 const RESULT_BATCH=48;
@@ -306,7 +306,7 @@ function renderShelf(){
   const available=availableForBasket(id),inBasket=state.basket.includes(id);
   return '<div class="basket-item"><span class="title">'+esc(available?selectedLabel(id):'题目已删除或不可用')+'</span>'
    +'<button type="button" data-shelf-add="'+esc(id)+'"'+(!available||inBasket?' disabled':'')+'>'+(inBasket?'已在篮中':'加回试题篮')+'</button>'
-   +'<button type="button" data-shelf-remove="'+esc(id)+'"'+(savingShelf?' disabled':'')+' aria-label="移出暂存">×</button></div>';
+   +'<button type="button" data-shelf-remove="'+esc(id)+'"'+(savingShelf?' disabled':'')+' aria-label="移出暂存" title="移出暂存">×</button></div>';
  }).join(''):'<p class="hint">暂无暂存题目。</p>';
 }
 function renderBasket(){
@@ -315,9 +315,9 @@ function renderBasket(){
  $('basket').innerHTML=state.basket.length?state.basket.map((id,i)=>
   '<div class="basket-item"><span class="title">'+esc((i+1)+'. '+selectedLabel(id))+'</span>'
   +'<button type="button" data-park="'+esc(id)+'"'+(savingShelf?' disabled':'')+'>暂存</button>'
-  +'<button data-up="'+i+'" '+(!i?'disabled':'')+'>↑</button>'
-  +'<button data-down="'+i+'" '+(i===state.basket.length-1?'disabled':'')+'>↓</button>'
-  +'<button data-remove="'+i+'">×</button></div>'
+  +'<button aria-label="上移" data-up="'+i+'" '+(!i?'disabled':'')+'>↑</button>'
+  +'<button aria-label="下移" data-down="'+i+'" '+(i===state.basket.length-1?'disabled':'')+'>↓</button>'
+  +'<button aria-label="移出试题篮" data-remove="'+i+'">×</button></div>'
  ).join(''):'<p class="hint">尚未选题；可选整题或经审核的独立小问。</p>';
  renderShelf();
 }
