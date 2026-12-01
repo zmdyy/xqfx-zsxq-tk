@@ -63,4 +63,52 @@ assert.match(scored.answers.get('25').text,/10Ω/);
 assert.match(scored.warnings.join(),/未找到对应题干的答案：第 25 题/);
 const scoredPrompt=parse([b('25．（4分）'),b('（1）根据图乙，电阻R＝____（1分）。')]);
 assert.equal(scoredPrompt.questions[0].n,'25');
+const dates=parse([
+ b('一、填空题：本题共3小题'),b('1.柳琴音调'),b('2．2026年5月12日，火箭飞行时形成水母状尾迹。',['尾迹图']),
+ b('3.芭蕾舞演员单脚跪立'),b('1.【答案】音调'),b('2.【答案】凝华'),b('3.【答案】压强')
+]);
+assert.deepEqual(plain(dates.questions.map(q=>[q.n,q.text])),[
+ ['1','柳琴音调'],['2','2026年5月12日，火箭飞行时形成水母状尾迹。'],['3','芭蕾舞演员单脚跪立']
+]);
+assert.deepEqual(plain(dates.questions[1].images),['尾迹图']);
+assert.equal(dates.answers.get('2').text,'凝华');
+assert.deepEqual(plain(dates.warnings),[]);
+
+const compact=parse([
+ b('13.选择题甲'),b('14.选择题乙'),b('二、填空题：本题共3小题'),
+ b('15.2026 年 5 月，我国首件月壤纤维样品进入中国空间站。\n16.2026 年春晚表演中，无人机升空。'),
+ b('17.我国复兴号高速列车'),b('参考答案'),
+ b('13～14．BD'),b('15.【答案】熔化'),b('16.【答案】运动'),b('17.【答案】机械能')
+]);
+assert.deepEqual(plain(compact.questions.map(q=>q.n)),['13','14','15','16','17']);
+assert.equal(compact.questions[3].text,'2026 年春晚表演中，无人机升空。');
+assert.equal(compact.answers.get('13').text,'B');
+assert.equal(compact.answers.get('14').text,'D');
+assert.equal(compact.answers.get('16').text,'运动');
+assert.deepEqual(plain(compact.warnings),[]);
+const inlineChoices=parse([
+ b('1.选择题甲'),b('2.选择题乙'),b('3.选择题丙'),b('参考答案'),
+ b('1.B；2．AC 3：D')
+]);
+assert.deepEqual(plain([...inlineChoices.answers.values()].map(q=>[q.n,q.text])),[['1','B'],['2','AC'],['3','D']]);
+const taggedRange=parse([b('1.甲'),b('2.乙'),b('1~2.【答案】BD')]);
+assert.equal(taggedRange.answers.get('2').text,'D');
+const missingDate=parse([b('1.题面'),b('3.题面'),b('1.【答案】甲'),b('2.【答案】乙')]);
+assert.match(missingDate.warnings.join(),/题号不连续/);
+assert.match(missingDate.warnings.join(),/未找到对应题干的答案：第 2 题/);
+const groupedChoices=parse([
+ b('一、选择题：本题共6小题'),...Array.from({length:6},(_,i)=>b((i+1)+'．题干')),
+ b('答案解析部分'),
+ b('【答案】1．B\n2．C'),b('3．B'),
+ b('【知识点】共用说明'),b('【解析】共用思路'),
+ b('1．第一题解析，故答案为：B。'),b('2．第二题解析，故答案为：C。',['说明图']),
+ b('3．第三题解析，故答案为：D。'),
+ b('4．【答案】D'),b('【答案】5．C'),b('6．D')
+]);
+assert.deepEqual(plain([...groupedChoices.answers.values()].map(q=>q.text.split('\n')[0])),['B','C','B','D','C','D']);
+assert.match(groupedChoices.answers.get('1').text,/【共用说明】第 1、2、3 题/);
+assert.match(groupedChoices.answers.get('2').text,/第二题解析/);
+assert.doesNotMatch(groupedChoices.answers.get('2').text,/第一题解析|第三题解析/);
+assert.deepEqual(plain(groupedChoices.answers.get('2').images),['说明图']);
+assert.deepEqual(plain(groupedChoices.warnings),['第 3 题参考答案与解析结论不一致（B / D）']);
 console.log('DOCX import boundary regression passed');

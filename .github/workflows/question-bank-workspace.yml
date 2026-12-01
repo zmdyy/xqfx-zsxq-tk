@@ -19,4 +19,4 @@ jobs:
       - name: Grade workspace browser regression
         run: npm run test:workspace
       - name: Existing question bank regression
-        run: npm run test:package && npm run test:backup
+        run: node tests/docx-import-boundary.test.cjs && npm run test:package && npm run test:backup

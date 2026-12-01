@@ -195,15 +195,18 @@ const q=(id,stem)=>({id,stem,answer:'原答案',source:'资源校验样例.docx'
  await page.reload();
  await page.waitForSelector('#fileInput',{state:'attached'});
  const beforeRemoval=await read('questions');
- async function examFile(name,stem,answer){
+ async function examFile(name,stem,answer,datedQuestion){
   const zip=new JSZip();
-  const paragraphs=['1．'+stem,'答案解析部分','1．【答案】'+answer];
+  const paragraphs=['1．'+stem];
+  if(datedQuestion)paragraphs.push('2.2026年5月12日，火箭飞行时产生的冰晶是通过什么物态变化形成的？');
+  paragraphs.push('答案解析部分','1．【答案】'+answer);
+  if(datedQuestion)paragraphs.push('2．【答案】凝华');
   zip.file('word/document.xml','<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
     +paragraphs.map(text=>'<w:p><w:r><w:t>'+text+'</w:t></w:r></w:p>').join('')+'</w:body></w:document>');
   return {name,mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',buffer:await zip.generateAsync({type:'nodebuffer'})};
  }
  const exams=await Promise.all([
-  examFile('保留声学试卷.docx','用相同力度敲击装水量不同的玻璃瓶，声音的音调与哪些因素有关？','振动频率'),
+  examFile('保留声学试卷.docx','用相同力度敲击装水量不同的玻璃瓶，声音的音调与哪些因素有关？','振动频率',true),
   examFile('移除光学试卷.docx','从水面斜射向空气的入射光发生折射，折射角如何变化？','折射角大于入射角'),
   examFile('保留力学试卷.docx','在均匀标尺的一端挂钩码调节平衡时，如何测量各力对应的力臂？','测量支点到力作用线的垂直距离')
  ]);
@@ -211,6 +214,7 @@ const q=(id,stem)=>({id,stem,answer:'原答案',source:'资源校验样例.docx'
  const removePending=()=>page.getByRole('button',{name:'移除此文件：移除光学试卷.docx',exact:true});
  await preview(exams);
  assert.deepEqual(await previewNames(),exams.map(file=>file.name));
+ assert.match(await page.locator('#bmPreview .bm-summary').first().innerText(),/识别 2 题，匹配答案 2 题。 题号预检无异常/);
  await removePending().click();
  assert.deepEqual(await previewNames(),[exams[0].name,exams[2].name]);
  assert.match(await page.locator('#bmImportStatus').innerText(),/待处理 2 个文件/);
@@ -219,7 +223,10 @@ const q=(id,stem)=>({id,stem,answer:'原答案',source:'资源校验样例.docx'
  assert.deepEqual(await page.locator('#bmResult h3').allTextContents(),[exams[0].name,exams[2].name]);
  const afterRemoval=await read('questions');
  assert.deepEqual(afterRemoval.filter(q=>beforeRemoval.some(old=>old.id===q.id)),beforeRemoval);
- assert.equal(afterRemoval.length,beforeRemoval.length+2);
+ assert.equal(afterRemoval.length,beforeRemoval.length+3);
+ const dated=afterRemoval.find(q=>q.source===exams[0].name&&String(q.sourceNo)==='2');
+ assert.match(dated.stem,/^2026年5月12日/);
+ assert.equal(dated.answer,'凝华');
  const importHistory=(await read('settings')).find(s=>s.id==='bankImportHistoryV1').value;
  assert.ok(importHistory.every(record=>record.fileName!==exams[1].name));
  await page.locator('[data-bm-close="bankImportDialog"]').click();
