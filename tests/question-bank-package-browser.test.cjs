@@ -198,11 +198,14 @@ const q=(id,stem)=>({id,stem,answer:'原答案',source:'资源校验样例.docx'
  async function examFile(name,stem,answer,datedQuestion){
   const zip=new JSZip();
   const paragraphs=['1．'+stem];
-  if(datedQuestion)paragraphs.push('2.2026年5月12日，火箭飞行时产生的冰晶是通过什么物态变化形成的？');
+  if(datedQuestion)paragraphs.push(
+   '2.2026年5月12日，火箭飞行时产生的冰晶是通过什么物态变化形成的？',
+   ['3．','1标准大气压的值约为________Pa。']
+  );
   paragraphs.push('答案解析部分','1．【答案】'+answer);
-  if(datedQuestion)paragraphs.push('2．【答案】凝华');
+  if(datedQuestion)paragraphs.push('2．【答案】凝华','3．【答案】1.013×10⁵');
   zip.file('word/document.xml','<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
-    +paragraphs.map(text=>'<w:p><w:r><w:t>'+text+'</w:t></w:r></w:p>').join('')+'</w:body></w:document>');
+    +paragraphs.map(paragraph=>'<w:p>'+[paragraph].flat().map(text=>'<w:r><w:t>'+text+'</w:t></w:r>').join('')+'</w:p>').join('')+'</w:body></w:document>');
   return {name,mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',buffer:await zip.generateAsync({type:'nodebuffer'})};
  }
  const exams=await Promise.all([
@@ -214,7 +217,7 @@ const q=(id,stem)=>({id,stem,answer:'原答案',source:'资源校验样例.docx'
  const removePending=()=>page.getByRole('button',{name:'移除此文件：移除光学试卷.docx',exact:true});
  await preview(exams);
  assert.deepEqual(await previewNames(),exams.map(file=>file.name));
- assert.match(await page.locator('#bmPreview .bm-summary').first().innerText(),/识别 2 题，匹配答案 2 题。 题号预检无异常/);
+ assert.match(await page.locator('#bmPreview .bm-summary').first().innerText(),/识别 3 题，匹配答案 3 题。 题号预检无异常/);
  await removePending().click();
  assert.deepEqual(await previewNames(),[exams[0].name,exams[2].name]);
  assert.match(await page.locator('#bmImportStatus').innerText(),/待处理 2 个文件/);
@@ -223,10 +226,13 @@ const q=(id,stem)=>({id,stem,answer:'原答案',source:'资源校验样例.docx'
  assert.deepEqual(await page.locator('#bmResult h3').allTextContents(),[exams[0].name,exams[2].name]);
  const afterRemoval=await read('questions');
  assert.deepEqual(afterRemoval.filter(q=>beforeRemoval.some(old=>old.id===q.id)),beforeRemoval);
- assert.equal(afterRemoval.length,beforeRemoval.length+3);
+ assert.equal(afterRemoval.length,beforeRemoval.length+4);
  const dated=afterRemoval.find(q=>q.source===exams[0].name&&String(q.sourceNo)==='2');
  assert.match(dated.stem,/^2026年5月12日/);
  assert.equal(dated.answer,'凝华');
+ const atmosphere=afterRemoval.find(q=>q.source===exams[0].name&&String(q.sourceNo)==='3');
+ assert.match(atmosphere.stem,/^1标准大气压/);
+ assert.equal(atmosphere.answer,'1.013×10⁵');
  const importHistory=(await read('settings')).find(s=>s.id==='bankImportHistoryV1').value;
  assert.ok(importHistory.every(record=>record.fileName!==exams[1].name));
  await page.locator('[data-bm-close="bankImportDialog"]').click();

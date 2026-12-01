@@ -111,4 +111,21 @@ assert.match(groupedChoices.answers.get('2').text,/第二题解析/);
 assert.doesNotMatch(groupedChoices.answers.get('2').text,/第一题解析|第三题解析/);
 assert.deepEqual(plain(groupedChoices.answers.get('2').images),['说明图']);
 assert.deepEqual(plain(groupedChoices.warnings),['第 3 题参考答案与解析结论不一致（B / D）']);
+const numberedQuantity=parse([
+ b('三、填空题：本题共3小题'),b('17．继电器原理'),
+ {...b('18．1标准大气压的值为________，如图所示。',['汽油机图']),questionNumberRun:18},
+ b('19．灯泡串并联'),b('答案解析部分'),
+ b('17．【答案】电灯'),b('18．【答案】1.013×10⁵ Pa；压缩'),b('19．【答案】甲')
+]);
+assert.deepEqual(plain(numberedQuantity.questions.map(q=>q.n)),['17','18','19']);
+assert.match(numberedQuantity.questions[1].text,/^1标准大气压/);
+assert.deepEqual(plain(numberedQuantity.questions[1].images),['汽油机图']);
+assert.equal(numberedQuantity.answers.get('18').text,'1.013×10⁵ Pa；压缩');
+assert.deepEqual(plain(numberedQuantity.warnings),[]);
+const decimalContinuation=parse([
+ b('1．测量结果'),{...b('2.36 Pa'),questionNumberRun:2},b('2．其他题干'),
+ b('1．【答案】测得'),{...b('2.36 Pa'),questionNumberRun:2},b('2．【答案】乙')
+]);
+assert.match(decimalContinuation.questions[0].text,/2\.36 Pa/);
+assert.equal(decimalContinuation.answers.get('1').text,'测得\n2.36 Pa');
 console.log('DOCX import boundary regression passed');
