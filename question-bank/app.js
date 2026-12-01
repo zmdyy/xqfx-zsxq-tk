@@ -307,6 +307,13 @@ function parseDocxBlocks(blocks){
  const answerMark=/^\s*(\d{1,3})(?:\s*[~～—–－\-至]\s*(\d{1,3}))?\s*[．.、]\s*[【\[]\s*(?:参考答案|答案|解答)\s*[】\]]\s*([\s\S]*)$/;
  // Keep numeric continuations such as 2.36 inside the answer, while allowing "2.2026年" as a question header.
  const number=/^\s*(\d{1,3})\s*(?:[．.](?:(?!\d)|(?=(?:19|20)\d{2}\s*年))|、)\s*([\s\S]*)$/;
+ const numberWithGluedValue=/^\s*(\d{1,3})\s*[．.](\d[\s\S]*)$/;
+ function matchNumberedQuantity(block,text){
+  if(!block.questionNumberRun)return null;
+  const match=text.match(numberWithGluedValue);
+  return match&&Number(match[1])===block.questionNumberRun&&/[\u3400-\u9fff]{4}|_{2,}|[？?]/.test(match[2])
+   ?match:null;
+ }
  const plainAnswerRange=/^(\d{1,3})\s*[~～—–－\-至]\s*(\d{1,3})\s*[．.、:：]\s*(.+)$/;
  const choiceAnswer=/^\s*[A-D]{1,4}\s*$/i;
  const leadingChoiceLabel=/^[【\[]\s*(?:参考答案|答案)\s*[】\]]\s*/;
@@ -336,7 +343,7 @@ function parseDocxBlocks(blocks){
   const source=clean(b.text);
   if(b.table||!source.includes('\n'))return [b];
   const first=source.slice(0,source.indexOf('\n')).trim();
-  const firstNumber=first.match(answerMark)||first.replace(leadingChoiceLabel,'').match(number);
+  const firstNumber=first.match(answerMark)||first.replace(leadingChoiceLabel,'').match(number)||matchNumberedQuantity(b,first);
   let previous=firstNumber?Number(firstNumber[1]):null,offset=0;
   const starts=[0],math=[...source.matchAll(/\\\([\s\S]*?\\\)/g)];
   for(const line of source.split('\n')){
@@ -350,7 +357,8 @@ function parseDocxBlocks(blocks){
    offset+=line.length+1;
   }
   if(starts.length===1)return [b];
-  const fragments=starts.map((start,i)=>({...b,text:source.slice(start,starts[i+1]).trimEnd(),images:[]}));
+  const fragments=starts.map((start,i)=>({...b,text:source.slice(start,starts[i+1]).trimEnd(),images:[],
+   questionNumberRun:i===0?b.questionNumberRun:null}));
   for(const image of b.images||[]){
    const position=typeof image?.position==='string'?image.position.length:0;
    const i=starts.findLastIndex(start=>start<=position);
@@ -395,7 +403,10 @@ function parseDocxBlocks(blocks){
   return answer;
  }
  for(const [index,b] of blocks.entries()){
-  const txt=clean(b.text),imgs=b.images||[],a=b.table?null:txt.match(answerMark),m=b.table?null:txt.match(number),s=b.table?null:txt.match(section);
+  const txt=clean(b.text),imgs=b.images||[],a=b.table?null:txt.match(answerMark),s=b.table?null:txt.match(section);
+  const nextQuestionNumber=Number(questions.at(-1)?.n||0)+1;
+  const numberedQuantity=phase==='question'&&b.questionNumberRun===nextQuestionNumber?matchNumberedQuantity(b,txt):null;
+  const m=b.table?null:txt.match(number)||numberedQuantity;
   let scored=false;
   if(phase==='question'&&m&&scoringPrefix.test(m[2])){
    const sample=[m[2]];
@@ -601,7 +612,10 @@ const blocks=[];
 for(const block of body.children){
  if(!['p','tbl'].includes(block.localName))continue;
  const table=block.localName==='tbl';
- blocks.push({text:wordText(block),table,images:await readImages(block,table),
+ const firstRun=table?null:[...block.children].find(child=>child.localName!=='pPr'&&wordText(child).trim());
+ // Word sometimes stores a visibly separate number without a space before the first digit of the stem.
+ const numberToken=firstRun?.localName==='r'?wordText(firstRun).trim().match(/^(\d{1,3})[．.]$/):null;
+ blocks.push({text:wordText(block),table,questionNumberRun:numberToken?Number(numberToken[1]):null,images:await readImages(block,table),
    hasNativeDrawing:[...block.getElementsByTagName('*')].some(node=>['drawing','pict'].includes(node.localName)&&
      ![...node.getElementsByTagName('*')].some(child=>['blip','imagedata'].includes(child.localName)))});
 }
