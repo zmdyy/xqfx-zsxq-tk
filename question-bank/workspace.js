@@ -179,9 +179,10 @@ function createDialog(){
  actions(box,cancel,submit);
  box.showModal();
 }
-function editWorkspace(meta,removing,onChange){
- const box=panel(removing?'移除题库':'重命名题库',removing
-  ?'将永久删除「'+meta.name+'」中的题目、审核、草稿和使用记录。'+(meta.id===active?.id?'完成后将返回题库选择页。':'')
+function editWorkspace(meta,removing,onChange,confirmed=false){
+ const title=removing?(confirmed?'再次确认移除题库':'移除题库'):'重命名题库';
+ const box=panel(title,removing
+  ?'将永久删除「'+meta.name+'」中的题目、审核、草稿和使用记录。'+(meta.id===active?.id?'完成后将返回题库选择页。':'')+(confirmed?'永久移除后，无法在此撤销。':'')
   :'为「'+meta.name+'」设置新的显示名称。');
  const field=element('input');
  if(!removing){
@@ -193,7 +194,12 @@ function editWorkspace(meta,removing,onChange){
  }
  const status=element('p','','bank-ws-status');status.setAttribute('role','status');
  const cancel=button('取消',()=>box.close());
- const submit=button(removing?'确认移除':'保存名称',async()=>{
+ const submit=button(removing?(confirmed?'永久移除':'继续'):'保存名称',async()=>{
+  if(removing&&!confirmed){
+   box.close();
+   editWorkspace(meta,true,onChange,true);
+   return;
+  }
   const name=field.value.trim();
   if(!removing&&!name){status.textContent='请填写题库名称。';field.focus();return;}
   submit.disabled=cancel.disabled=true;
@@ -206,7 +212,7 @@ function editWorkspace(meta,removing,onChange){
    box.close();
    await onChange();
   }catch(error){status.textContent=error.message;submit.disabled=cancel.disabled=false;}
- },removing?'danger':'primary');
+ },confirmed?'danger':'primary');
  box.addEventListener('cancel',event=>{if(submit.disabled)event.preventDefault()});
  box.append(status);
  actions(box,cancel,submit);
