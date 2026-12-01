@@ -192,6 +192,46 @@ const q=(id,stem)=>({id,stem,answer:'原答案',source:'资源校验样例.docx'
  assert.ok((await read('questions')).every(q=>q.id!=='PACK-B'));
  assert.ok((await read('settings')).every(s=>s.id!=='teacher-draft:PACK-B'));
 
- assert.deepEqual(errors,[]);console.log('PASS: real V2 download/dedup, diagram export, empty-bank restore of images/history/drafts/events, protected update, missing-resource rejection, image-only updates, atomic rollback, text patches, and permanent deletion excluded from new backups');
+ await page.reload();
+ await page.waitForSelector('#fileInput',{state:'attached'});
+ const beforeRemoval=await read('questions');
+ async function examFile(name,stem,answer){
+  const zip=new JSZip();
+  const paragraphs=['1．'+stem,'答案解析部分','1．【答案】'+answer];
+  zip.file('word/document.xml','<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+    +paragraphs.map(text=>'<w:p><w:r><w:t>'+text+'</w:t></w:r></w:p>').join('')+'</w:body></w:document>');
+  return {name,mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',buffer:await zip.generateAsync({type:'nodebuffer'})};
+ }
+ const exams=await Promise.all([
+  examFile('保留声学试卷.docx','用相同力度敲击装水量不同的玻璃瓶，声音的音调与哪些因素有关？','振动频率'),
+  examFile('移除光学试卷.docx','从水面斜射向空气的入射光发生折射，折射角如何变化？','折射角大于入射角'),
+  examFile('保留力学试卷.docx','在均匀标尺的一端挂钩码调节平衡时，如何测量各力对应的力臂？','测量支点到力作用线的垂直距离')
+ ]);
+ const previewNames=()=>page.locator('#bmPreview h3').allTextContents();
+ const removePending=()=>page.getByRole('button',{name:'移除此文件：移除光学试卷.docx',exact:true});
+ await preview(exams);
+ assert.deepEqual(await previewNames(),exams.map(file=>file.name));
+ await removePending().click();
+ assert.deepEqual(await previewNames(),[exams[0].name,exams[2].name]);
+ assert.match(await page.locator('#bmImportStatus').innerText(),/待处理 2 个文件/);
+ assert.deepEqual(await read('questions'),beforeRemoval);
+ await done();
+ assert.deepEqual(await page.locator('#bmResult h3').allTextContents(),[exams[0].name,exams[2].name]);
+ const afterRemoval=await read('questions');
+ assert.deepEqual(afterRemoval.filter(q=>beforeRemoval.some(old=>old.id===q.id)),beforeRemoval);
+ assert.equal(afterRemoval.length,beforeRemoval.length+2);
+ const importHistory=(await read('settings')).find(s=>s.id==='bankImportHistoryV1').value;
+ assert.ok(importHistory.every(record=>record.fileName!==exams[1].name));
+ await page.locator('[data-bm-close="bankImportDialog"]').click();
+ await preview(exams[1]);
+ await removePending().click();
+ assert.deepEqual(await previewNames(),[]);
+ assert.equal(await page.locator('#bmApply').isVisible(),false);
+ assert.match(await page.locator('#bmImportStatus').innerText(),/待处理列表已清空/);
+ assert.deepEqual(await read('questions'),afterRemoval);
+ await page.locator('#fileInput').setInputFiles(exams[1]);
+ await page.waitForFunction(()=>!document.querySelector('#bmApply').hidden&&!document.querySelector('#bmApply').disabled);
+ assert.deepEqual(await previewNames(),[exams[1].name]);
+ assert.deepEqual(errors,[]);console.log('PASS: real V2 download/dedup, diagram export, empty-bank restore of images/history/drafts/events, protected update, missing-resource rejection, image-only updates, atomic rollback, text patches, permanent deletion excluded from new backups, and per-file removal from a pending DOCX batch');
  }finally{await browser.close();server.close()}
 })().catch(e=>{console.error(e);process.exitCode=1;server.close()});

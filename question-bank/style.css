@@ -340,6 +340,10 @@
 .bm-dialog select{max-width:100%;padding:9px;border:1px solid #c7d4e2;border-radius:7px}
 .bm-summary,.bm-record{padding:14px;border:1px solid #dae4ee;border-radius:10px;background:#f5f9fc;margin:12px 0;overflow-wrap:anywhere}
 .bm-summary h3,.bm-record h3{margin:0 0 7px;font-size:15px}
+.bm-summary-heading{display:flex;justify-content:space-between;align-items:center;gap:8px 14px;flex-wrap:wrap}
+.bm-summary-heading h3{flex:1 1 220px;min-width:0;margin:0}
+.bm-summary-heading .bm-remove-file{flex:none;padding:6px 10px;border-color:#e5c7c9;color:#963c45;background:#fff;font-size:12px;white-space:nowrap}
+.bm-summary-heading .bm-remove-file:hover{background:#fff1f2;border-color:#c88389}
 .bm-dialog .error{color:#a62f39}.bm-dialog .warning{color:#985329}
 .bm-record small{color:#64748b}.bm-record ul{padding-left:20px}
 .bm-status{white-space:pre-line;min-height:24px}
