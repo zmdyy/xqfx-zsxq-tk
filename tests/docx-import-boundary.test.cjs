@@ -96,4 +96,19 @@ assert.equal(taggedRange.answers.get('2').text,'D');
 const missingDate=parse([b('1.题面'),b('3.题面'),b('1.【答案】甲'),b('2.【答案】乙')]);
 assert.match(missingDate.warnings.join(),/题号不连续/);
 assert.match(missingDate.warnings.join(),/未找到对应题干的答案：第 2 题/);
+const groupedChoices=parse([
+ b('一、选择题：本题共6小题'),...Array.from({length:6},(_,i)=>b((i+1)+'．题干')),
+ b('答案解析部分'),
+ b('【答案】1．B\n2．C'),b('3．B'),
+ b('【知识点】共用说明'),b('【解析】共用思路'),
+ b('1．第一题解析，故答案为：B。'),b('2．第二题解析，故答案为：C。',['说明图']),
+ b('3．第三题解析，故答案为：D。'),
+ b('4．【答案】D'),b('【答案】5．C'),b('6．D')
+]);
+assert.deepEqual(plain([...groupedChoices.answers.values()].map(q=>q.text.split('\n')[0])),['B','C','B','D','C','D']);
+assert.match(groupedChoices.answers.get('1').text,/【共用说明】第 1、2、3 题/);
+assert.match(groupedChoices.answers.get('2').text,/第二题解析/);
+assert.doesNotMatch(groupedChoices.answers.get('2').text,/第一题解析|第三题解析/);
+assert.deepEqual(plain(groupedChoices.answers.get('2').images),['说明图']);
+assert.deepEqual(plain(groupedChoices.warnings),['第 3 题参考答案与解析结论不一致（B / D）']);
 console.log('DOCX import boundary regression passed');

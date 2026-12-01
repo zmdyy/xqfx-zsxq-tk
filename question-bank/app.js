@@ -309,6 +309,8 @@ function parseDocxBlocks(blocks){
  const number=/^\s*(\d{1,3})\s*(?:[．.](?:(?!\d)|(?=(?:19|20)\d{2}\s*年))|、)\s*([\s\S]*)$/;
  const plainAnswerRange=/^(\d{1,3})\s*[~～—–－\-至]\s*(\d{1,3})\s*[．.、:：]\s*(.+)$/;
  const choiceAnswer=/^\s*[A-D]{1,4}\s*$/i;
+ const leadingChoiceLabel=/^[【\[]\s*(?:参考答案|答案)\s*[】\]]\s*/;
+ const statedChoice=/故(?:选|答案为)\s*[：:]?\s*([A-D]{1,4})(?=[。；;，,\s]|$)/gi;
  const numberedChoices=/(\d{1,3})\s*[．.、:：]\s*([A-D]{1,4})(?=$|[、，,；;\s])/gi;
  const choiceSeparators=/^[、，,；;\s]*$/;
  const section=/^[一二三四五六七八九十]+[、．.]\s*(单项选择|单选|多项选择|多选|选择|填空|作图|计算|实验探究|实验|综合|解答|简答|非选择)/;
@@ -334,7 +336,7 @@ function parseDocxBlocks(blocks){
   const source=clean(b.text);
   if(b.table||!source.includes('\n'))return [b];
   const first=source.slice(0,source.indexOf('\n')).trim();
-  const firstNumber=first.match(answerMark)||first.match(number);
+  const firstNumber=first.match(answerMark)||first.replace(leadingChoiceLabel,'').match(number);
   let previous=firstNumber?Number(firstNumber[1]):null,offset=0;
   const starts=[0],math=[...source.matchAll(/\\\([\s\S]*?\\\)/g)];
   for(const line of source.split('\n')){
@@ -358,7 +360,7 @@ function parseDocxBlocks(blocks){
  }
  blocks=blocks.flatMap(splitNumberedParagraph);
  for(const b of blocks){const a=clean(b.text).match(answerMark);if(a&&a[2]&&+a[2]>=+a[1]&&+a[2]-+a[1]<=30)ranges.set(+a[1],+a[2]);}
- let phase='question',type='其他',curr=null,group=null,sectionCount=0,declared=null,sectionName='',inlineAnswer=null,taggedAnswer=false;
+ let phase='question',type='其他',curr=null,group=null,sectionCount=0,declared=null,sectionName='',inlineAnswer=null,taggedAnswer=false,choiceGroup=null;
  const finishSection=()=>{if(declared!==null&&sectionCount!==declared)warnings.push(sectionName+'：原卷标注 '+declared+' 题，识别 '+sectionCount+' 题');declared=null;sectionCount=0;};
  const addAnswer=(n,t,b)=>{
   if(answers.has(n))throw Error('参考答案题号重复：第 '+n+' 题，请核对原卷。');
@@ -384,6 +386,14 @@ function parseDocxBlocks(blocks){
   }
   return choiceSeparators.test(text.slice(end))?entries:null;
  }
+ const choiceQuestionNos=new Set();
+ const isChoiceEntry=m=>m&&choiceQuestionNos.has(String(+m[1]))&&choiceAnswer.test(m[2]);
+ function addGroupedChoice(m){
+  const n=String(+m[1]),value=m[2].trim();
+  const answer=addAnswer(n,value);
+  choiceGroup.values.set(n,value);
+  return answer;
+ }
  for(const [index,b] of blocks.entries()){
   const txt=clean(b.text),imgs=b.images||[],a=b.table?null:txt.match(answerMark),m=b.table?null:txt.match(number),s=b.table?null:txt.match(section);
   let scored=false;
@@ -401,9 +411,15 @@ function parseDocxBlocks(blocks){
    if(!a&&!scored)continue;
   }
   if(phase==='answer'){
-   if((!b.table&&title.test(txt))||s){curr=null;continue;}
-   if(a){
+   if((!b.table&&title.test(txt))||s){curr=null;choiceGroup=null;continue;}
+   const label=!b.table&&!imgs.length&&txt.match(leadingChoiceLabel);
+   const labeledChoice=label&&txt.slice(label[0].length).match(number);
+   if(isChoiceEntry(labeledChoice)){
     taggedAnswer=true;
+    choiceGroup={values:new Map(),first:String(+labeledChoice[1]),readingKeys:true};
+    curr=addGroupedChoice(labeledChoice);
+   }else if(a){
+    taggedAnswer=true;choiceGroup=null;
     const start=+a[1],end=a[2]?+a[2]:start;
     if(end!==start){
      const values=end>=start&&end-start<=30&&!imgs.length?choiceValues(a[3],end-start+1):null;
@@ -412,6 +428,28 @@ function parseDocxBlocks(blocks){
     }else curr=addAnswer(String(start),a[3],b);
    }else if(scored){
     curr=addAnswer(String(+m[1]),m[2],b);
+   }else if(choiceGroup){
+    if(choiceGroup.readingKeys&&isChoiceEntry(m)&&!imgs.length&&+m[1]===+curr.n+1){
+     curr=addGroupedChoice(m);
+    }else if(txt||imgs.length){
+     if(choiceGroup.readingKeys){
+      choiceGroup.readingKeys=false;
+      curr=answers.get(choiceGroup.first);
+      if(choiceGroup.values.size>1&&(!m||!choiceGroup.values.has(String(+m[1])))){
+       append(curr,{text:'【共用说明】第 '+[...choiceGroup.values.keys()].join('、')+' 题'});
+      }
+     }
+     const n=m?String(+m[1]):null;
+     if(choiceGroup.values.has(n)){
+      curr=answers.get(n);
+      const conclusion=[...m[2].matchAll(statedChoice)].at(-1)?.[1];
+      if(conclusion&&conclusion.toUpperCase()!==choiceGroup.values.get(n).toUpperCase()){
+       warnings.push('第 '+n+' 题参考答案与解析结论不一致（'+choiceGroup.values.get(n)+' / '+conclusion+'）');
+      }
+      append(curr,{text:'【解析】'});
+      append(curr,b,m[2]);
+     }else append(curr,b);
+    }
    }else{
     const range=!b.table&&!imgs.length?txt.match(plainAnswerRange):null;
     const values=range&&+range[1]>0&&+range[2]>+range[1]&&+range[2]-+range[1]<=30
@@ -434,6 +472,7 @@ function parseDocxBlocks(blocks){
    if(seen.has(n))throw Error('原卷题号重复：第 '+n+' 题，请核对题目与答案分界。');
    if(questions.length&&+n!==+questions.at(-1).n+1)warnings.push('题号不连续：第 '+questions.at(-1).n+' 题之后为第 '+n+' 题');
    curr={n,text:'',images:[],blocks:[],type};append(curr,b,m[2]);questions.push(curr);seen.add(n);sectionCount++;
+   if(type==='选择题')choiceQuestionNos.add(n);
    if(group){if(group.start==null){group.start=+n;group.end=group.end??ranges.get(+n)??+n;if(group.end===+n)warnings.push('第 '+n+' 题前有共用材料，未明确后续题号范围，请复核。');}
     if(+n>=group.start&&+n<=group.end){curr.text=[group.text,curr.text].filter(Boolean).join('\n');curr.images=[...group.images,...curr.images];curr.blocks=[...group.blocks,...curr.blocks];}if(+n>=group.end)group=null;
    }
