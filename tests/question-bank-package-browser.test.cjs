@@ -65,6 +65,8 @@ const q=(id,stem)=>({id,stem,answer:'原答案',source:'资源校验样例.docx'
  });
  for(const width of [1920,1050]){
   await page.setViewportSize({width,height:1080});
+  assert.ok(await page.locator('.paper-actions').evaluate(el=>
+   el.getBoundingClientRect().left>el.previousElementSibling.getBoundingClientRect().right));
   const closed=await workspaceBounds();
   assert.ok(Math.abs(closed.leftBottom-closed.rightBottom)<=1&&closed.scrollable,JSON.stringify(closed));
   await page.locator('.usage-section>summary').click();
@@ -73,7 +75,22 @@ const q=(id,stem)=>({id,stem,answer:'原答案',source:'资源校验样例.docx'
     &&opened.scrollable,JSON.stringify(opened));
   await page.locator('.usage-section>summary').click();
  }
+ await page.setViewportSize({width:1440,height:550});
+ const actions=page.getByRole('region',{name:'试卷操作'});
+ const scrollActions=offset=>page.evaluate(offset=>{
+  const workspace=document.querySelector('.workspace');
+  window.scrollTo(0,window.scrollY+workspace.getBoundingClientRect().top+offset);
+ },offset);
+ await scrollActions(24);
+ const firstTop=(await actions.boundingBox()).y;
+ await scrollActions(96);
+ assert.ok(Math.abs((await actions.boundingBox()).y-firstTop)<=1&&firstTop===12);
+ assert.ok(await page.locator('.print-settings #assignBtn').isVisible());
+ assert.equal(await page.locator('.print-settings .print-setting-hint').count(),1);
  await page.setViewportSize({width:390,height:844});
+ assert.ok(await actions.evaluate(el=>{
+  const rect=el.getBoundingClientRect();return getComputedStyle(el).position==='fixed'&&rect.bottom<=innerHeight&&rect.right<=innerWidth;
+ }));
  assert.equal(await page.locator('#results').evaluate(el=>getComputedStyle(el).maxHeight),'none');
  assert.ok(await page.locator('.workspace>.sidebar').evaluate(el=>
   el.getBoundingClientRect().top>el.previousElementSibling.getBoundingClientRect().bottom));

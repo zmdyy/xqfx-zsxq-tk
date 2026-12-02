@@ -97,11 +97,8 @@
 .print-feedback-setting{display:flex;align-items:center;gap:9px;font-size:13px;font-weight:600;color:#3c5368;margin:10px 0}
 .print-feedback-setting input{width:16px;height:16px;accent-color:#25668e}
 .print-setting-hint{font-size:11px;color:#63788b;line-height:1.6;margin:10px 0}
-.print-action-primary{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:13px 0 9px}
-.print-action-primary button{min-height:42px;font-size:13px;white-space:nowrap}
 .print-action-secondary{display:flex;gap:8px;align-items:center;margin-top:10px;padding-top:11px;border-top:1px solid #d9e5ef}
 .print-action-secondary button{flex:1;font-size:12px;font-weight:550}
-.print-settings #wordDownloadLink{width:100%;margin:5px 0}
 .student-name-dialog{width:min(535px,95vw);max-height:min(730px,90vh);overflow-y:auto;padding:25px;border:0;border-radius:14px;box-shadow:0 35px 90px #081c3566;color:#273d53;background:white}
 .student-name-dialog::backdrop{background:#102b45b3}
 .student-name-dialog h2{font-size:20px;margin:0 0 9px}
@@ -226,7 +223,7 @@
 .workflow-side-note{font-size:11px;color:#75889b;background:#f4f8fc;padding:6px 9px;border-radius:6px;white-space:nowrap}
 .bank-query-panel{border-top:3px solid #377dab!important;padding-top:13px}
 .bank-query-panel .workflow-heading+.bank-query-main{padding-top:0}
-.workspace{grid-template-columns:minmax(0,1fr) 366px;gap:18px;align-items:start}
+.workspace{grid-template-columns:minmax(0,1fr) 366px 120px;gap:18px;align-items:start}
 .library{border-top:3px solid #4984ac;padding:16px 17px 18px;min-width:0}
 .library .section-heading{padding-bottom:14px;margin-bottom:9px}
 .library .section-heading #count{font-size:12px;color:#28668c;background:#eef6fb;border-radius:6px;padding:6px 9px;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -274,7 +271,14 @@
 .layout-decision{margin:9px 0;padding:10px 11px;background:#ecf5fb;border:1px solid #d6e6f2;color:#315b7a;font-size:12px;line-height:1.6;border-radius:7px}
 .layout-decision.warning{background:#fff3e8;border-color:#efceb1;color:#97542c}
 .print-settings .print-setting-hint{font-size:11px;line-height:1.55}
-.print-action-primary{margin-top:13px}
+.paper-actions{
+ position:sticky;top:12px;align-self:start;z-index:5;min-width:0;
+ display:grid;gap:8px;padding:8px;border:1px solid #d6e3ee;border-radius:10px;
+ background:#fff;box-shadow:0 4px 18px #263b5410;
+}
+.paper-actions button,.paper-actions #wordDownloadLink{min-height:42px;padding:6px 4px;font-size:13px;justify-content:center}
+.paper-actions button{white-space:nowrap}
+.paper-actions #wordDownloadLink{text-align:center;white-space:normal}
 .usage-section{padding:0 13px 13px}
 .usage-section>summary{list-style:none;cursor:pointer;font-size:13px;color:#2e4b65;font-weight:700;padding:13px 2px;display:flex;justify-content:space-between;align-items:center}
 .usage-section>summary::-webkit-details-marker{display:none}
@@ -287,7 +291,7 @@
 #previewDialog .sheet.paper .images img{max-height:67mm}
 #previewDialog .sheet.paper .double .images img{max-height:49.5mm}
 @media(max-width:1100px){
- .workspace{grid-template-columns:minmax(0,1fr) 320px;gap:13px}
+ .workspace{grid-template-columns:minmax(0,1fr) 320px 112px;gap:13px}
  .print-setting-fields label{grid-template-columns:82px minmax(0,1fr)}
 }
 @media(min-width:901px){
@@ -302,6 +306,9 @@
  .sidebar{position:static}
  .basket-section .basket{max-height:28vh}
  .results{max-height:none}
+ #questionBankHome>main{padding-bottom:calc(128px + env(safe-area-inset-bottom))}
+ .paper-actions{position:fixed;inset: auto 12px calc(10px + env(safe-area-inset-bottom));grid-template-columns:repeat(3,minmax(0,1fr))}
+ .paper-actions #wordDownloadLink{grid-column:1/-1}
 }
 @media(max-width:520px){
  .workflow-step p{font-size:10px}
