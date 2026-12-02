@@ -67,5 +67,8 @@ assert.equal(PL.selectAnswerSections('未分栏目答案'), '未分栏目答案'
 assert.ok(PL.selectAnswerSections('【分析】仅分析').includes('未勾选'));
 assert.equal(PL.selectAnswerSections('【分析】仅分析',['分析']),'【分析】仅分析');
 await assert.rejects(root.PhysicsWordExport.createDocx({JSZip:ZipFake,items:[]}),/试题篮为空/);
+await assert.rejects(root.PhysicsWordExport.createDocx({JSZip:ZipFake,items:[
+ {stem:'配图题',answer:'答案',images:['data:image/png;base64,%%%']}
+]}),/第 1 题题干：图片数据损坏/);
 console.log('PASS: OOXML single/double, page break, image relationships, feedback, empty basket');
 })().catch(e=>{console.error(e);process.exitCode=1});
