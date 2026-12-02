@@ -5,15 +5,14 @@
 'use strict';
 const $=id=>document.getElementById(id);
 let students=[],selected=null,mode='student',eventsReader=()=>[],onSelectionChange=()=>{};
-let activeResolve=null,currentCandidate=null,rosterLoading=null,browsingRoster=false;
+let activeResolve=null,currentCandidate=null,rosterLoading=null,browsingRoster=false,rosterWorkspaceId=null;
 const clean=x=>String(x||'').trim();
-const keyOf=e=>[root.StudentNameSearch?.normalizeClassName(e.className)||e.className,e.displayName].join('\u001f');
-function readBatches(){
+const linkedScoreWorkspaceId=()=>new URLSearchParams(root.location.search).get('scoreWorkspace');
+const keyOf=e=>[e.scoreWorkspaceId||'',root.StudentNameSearch.normalizeClassName(e.className),e.displayName].join('\u001f');
+function readBatches(id){
  return new Promise((resolve,reject)=>{
    if(!root.indexedDB)return reject(new Error('当前浏览器不支持本地学生名单'));
    const core=root.AppCore;
-   const explicit=new URLSearchParams(root.location.search).get('scoreWorkspace');
-   const id=explicit||core.storage.localGet(core.workspaces.recentKey);
    const req=root.indexedDB.open(id?core.storage.databaseName(id):'ScoreAnalysisDB');
    req.onerror=()=>reject(req.error||new Error('读取成绩数据库失败'));
    req.onupgradeneeded=()=>{req.onerror=()=>resolve([]);req.transaction.abort();};
@@ -43,6 +42,7 @@ function reloadRoster(){
 async function loadRoster(){
  const params=new URLSearchParams(root.location.search);
  const scoreWorkspace=params.get('scoreWorkspace');
+ rosterWorkspaceId=scoreWorkspace||root.AppCore.storage.localGet(root.AppCore.workspaces.recentKey)||null;
  if(scoreWorkspace){
    const link=$('backToScoreDashboard');
    if(link){const url=new URL(link.href);url.searchParams.set('workspace',scoreWorkspace);link.href=url.href;}
@@ -50,7 +50,9 @@ async function loadRoster(){
  const tip=$('exportStudentHint');
  if(tip)tip.textContent='正在读取已有成绩批次中的学生姓名…';
  try{
-   const batches=await readBatches(),seen=new Set(),all=[];
+   const batches=await readBatches(rosterWorkspaceId),seen=new Set(),all=[];
+   const workspace=rosterWorkspaceId?await root.AppCore.workspaces.get?.(rosterWorkspaceId)?.catch(()=>null):null;
+   const scopeLabel=workspace?.name||'';
    const batchId=params.get('scoreBatch');
    const currentBatch=batchId?batches.find(batch=>batch.id===batchId):null;
    const rosterBatches=currentBatch?[currentBatch]:batches.slice().reverse();
@@ -59,6 +61,7 @@ async function loadRoster(){
        if(!stu||(!stu.name&&!stu.displayName))continue;
        const entry=root.StudentNameSearch.indexStudent(stu);
        if(!entry.displayName)continue;
+       entry.scoreWorkspaceId=rosterWorkspaceId;
        entry.studentKey=keyOf(entry);
        if(seen.has(entry.studentKey))continue;
        seen.add(entry.studentKey);all.push(entry);
@@ -66,7 +69,7 @@ async function loadRoster(){
    }
    students=all.sort((a,b)=>a.className.localeCompare(b.className,'zh-CN')||a.displayName.localeCompare(b.displayName,'zh-CN'));
    if(tip)tip.textContent=students.length
-     ?(currentBatch?'当前考试':'已关联')+' '+students.length+' 名学生。请点选匹配结果，可按班级区分重名学生。'
+     ?[scopeLabel,currentBatch?'当前考试':'',students.length+' 名学生'].filter(Boolean).join(' · ')+'。请按班级点选学生。'
      :'未读取到成绩批次中的学生。可以直接填写姓名及班级后导出。';
  }catch(e){
    students=[];
@@ -79,7 +82,7 @@ function searchRoster(input,limit=20){
  return root.StudentNameSearch.search(students,clean(input),{limit});
 }
 function asSelected(entry){
- return {key:entry.studentKey,name:entry.displayName,className:entry.className,rawName:entry.rawName};
+ return {key:entry.studentKey,name:entry.displayName,className:entry.className,rawName:entry.rawName,scoreWorkspaceId:entry.scoreWorkspaceId};
 }
 function getSelection(){return mode==='student'?selected:null}
 function isStudentMode(){return mode==='student'}
@@ -93,6 +96,7 @@ function renderHistory(){
  holder.replaceChildren();
  if(!currentCandidate?.studentKey)return;
  const records=eventsReader().filter(x=>x.kind==='student-word-export'&&x.student&&
+     (x.scoreWorkspaceId??null)===currentCandidate.scoreWorkspaceId&&
      (x.student.key===currentCandidate.studentKey||
        ((root.StudentNameSearch?.normalizeClassName(x.student.className)||x.student.className)===currentCandidate.className &&
        x.student.name===currentCandidate.displayName)));
@@ -151,6 +155,7 @@ function chooseManual(name,className){
  const exist=students.find(x=>x.className===className&&(x.displayName===name||x.rawName===name));
  if(exist)return asSelected(exist);
  const index=root.StudentNameSearch.indexStudent({name,displayName:name,class:className});
+ index.scoreWorkspaceId=rosterWorkspaceId;
  index.studentKey=keyOf(index);
  return asSelected(index);
 }
@@ -224,5 +229,5 @@ async function init(options={}){
  bindEvents();
  await reloadRoster();
 }
-root.StudentPracticeExport={init,promptForExport,isStudentMode,getSelection,searchRoster,reloadRoster,renderHistory};
+root.StudentPracticeExport={init,promptForExport,isStudentMode,getSelection,searchRoster,reloadRoster,renderHistory,linkedScoreWorkspaceId};
 })(typeof window!=='undefined'?window:globalThis);

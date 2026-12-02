@@ -37,8 +37,9 @@ document.addEventListener('click',event=>{
   const token=crypto.randomUUID();WrongQuestionRecommendations.saveContext(localStorage,context,token);
   const url=new URL('question-bank/index.html',location.href);
   url.searchParams.set('practice_context',token);
-  const workspace=root.AppCore?.storage.workspaceId();
+  const workspace=window.AppCore?.storage.workspaceId();
   if(workspace)url.searchParams.set('scoreWorkspace',workspace);
+  if(item.batchId)url.searchParams.set('scoreBatch',item.batchId);
   const a=document.createElement('a');a.href=url.href;a.target='_blank';a.rel='noopener';a.click();
  }catch(e){showAlert('打开推荐练习失败：'+e.message);}
 });

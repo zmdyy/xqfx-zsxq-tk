@@ -119,6 +119,10 @@ const server=http.createServer((req,res)=>{const u=decodeURIComponent(req.url.sp
   assert.deepEqual(await ids(),['G9-Q']);
   await page.goto(base+'/question-bank/index.html?workspace='+encodeURIComponent(grade9));
   await page.locator('#bankWorkspaceLabel').filter({hasText:'九年级备考'}).waitFor();
+  const practiceBank=await page.evaluate(()=>PhysicsBankWorkspace.readForPractice());
+  assert.equal(practiceBank.id,grade9);
+  assert.equal(practiceBank.name,'九年级备考');
+  assert.deepEqual(practiceBank.questions.map(q=>q.id),['G9-Q']);
 
   // Removing a bank is scoped to the selected database and needs confirmation.
   await page.getByRole('button',{name:'题库管理',exact:true}).click();

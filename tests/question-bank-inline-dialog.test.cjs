@@ -23,8 +23,8 @@ function element(){
  click(){return this.listeners.click?.()},setAttribute(){},scrollIntoView(){}};
 }
 const root={
- location:{search:''},
- AppCore:{storage:{localGet:()=>null},workspaces:{recentKey:'workspace'}},
+ location:{search:'?scoreWorkspace=eighth'},
+ AppCore:{storage:{localGet:()=>null,databaseName:id=>id},workspaces:{recentKey:'workspace'}},
  pinyinPro:{pinyin:name=>({张三:['zhang','san'],李言:['li','yan']}[name]||[name])}
 };
 vm.runInNewContext(names,{window:root,console},{timeout:1000});
@@ -44,17 +44,22 @@ const indexedDB={open(){const db={objectStoreNames:{contains(){return true}},tra
 root.indexedDB=indexedDB;
 vm.runInNewContext(students,{window:root,document,console,URLSearchParams},{timeout:1000});
 (async()=>{
- await root.StudentPracticeExport.init({getEvents:()=>[],onSelectionChange(){}});
+ const previousExports=['eighth','ninth',null].map(scoreWorkspaceId=>({
+  kind:'student-word-export',scoreWorkspaceId,student:{name:'张三',className:'801'},items:[{id:'q1'}]
+ }));
+ await root.StudentPracticeExport.init({getEvents:()=>previousExports,onSelectionChange(){}});
  let pending=root.StudentPracticeExport.promptForExport();
  await root.StudentPracticeExport.reloadRoster();
  els.exportStudentName.value='zs';
  els.exportStudentName.listeners.input();
  assert.ok(els.exportStudentMatches.children.length);
  els.exportStudentMatches.children[0].listeners.click();
+ assert.match(els.exportStudentHistory.textContent,/已为该生生成 1 份/);
  els.exportConfirmStudent.listeners.click();
  const named=await pending;
  assert.equal(named.student.name,'张三');
  assert.equal(named.student.className,'801');
+ assert.equal(named.student.scoreWorkspaceId,'eighth');
  pending=root.StudentPracticeExport.promptForExport();
  await root.StudentPracticeExport.reloadRoster();
  els.exportStudentName.value='王同学';els.exportStudentClass.value='802';
