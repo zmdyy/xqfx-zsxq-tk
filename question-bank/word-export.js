@@ -48,33 +48,49 @@ function sectionProperties(columns,type){
 }
 function sectionEnd(columns,type){return '<w:p><w:pPr><w:spacing w:after="0" w:line="20" w:lineRule="exact"/>'+sectionProperties(columns,type)+'</w:pPr></w:p>';}
 function bytesFromData(src){
- const m=/^data:(image\/(?:png|jpeg|jpg|gif|svg\+xml));base64,([\s\S]+)$/i.exec(src||'');
- if(!m)throw Error('存在无法嵌入 Word 的图片（需要 PNG/JPEG/GIF/SVG data URI），请检查题图。');
- if(typeof atob!=='function')throw Error('浏览器缺少图片解码能力。');
- const raw=atob(m[2].replace(/\s/g,'')),b=new Uint8Array(raw.length);
- for(let i=0;i<raw.length;i++)b[i]=raw.charCodeAt(i);
- return {mime:m[1].toLowerCase(),bytes:b};
+ const m=/^data:(image\/[^;,]+)((?:;[^;,]+)*),([\s\S]+)$/i.exec(src||'');
+ if(!m)throw Error('图片未内嵌在题库中，请重新上传或粘贴图片。');
+ try{
+   const bytes=/;base64$/i.test(m[2])
+     ?Uint8Array.from(atob(m[3].replace(/\s/g,'')),character=>character.charCodeAt(0))
+     :new TextEncoder().encode(decodeURIComponent(m[3]));
+   if(bytes.length)return {mime:m[1].toLowerCase(),bytes};
+ }catch{}
+ throw Error('图片数据损坏，请重新上传或粘贴图片。');
 }
-function dimensions(src){
- if(typeof Image==='undefined')return Promise.resolve({w:800,h:400});
- return new Promise(resolve=>{
+function nativePictureExtension(bytes){
+ const hasSignature=signature=>signature.every((byte,i)=>bytes[i]===byte);
+ if(hasSignature([137,80,78,71,13,10,26,10]))return 'png';
+ if(hasSignature([255,216,255]))return 'jpg';
+ if(hasSignature([71,73,70,56])&&[55,57].includes(bytes[4])&&bytes[5]===97)return 'gif';
+ return null;
+}
+function decodePicture(src){
+ if(typeof Image==='undefined')return Promise.resolve(null);
+ return new Promise((resolve,reject)=>{
    const img=new Image();
-   img.onload=()=>resolve({w:img.naturalWidth||800,h:img.naturalHeight||400});
-   img.onerror=()=>resolve({w:800,h:400});
+   img.onload=()=>resolve(img);
+   img.onerror=()=>reject(Error('图片无法解码，请重新上传或粘贴图片。'));
    img.src=src;
  });
 }
-async function svgToPng(src){
- if(typeof document==='undefined')throw Error('SVG图片需要浏览器canvas渲染');
- const d=await dimensions(src),canvas=document.createElement('canvas');
- const scale=Math.min(2400/d.w,1800/d.h,Math.max(2,800/d.w,400/d.h));
- canvas.width=Math.max(1,Math.round(d.w*scale));
- canvas.height=Math.max(1,Math.round(d.h*scale));
- const ctx=canvas.getContext('2d');if(!ctx)throw Error('不能创建图片转换画布');
- const img=new Image();
- await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(Error('SVG图片解析失败'));img.src=src});
- ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);
- return canvas.toDataURL('image/png');
+async function preparePicture(src){
+ const {mime,bytes}=bytesFromData(src);
+ const extension=nativePictureExtension(bytes);
+ const img=await decodePicture(src);
+ const size={w:img?.naturalWidth||800,h:img?.naturalHeight||400};
+ // Older imports sometimes label WebP or BMP as PNG. Use the actual bytes for native formats.
+ if(extension)return {extension,bytes,size};
+ if(!img||typeof document==='undefined')throw Error('当前环境无法把图片转换成 Word 支持的格式。');
+ const canvas=document.createElement('canvas'),svg=mime==='image/svg+xml';
+ const scale=Math.min(2400/size.w,1800/size.h,svg?Math.max(2,800/size.w,400/size.h):1);
+ canvas.width=Math.max(1,Math.round(size.w*scale));
+ canvas.height=Math.max(1,Math.round(size.h*scale));
+ const ctx=canvas.getContext('2d');
+ if(!ctx)throw Error('无法转换图片。');
+ if(svg){ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);}
+ ctx.drawImage(img,0,0,canvas.width,canvas.height);
+ return {extension:'png',bytes:bytesFromData(canvas.toDataURL('image/png')).bytes,size};
 }
 function pictureXml(relId,idx,cx,cy){
  const xfrm='<a:xfrm><a:off x="0" y="0"/><a:ext cx="'+cx+'" cy="'+cy+'"/></a:xfrm>';
@@ -105,12 +121,15 @@ async function createDocx(options){
  const PL=root.PhysicsPaperLayout;
  if(!PL)throw Error('打印排版模块未加载，请刷新页面');
  const double=options.layout==='double',columns=double?2:1,fullWidth=10206,columnWidth=double?4848:fullWidth;
+ const pictures=new Map();
+ function preparedPicture(src){
+   if(!pictures.has(src))pictures.set(src,preparePicture(src));
+   return pictures.get(src);
+ }
  async function addPicture(image,limitWidth,limitHeight,compact=false){
-     let src=image.src,parsed=bytesFromData(src);const size=await dimensions(src);
-     if(parsed.mime==='image/svg+xml'){src=await svgToPng(src);parsed=bytesFromData(src)}
-     const ext=parsed.mime==='image/jpeg'||parsed.mime==='image/jpg'?'jpg':parsed.mime==='image/gif'?'gif':'png';
+     const {extension:ext,bytes,size}=await preparedPicture(image.src);
      const name='image'+(++imageId)+'.'+ext;
-     zip.file('word/media/'+name,parsed.bytes);types.add(ext);
+     zip.file('word/media/'+name,bytes);types.add(ext);
      const rid='rId'+(imageId+1);rels.push({id:rid,target:'media/'+name,type:PICREL});
      const {w,h}=fitPicture(image,size,limitWidth/20,limitHeight*72,compact);
      return pictureXml(rid,++docPr,Math.round(w*12700),Math.round(h*12700));
@@ -192,18 +211,22 @@ async function createDocx(options){
    return xml;
  }
  async function renderItem(item,num,isAnswer){
-   const blocks=PL.itemBlocks(item,num,isAnswer,options);
-   if(blocks.some(block=>block.images?.length||block.beforeImages?.length||block.inlineImages?.length||block.cellImages||block.kind==='picture-options')&&blocks.length>1){
-     const heights=await Promise.all(blocks.map(block=>measureBlock(block,columnWidth/20)));
-     if(heights.reduce((sum,height)=>sum+height,0)<=535)blocks.slice(0,-1).forEach(block=>{block.keepWithNext=true;});
+   try{
+     const blocks=PL.itemBlocks(item,num,isAnswer,options);
+     if(blocks.some(block=>block.images?.length||block.beforeImages?.length||block.inlineImages?.length||block.cellImages||block.kind==='picture-options')&&blocks.length>1){
+       const heights=await Promise.all(blocks.map(block=>measureBlock(block,columnWidth/20)));
+       if(heights.reduce((sum,height)=>sum+height,0)<=535)blocks.slice(0,-1).forEach(block=>{block.keepWithNext=true;});
+     }
+     return await renderBlocks(blocks,num);
+   }catch(error){
+     throw Error('第 '+num+' 题'+(isAnswer?'答案':'题干')+'：'+error.message,{cause:error});
    }
-   return renderBlocks(blocks,num);
  }
  async function pageItems(isAnswer){let result='';for(let i=0;i<items.length;i++)result+=await renderItem(items[i],i+1,isAnswer);return result;}
  // Conservative page budgets for paired AI sheets. Preserve formulas while splitting long text blocks.
  function splitBlock(block){if(block.kind==='table'||block.kind==='option'||block.beforeImages?.length||block.inlineImages?.length||!block.text||block.text.length<650)return [block];const out=[];let remaining=block.text;while(remaining.length>650){let end=600;const open=remaining.lastIndexOf('\\(',end),closed=remaining.lastIndexOf('\\)',end);if(open>closed)end=open>0?open:(remaining.indexOf('\\)',end)+2||remaining.length);if(end<=0||end>=remaining.length)break;out.push({...block,text:remaining.slice(0,end),images:[],last:false,first:out.length?false:block.first});remaining=remaining.slice(end);}out.push({...block,text:remaining,first:out.length?false:block.first});return out;}
  async function fitImageHeight(image,available,maxHeight,compact=false){
-   return fitPicture(image,await dimensions(image.src),available,maxHeight,compact).h;
+   return fitPicture(image,(await preparedPicture(image.src)).size,available,maxHeight,compact).h;
  }
  async function measureBlock(block,width){
    const textHeight=(text,maxWidth)=>String(text).split('\n').reduce((sum,line)=>sum+Math.max(1,Math.ceil([...line].reduce((n,c)=>n+(c.charCodeAt(0)>255?11:6),0)/Math.max(20,maxWidth)))*18,0);

@@ -14,6 +14,12 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
  await page.fill('#bwy','2026—2027');await page.selectOption('#bwg','八年级');
  await page.getByRole('button',{name:'创建并进入'}).click();
  await page.waitForSelector('[data-concept-module="光学"]',{state:'attached'});
+ const webp=await page.evaluate(()=>{
+  const canvas=document.createElement('canvas');canvas.width=480;canvas.height=150;
+  const ctx=canvas.getContext('2d');ctx.fillStyle='#214880';ctx.fillRect(0,0,480,150);
+  return canvas.toDataURL('image/webp');
+ });
+ assert.match(webp,/^data:image\/webp;base64,/);
  const items=[q('FLOW',Array.from({length:10},(_,i)=>'题干段'+i+'：登月服由多层结构组成，包括舒适层、保暖层、水冷服、气密限制层和外保护层，请说明其作用。').join('\n'),Array.from({length:24},(_,i)=>'解析段'+i+'：根据已知条件分析物理量，写出关系式，再代入数据并说明计算结果。').join('\n')),
  q('OPTIONS','选择正确说法。\nA. 第一项的文字说明。\n这一段仍是A项的内容。\nB. 第二项的文字说明。 C. 第三项。 D. 第四项。','正确选项为A',{type:'选择题',images:[{data:image('B'),optionLabel:'B'},{data:image('A'),optionLabel:'A'}]}),
  q('COMPACT','观察下图的实验装置。','答案',{images:[
@@ -21,12 +27,21 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
   {data:image('B',600,1800),placement:{kind:'end'}}
  ],answerImages:[{data:image('A',1600,600),displayWidth:320}]}),
  q('TABLE','读取实验数据并填写答题表。\n项目 | 数值\n电压 | \\(U_1=3\\)\n电流 | 0.2 A\n电阻 | 15 Ω','原生公式核对：\\(R_0^{\\prime}=\\frac{U_1}{I_1}\\)，\\(R_0=15\\,\\Omega\\)。'),
+ q('FIFTH','观察水瓶琴的瓶口与水位，如图所示。','空气柱振动。',{
+  images:[{data:webp.replace('image/webp','image/png')}],
+  answerImages:[{data:webp}]
+ }),
  q('MANY',Array.from({length:75},(_,i)=>'续页题干'+String(i).padStart(3,'0')+'：根据实验装置分析物理过程，写出物理量之间的关系并说明实验现象。').join('\n'),Array.from({length:65},(_,i)=>'续页答案'+String(i).padStart(3,'0')+'：列出表达式并说明所用的物理规律，核对单位后计算。').join('\n')),
  q('HUGE','不可拆分答题表。\n项目 | 数值\n'+Array.from({length:65},(_,i)=>'实验'+i+' | 待填写').join('\n'))];
  await page.evaluate(qs=>new Promise(resolve=>{const r=indexedDB.open(PhysicsBankWorkspace.current().dbName);r.onsuccess=()=>{const tx=r.result.transaction('questions','readwrite');qs.forEach(q=>tx.objectStore('questions').put(q));tx.oncomplete=()=>{r.result.close();resolve();};};}),items);await page.reload();await page.waitForSelector('[data-add="FLOW"]');
  async function exportCase(ids,layout,name,named=false){
   if(await page.locator('#previewDialog').isVisible())await page.click('#previewCloseBtn');await page.click('#clearBasketBtn');for(const id of ids)await page.locator('[data-add="'+id+'"]').click();
   await page.selectOption('#layout',layout);await page.click('#previewBtn');await page.waitForFunction(()=>document.querySelector('#previewStatus').textContent.includes('采用'));
+  if(ids.at(-1)==='FIFTH'){
+   const figure=page.locator('#printPreview [data-side="front"] [data-question="5"] img');
+   assert.equal(await figure.count(),1);
+   assert.equal(await figure.evaluate(img=>img.naturalWidth),480,'browser decodes legacy media with the wrong MIME label');
+  }
   const overflow=await page.locator('#previewStatus').getAttribute('data-overflow');
   await page.click('#previewExportBtn');await page.waitForSelector('#studentNameDialog[open]');
   if(named){
@@ -84,6 +99,20 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
   'wide and tall automatic images shrink proportionally while a manually set 320 px remains honored');
  const many=await exportCase(['MANY'],'single','overflow-single');assert.equal(many.overflow,'yes');assert.deepEqual([...many.xml.matchAll(/续页题干(\d{3})/g)].map(m=>m[1]),Array.from({length:75},(_,i)=>String(i).padStart(3,'0')));assert.deepEqual([...many.xml.matchAll(/续页答案(\d{3})/g)].map(m=>m[1]),Array.from({length:65},(_,i)=>String(i).padStart(3,'0')));
  const huge=await exportCase(['HUGE'],'double','oversized-table');assert.equal(huge.overflow,'yes');assert.equal((huge.xml.match(/<w:cantSplit\/>/g)||[]).length,73,'66 data rows, 5 feedback rows and 2 feedback keep containers are unsplittable');
+ const fifth=await exportCase(['TABLE','COMPACT','OPTIONS','FLOW','FIFTH'],'double','fifth-picture');
+ const rels=await fifth.zip.file('word/_rels/document.xml.rels').async('string');
+ const pngHeader=Buffer.from('89504e470d0a1a0a','hex');
+ for(const stem of ['观察水瓶琴的瓶口与水位','空气柱振动']){
+  const idx=fifth.xml.indexOf(stem);
+  assert.ok(idx>=0);
+  const following=fifth.xml.slice(idx).split(/<w:sectPr>|<w:tbl>/)[0];
+  const rid=following.match(/<a:blip r:embed="([^"]+)"/)?.[1];
+  assert.ok(rid,stem+'之后存在内嵌图引用');
+  const target=rels.match(new RegExp('Id="'+rid+'"[^>]+Target="([^"]+)"'))?.[1];
+  assert.ok(target?.endsWith('.png'));
+  const bytes=await fifth.zip.file('word/'+target).async('nodebuffer');
+  assert.deepEqual(bytes.subarray(0,8),pngHeader);
+ }
  assert.equal(confirmations,0,'overflow must not introduce a confirmation');assert.deepEqual(errors,[]);
  console.log('PASS: actual native DOCX downloads, continuous block order, option-image keep rules, editable prime/subscript math, single/double overflow exports without confirmation and complete oversized-table rows');console.log('Word fixtures: '+output);
  }finally{await browser.close();server.close();}
