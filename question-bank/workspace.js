@@ -2,6 +2,7 @@
 (function(root){
 'use strict';
 const REGISTRY='PhysicsTrainingBankWorkspaceRegistry',LEGACY='PhysicsTrainingBankV1',PREFIX='PhysicsTrainingBankV1_',OWNER='bank_'+(root.crypto?.randomUUID?.()||Date.now()+'_'+Math.random().toString(16).slice(2));
+const RECENT='xqfx:bank-last-workspace';
 let active=null,activeRelease=null;
 const $=id=>document.getElementById(id);
 const valid=id=>{if(!/^[A-Za-z0-9_-]{1,80}$/.test(String(id||'')))throw Error('工作区编号无效');return String(id)};
@@ -14,11 +15,49 @@ async function list(){const db=await registry();try{return await new Promise((re
 async function get(id){const db=await registry();try{return await new Promise((resolve,reject)=>{const r=db.transaction('workspaces').objectStore('workspaces').get(valid(id));r.onsuccess=()=>resolve(r.result||null);r.onerror=()=>reject(r.error)})}finally{db.close()}}
 async function createWorkspace(meta){const db=await registry();let duplicate=false;try{await new Promise((resolve,reject)=>{const tx=db.transaction('workspaces','readwrite'),store=tx.objectStore('workspaces'),all=store.getAll();all.onsuccess=()=>{if(all.result.some(x=>!x.removed&&!x.legacyArchive&&x.academicYear===meta.academicYear&&x.grade===meta.grade)){duplicate=true;tx.abort();return}store.add(meta)};all.onerror=()=>{try{tx.abort()}catch(_){}};tx.oncomplete=resolve;tx.onabort=tx.onerror=()=>reject(duplicate?Error('该学年和年级的题库已存在，请切换到现有工作区。'):tx.error||Error('创建题库工作区失败'))})}finally{db.close()}return meta}
 async function putMeta(meta,add=false){const db=await registry();try{await new Promise((resolve,reject)=>{const tx=db.transaction('workspaces','readwrite');tx.objectStore('workspaces')[add?'add':'put'](meta);tx.oncomplete=resolve;tx.onabort=tx.onerror=()=>reject(tx.error||Error('保存工作区信息失败'))})}finally{db.close()}return meta}
-function openLegacy(){
- return new Promise(resolve=>{let absent=false;const r=indexedDB.open(LEGACY);r.onupgradeneeded=()=>{absent=true;try{r.transaction.abort()}catch(_){}};r.onerror=()=>resolve(null);r.onsuccess=()=>{if(absent){r.result.close();resolve(null)}else resolve(r.result)}});
+function openExisting(name){
+ return new Promise((resolve,reject)=>{
+  let absent=false;
+  const request=indexedDB.open(name);
+  request.onupgradeneeded=()=>{absent=true;request.transaction.abort();};
+  request.onerror=()=>absent?resolve(null):reject(request.error||Error('无法读取题库'));
+  request.onsuccess=()=>{
+   const db=request.result;
+   db.onversionchange=()=>db.close();
+   resolve(db);
+  };
+ });
+}
+async function readForPractice(id){
+ let meta;
+ if(id===undefined){
+  const workspaces=await list();
+  let recent;
+  try{recent=root.localStorage.getItem(RECENT)}catch(_){}
+  meta=workspaces.find(item=>item.id===recent)||workspaces[0];
+ }else if(id!==null){
+  meta=await get(id);
+  if(!meta||meta.removed)throw Error('此推荐所用的题库已移除，请重新打开推荐窗口后生成。');
+ }
+ const result={id:meta?.id??null,name:meta?.name||'历史题库',questions:[],events:[]};
+ const db=await openExisting(meta?dbName(meta.id):LEGACY);
+ if(!db)return result;
+ try{
+  const stores=['questions','events'].filter(name=>db.objectStoreNames.contains(name));
+  if(stores.length)await new Promise((resolve,reject)=>{
+   const tx=db.transaction(stores,'readonly');
+   for(const name of stores){
+    const request=tx.objectStore(name).getAll();
+    request.onsuccess=()=>{result[name]=request.result;};
+   }
+   tx.oncomplete=resolve;
+   tx.onabort=tx.onerror=()=>reject(tx.error||Error('无法读取推荐题库'));
+  });
+  return result;
+ }finally{db.close();}
 }
 async function migrateLegacy(){
- let old=await openLegacy();if(!old)return null;
+ let old=await openExisting(LEGACY).catch(()=>null);if(!old)return null;
  try{
   const prior=await get('legacy-archive');if(prior?.removed)return null;if(prior?.ready)return prior;
   const stores=Array.from(old.objectStoreNames);if(!stores.includes('questions'))return null;
@@ -68,6 +107,7 @@ async function openWorkspace(id){
   const meta=await get(id);
   if(!meta||meta.removed){release();return null;}
   active=meta;activeRelease=release;
+  try{root.localStorage.setItem(RECENT,meta.id)}catch(_){}
   addToolbar(meta);
   decorateLinks();
   return {id,dbName:dbName(id),meta};
@@ -291,5 +331,5 @@ async function resolve(){
 }
 function current(){if(!active)throw Error('尚未选择题库工作区');return{id:active.id,dbName:dbName(active.id),meta:active}}
 function decorateLinks(){document.querySelectorAll('a[href]').forEach(a=>{try{const u=new URL(a.href,location.href);if(u.origin===location.origin&&u.pathname.includes('/question-bank/')&&/dashboard\.html|index\.html/.test(u.pathname)&&!u.searchParams.has('workspace'))u.searchParams.set('workspace',active?.id||'');if(u.searchParams.get('workspace')==='')u.searchParams.delete('workspace');a.href=u.href}catch(_){}})}
-root.PhysicsBankWorkspace={resolve,current,list,get,dbName,decorateLinks};
+root.PhysicsBankWorkspace={resolve,current,list,get,dbName,decorateLinks,readForPractice};
 })(window);
