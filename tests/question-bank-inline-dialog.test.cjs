@@ -22,9 +22,13 @@ function element(){
  showModal(){this.open=true},close(){this.open=false},focus(){},
  click(){return this.listeners.click?.()},setAttribute(){},scrollIntoView(){}};
 }
-const root={pinyinPro:{pinyin:name=>({张三:['zhang','san'],李言:['li','yan']}[name]||[name])}};
+const root={
+ location:{search:''},
+ AppCore:{storage:{localGet:()=>null},workspaces:{recentKey:'workspace'}},
+ pinyinPro:{pinyin:name=>({张三:['zhang','san'],李言:['li','yan']}[name]||[name])}
+};
 vm.runInNewContext(names,{window:root,console},{timeout:1000});
-const ids=['exportStudentHint','exportStudentName','exportStudentClass','exportStudentMatches',
+const ids=['exportStudentHint','exportStudentName','exportStudentClass','exportStudentMatches','exportStudentToggle',
  'exportStudentError','exportStudentHistory','exportConfirmStudent','exportGenericWord',
  'exportStudentCancel','studentNameDialog'];
 const els=Object.fromEntries(ids.map(id=>[id,element()]));
@@ -38,10 +42,11 @@ const indexedDB={open(){const db={objectStoreNames:{contains(){return true}},tra
  }}}};return tx
  },close(){}};const r={result:db};Promise.resolve().then(()=>r.onsuccess());return r}};
 root.indexedDB=indexedDB;
-vm.runInNewContext(students,{window:root,document,console},{timeout:1000});
+vm.runInNewContext(students,{window:root,document,console,URLSearchParams},{timeout:1000});
 (async()=>{
  await root.StudentPracticeExport.init({getEvents:()=>[],onSelectionChange(){}});
  let pending=root.StudentPracticeExport.promptForExport();
+ await root.StudentPracticeExport.reloadRoster();
  els.exportStudentName.value='zs';
  els.exportStudentName.listeners.input();
  assert.ok(els.exportStudentMatches.children.length);
@@ -51,6 +56,7 @@ vm.runInNewContext(students,{window:root,document,console},{timeout:1000});
  assert.equal(named.student.name,'张三');
  assert.equal(named.student.className,'801');
  pending=root.StudentPracticeExport.promptForExport();
+ await root.StudentPracticeExport.reloadRoster();
  els.exportStudentName.value='王同学';els.exportStudentClass.value='802';
  els.exportStudentName.listeners.input();
  els.exportConfirmStudent.listeners.click();

@@ -32,6 +32,7 @@
 .te-image-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
 .te-image-tools .te-image-paste{background:#eef6fc;color:#234d70;border:1px dashed #86abc9}
 .te-image-tools .te-image-paste:focus-visible{outline:2px solid #286f9f;outline-offset:2px}
+.te-image-grid .te-image-remove{color:#a12622}
 .te-image-paste-status{margin:6px 0 0;color:#234d70;font-size:13px;line-height:1.5}
 .te-image-paste-status:empty{margin:0}
 .te-image-paste-status[data-state="notice"]{color:#8a4b12}

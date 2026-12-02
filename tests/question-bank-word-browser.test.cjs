@@ -9,7 +9,7 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
  const browser=await chromium.launch({executablePath:process.env.CHROME_EXECUTABLE,args:['--no-sandbox','--disable-dev-shm-usage']});
  try{
  const page=await browser.newPage({viewport:{width:1440,height:1100}}),errors=[];let confirmations=0;page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>{confirmations++;return d.accept();});
- await page.goto('http://127.0.0.1:'+server.address().port+'/question-bank/');await page.waitForSelector('.bank-ws-panel');
+ await page.goto('http://127.0.0.1:'+server.address().port+'/question-bank/?scoreWorkspace=word-test&scoreBatch=current');await page.waitForSelector('.bank-ws-panel');
  await page.getByRole('button',{name:'新建学年／年级题库'}).click();
  await page.fill('#bwy','2026—2027');await page.selectOption('#bwg','八年级');
  await page.getByRole('button',{name:'创建并进入'}).click();
@@ -24,12 +24,49 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
  q('MANY',Array.from({length:75},(_,i)=>'续页题干'+String(i).padStart(3,'0')+'：根据实验装置分析物理过程，写出物理量之间的关系并说明实验现象。').join('\n'),Array.from({length:65},(_,i)=>'续页答案'+String(i).padStart(3,'0')+'：列出表达式并说明所用的物理规律，核对单位后计算。').join('\n')),
  q('HUGE','不可拆分答题表。\n项目 | 数值\n'+Array.from({length:65},(_,i)=>'实验'+i+' | 待填写').join('\n'))];
  await page.evaluate(qs=>new Promise(resolve=>{const r=indexedDB.open(PhysicsBankWorkspace.current().dbName);r.onsuccess=()=>{const tx=r.result.transaction('questions','readwrite');qs.forEach(q=>tx.objectStore('questions').put(q));tx.oncomplete=()=>{r.result.close();resolve();};};}),items);await page.reload();await page.waitForSelector('[data-add="FLOW"]');
- async function exportCase(ids,layout,name){
+ async function exportCase(ids,layout,name,named=false){
   if(await page.locator('#previewDialog').isVisible())await page.click('#previewCloseBtn');await page.click('#clearBasketBtn');for(const id of ids)await page.locator('[data-add="'+id+'"]').click();
   await page.selectOption('#layout',layout);await page.click('#previewBtn');await page.waitForFunction(()=>document.querySelector('#previewStatus').textContent.includes('采用'));
   const overflow=await page.locator('#previewStatus').getAttribute('data-overflow');
   await page.click('#previewExportBtn');await page.waitForSelector('#studentNameDialog[open]');
-  const waiting=page.waitForEvent('download');await page.click('#exportGenericWord');const download=await waiting;await download.saveAs(path.join(output,name+'.docx'));
+  if(named){
+   await page.evaluate(()=>new Promise((resolve,reject)=>{
+    const request=indexedDB.open(AppCore.storage.databaseName('word-test'),1);
+    request.onupgradeneeded=()=>request.result.createObjectStore('batches',{keyPath:'key'});
+    request.onsuccess=()=>{
+     const db=request.result,tx=db.transaction('batches','readwrite');
+     tx.objectStore('batches').put({key:'scoreBatches',value:[
+      {id:'current',combinedStudentData:[
+       {name:'蒋雨欣',displayName:'蒋雨欣(a)',class:'801'},
+       {name:'蒋雨欣',displayName:'蒋雨欣(b)',class:'802'}
+      ]},
+      {id:'past',combinedStudentData:[{name:'李晓',class:'801'}]}
+     ]});
+     tx.oncomplete=()=>{db.close();resolve();};
+     tx.onerror=()=>reject(tx.error);
+    };
+    request.onerror=()=>reject(request.error);
+   }));
+   await page.click('#exportStudentCancel');
+   await page.click('#previewExportBtn');
+   await page.click('#exportStudentToggle');
+   const students=page.locator('.export-student-result');
+   await students.nth(1).waitFor();
+   assert.equal(await students.count(),2);
+   for(const keyword of ['蒋雨','jiangyuxin','jyx']){
+    await page.fill('#exportStudentName',keyword);
+    assert.equal(await students.count(),2);
+   }
+   await page.press('#exportStudentName','Enter');
+   await page.getByText('有多名学生匹配，请从名单中按班级点选。').waitFor();
+   await students.filter({hasText:'801'}).click();
+   assert.equal(await page.inputValue('#exportStudentClass'),'801');
+  }
+  const waiting=page.waitForEvent('download');
+  await page.click(named?'#exportConfirmStudent':'#exportGenericWord');
+  const download=await waiting;
+  if(named)assert.match(download.suggestedFilename(),/^801_蒋雨欣/);
+  await download.saveAs(path.join(output,name+'.docx'));
   await page.waitForFunction(()=>document.querySelector('#previewStatus').textContent.includes('Word 已生成：'));
   const message=await page.locator('#previewStatus').innerText();if(overflow==='yes')assert.match(message,/超出 A4.*仍已导出/);
   const zip=await JSZip.loadAsync(fs.readFileSync(path.join(output,name+'.docx'))),xml=await zip.file('word/document.xml').async('string');
@@ -40,7 +77,7 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
  assert.equal((flow.xml.match(/<w:tbl>/g)||[]).length,6,'experimental and feedback tables with single-cell keep containers only');assert.ok(flow.xml.indexOf('题干段9')<flow.xml.indexOf('A. 第一项'));assert.ok(flow.xml.indexOf('A. 第一项')<flow.xml.indexOf('B. 第二项'));
  assert.equal((flow.xml.match(/<w:drawing>/g)||[]).length,2);const optionWidths=[...flow.xml.matchAll(/<wp:extent cx="(\d+)" cy="(\d+)"\/>/g)].map(m=>Number(m[1]));assert.deepEqual(optionWidths,[1728000,1728000],'automatic option images use the compact width');assert.ok(flow.xml.includes('<m:sSubSup>'),'prime remains superscript in native equation');
  const optionParagraph=flow.xml.match(/<w:p>(?:(?!<w:p>)[\s\S])*?A\. 第一项(?:(?!<\/w:p>)[\s\S])*?<\/w:p>/)?.[0];assert.ok(optionParagraph.includes('<w:keepNext/>'));assert.ok(optionParagraph.includes('<w:keepLines/>'));assert.ok(optionParagraph.includes('这一段仍是A项'));
- const compact=await exportCase(['COMPACT'],'single','compact-figures');
+ const compact=await exportCase(['COMPACT'],'single','compact-figures',true);
  const sizes=[...compact.xml.matchAll(/<wp:extent cx="(\d+)" cy="(\d+)"\/>/g)]
   .map(([,w,h])=>[Number(w),Number(h)]);
  assert.deepEqual(sizes,[[2160000,810000],[456000,1368000],[3048000,1143000]],
