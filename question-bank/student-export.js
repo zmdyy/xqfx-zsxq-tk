@@ -1,11 +1,11 @@
 /* 按学生导出：仅在点“导出 Word”时显示姓名弹窗。
- * 按学情工作区读取学生名单，使用全站同一套拼音检索。
+ * 搜索所有已保存的学情学生名单，使用全站同一套拼音检索。
  */
 (function(root){
 'use strict';
 const $=id=>document.getElementById(id);
 let students=[],selected=null,mode='student',eventsReader=()=>[],onSelectionChange=()=>{};
-let activeResolve=null,currentCandidate=null,rosterLoading=null,browsingRoster=false,rosterWorkspaceId=null,scopeId,scopeCount=0;
+let activeResolve=null,currentCandidate=null,rosterLoading=null,browsingRoster=false,manualWorkspaceId=null;
 const clean=x=>String(x||'').trim();
 const linkedScoreWorkspaceId=()=>new URLSearchParams(root.location.search).get('scoreWorkspace');
 const keyOf=e=>[e.scoreWorkspaceId||'',root.StudentNameSearch.normalizeClassName(e.className),e.displayName].join('\u001f');
@@ -33,15 +33,10 @@ function readBatches(id){
  });
 }
 function reloadRoster(){
- if(!rosterLoading){
-   const picker=$('exportStudentWorkspace');
-   picker.disabled=true;
-   rosterLoading=loadRoster().finally(()=>{
-     rosterLoading=null;
-     picker.disabled=false;
-     if($('studentNameDialog').open)renderMatches();
-   });
- }
+ if(!rosterLoading)rosterLoading=loadRoster().finally(()=>{
+   rosterLoading=null;
+   if($('studentNameDialog').open)renderMatches();
+ });
  return rosterLoading;
 }
 async function loadRoster(){
@@ -51,7 +46,7 @@ async function loadRoster(){
  if(link&&linked){
    const url=new URL(link.href);url.searchParams.set('workspace',linked);link.href=url.href;
  }
- const tip=$('exportStudentHint'),picker=$('exportStudentWorkspace');
+ const tip=$('exportStudentHint');
  tip.textContent='正在读取已有成绩批次中的学生姓名…';
  try{
    const registry=root.AppCore.workspaces;
@@ -61,28 +56,17 @@ async function loadRoster(){
      workspaces.push({id:linked,name:'链接的学情工作区'});
    }
    if(workspaces.length===0)workspaces.push({id:null,name:'历史学情名单'});
-   scopeCount=workspaces.length;
-   if(scopeId===undefined)scopeId=linked||'';
-   if(scopeId&&!workspaces.some(workspace=>workspace.id===scopeId))scopeId='';
-   const addOption=(value,label)=>{
-     const option=document.createElement('option');
-     option.value=value;option.textContent=label;
-     picker.appendChild(option);
-   };
-   picker.replaceChildren();
-   addOption('','全部学情工作区');
+   manualWorkspaceId=linked||(workspaces.length===1?workspaces[0].id:null);
    const labelFor=workspace=>[workspace.name,workspace.grade&&
      !workspace.name?.includes(workspace.grade)?workspace.grade:''].filter(Boolean).join(' · ')||workspace.id;
-   for(const workspace of workspaces)if(workspace.id)addOption(workspace.id,labelFor(workspace));
-   picker.value=scopeId;
-   rosterWorkspaceId=scopeId||(scopeCount===1?workspaces[0].id:null);
-   const sources=workspaces.filter(workspace=>!scopeId||workspace.id===scopeId);
-   const lists=await Promise.allSettled(sources.map(async workspace=>{
+   const lists=await Promise.allSettled(workspaces.map(async workspace=>{
      const batches=await readBatches(workspace.id);
-     const batchId=scopeId&&linked===workspace.id?params.get('scoreBatch'):null;
+     const batchId=linked===workspace.id?params.get('scoreBatch'):null;
      const currentBatch=batchId?batches.find(batch=>batch.id===batchId):null;
+     const ordered=batches.slice().reverse().filter(batch=>batch!==currentBatch);
+     if(currentBatch)ordered.unshift(currentBatch);
      const seen=new Set(),all=[];
-     for(const batch of currentBatch?[currentBatch]:batches.slice().reverse()){
+     for(const batch of ordered){
        for(const stu of batch.combinedStudentData||[]){
          if(!stu||(!stu.name&&!stu.displayName))continue;
          const entry=root.StudentNameSearch.indexStudent(stu);
@@ -100,7 +84,7 @@ async function loadRoster(){
    students=lists.flatMap(list=>list.status==='fulfilled'?list.value:[]);
    students.sort((a,b)=>a.className.localeCompare(b.className,'zh-CN')||a.displayName.localeCompare(b.displayName,'zh-CN'));
    tip.textContent=(students.length?'已读取 '+students.length+' 名学生。请核对学情工作区和班级。':
-     '所选范围没有已保存的学生名单。')+
+     '没有读取到已保存的学生名单，可手动填写姓名和班级。')+
      (lists.some(list=>list.status==='rejected')?' 部分学情工作区读取失败。':'');
  }catch(e){
    students=[];
@@ -186,9 +170,8 @@ function chooseManual(name,className){
  const matches=students.filter(x=>x.className===className&&(x.displayName===name||x.rawName===name));
  if(matches.length>1)throw new Error('多个工作区或班级有同名学生，请在名单中点选对应学生。');
  if(matches.length===1)return asSelected(matches[0]);
- if(!scopeId&&scopeCount>1)throw new Error('手动登记前，请先选择学生所属的学情工作区。');
  const index=root.StudentNameSearch.indexStudent({name,displayName:name,class:className});
- index.scoreWorkspaceId=rosterWorkspaceId;
+ index.scoreWorkspaceId=manualWorkspaceId;
  index.studentKey=keyOf(index);
  return asSelected(index);
 }
@@ -210,15 +193,6 @@ function promptForExport(){
  });
 }
 function bindEvents(){
- $('exportStudentWorkspace').addEventListener('change',()=>{
-   scopeId=$('exportStudentWorkspace').value;
-   currentCandidate=null;
-   $('exportStudentClass').value='';
-   $('exportStudentError').hidden=true;
-   void reloadRoster();
-   renderMatches();
-   renderHistory();
- });
  $('exportStudentToggle').addEventListener('click',()=>{
    browsingRoster=$('exportStudentMatches').hidden;
    if(!browsingRoster){

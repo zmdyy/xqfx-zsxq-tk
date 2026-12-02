@@ -75,18 +75,17 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
    await page.click('#previewExportBtn');
    await page.click('#exportStudentToggle');
    const students=page.locator('.export-student-result');
-   await students.nth(1).waitFor();
-   assert.equal(await students.count(),2);
+   await students.nth(4).waitFor();
+   assert.equal(await students.count(),5);
+   assert.equal(await page.locator('#exportStudentWorkspace').count(),0);
    for(const keyword of ['蒋雨','jiangyuxin','jyx']){
     await page.fill('#exportStudentName',keyword);
-    assert.equal(await students.count(),2);
+    assert.equal(await students.count(),3);
    }
    await page.press('#exportStudentName','Enter');
    await page.getByText('有多名学生匹配，请核对工作区和班级后点选。').waitFor();
-   await page.selectOption('#exportStudentWorkspace','');
    await students.filter({hasText:'八年级学情'}).waitFor();
    assert.ok(await students.filter({hasText:'九年级学情'}).count()>0);
-   await page.selectOption('#exportStudentWorkspace','word-eighth');
    for(const keyword of ['周小雨','zhouxiaoyu','zxy']){
     await page.fill('#exportStudentName',keyword);
     await students.filter({hasText:'八年级学情'}).waitFor();
@@ -150,8 +149,6 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
  await page.locator('[data-add="COMPACT"]').click();
  await page.click('#wordBtn');
  await page.waitForSelector('#studentNameDialog[open]');
- await page.waitForFunction(()=>!document.getElementById('exportStudentWorkspace').disabled);
- assert.equal(await page.inputValue('#exportStudentWorkspace'),'');
  await page.fill('#exportStudentName','zxy');
  await page.locator('.export-student-result').filter({hasText:'八年级学情'}).waitFor();
  await page.click('#exportStudentCancel');
