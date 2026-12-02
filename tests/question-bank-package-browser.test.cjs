@@ -65,8 +65,16 @@ const q=(id,stem)=>({id,stem,answer:'原答案',source:'资源校验样例.docx'
  });
  for(const width of [1920,1050]){
   await page.setViewportSize({width,height:1080});
-  assert.ok(await page.locator('.paper-actions').evaluate(el=>
-   el.getBoundingClientRect().left>el.previousElementSibling.getBoundingClientRect().right));
+  const dock=await page.locator('.paper-actions').evaluate(el=>{
+   const rect=el.getBoundingClientRect(),panel=document.querySelector('.bank-query-panel').getBoundingClientRect();
+   const sidebar=el.previousElementSibling.getBoundingClientRect();
+   return {outside:rect.left>=panel.right+23,occupiesContent:Math.abs(panel.right-sidebar.right)>1,
+    position:getComputedStyle(el).position,bounded:rect.right<=document.documentElement.clientWidth,
+    buttonColors:new Set([...el.querySelectorAll('button')].map(button=>getComputedStyle(button).backgroundColor)).size};
+  });
+  assert.ok(!dock.occupiesContent&&dock.bounded&&dock.buttonColors===3,JSON.stringify(dock));
+  assert.equal(dock.position,width===1920?'sticky':'fixed');
+  if(width===1920)assert.ok(dock.outside);
   const closed=await workspaceBounds();
   assert.ok(Math.abs(closed.leftBottom-closed.rightBottom)<=1&&closed.scrollable,JSON.stringify(closed));
   await page.locator('.usage-section>summary').click();
@@ -75,7 +83,7 @@ const q=(id,stem)=>({id,stem,answer:'原答案',source:'资源校验样例.docx'
     &&opened.scrollable,JSON.stringify(opened));
   await page.locator('.usage-section>summary').click();
  }
- await page.setViewportSize({width:1440,height:550});
+ await page.setViewportSize({width:1920,height:550});
  const actions=page.getByRole('region',{name:'试卷操作'});
  const scrollActions=offset=>page.evaluate(offset=>{
   const workspace=document.querySelector('.workspace');
