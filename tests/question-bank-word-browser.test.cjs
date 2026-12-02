@@ -45,23 +45,32 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
   const overflow=await page.locator('#previewStatus').getAttribute('data-overflow');
   await page.click('#previewExportBtn');await page.waitForSelector('#studentNameDialog[open]');
   if(named){
-   await page.evaluate(()=>new Promise((resolve,reject)=>{
-    const request=indexedDB.open(AppCore.storage.databaseName('word-test'),1);
-    request.onupgradeneeded=()=>request.result.createObjectStore('batches',{keyPath:'key'});
-    request.onsuccess=()=>{
-     const db=request.result,tx=db.transaction('batches','readwrite');
-     tx.objectStore('batches').put({key:'scoreBatches',value:[
-      {id:'current',combinedStudentData:[
-       {name:'蒋雨欣',displayName:'蒋雨欣(a)',class:'801'},
-       {name:'蒋雨欣',displayName:'蒋雨欣(b)',class:'802'}
-      ]},
-      {id:'past',combinedStudentData:[{name:'李晓',class:'801'}]}
-     ]});
-     tx.oncomplete=()=>{db.close();resolve();};
-     tx.onerror=()=>reject(tx.error);
-    };
-    request.onerror=()=>reject(request.error);
-   }));
+   await page.evaluate(async()=>{
+    const writeBatches=(id,value)=>new Promise((resolve,reject)=>{
+     const request=indexedDB.open(AppCore.storage.databaseName(id),1);
+     request.onupgradeneeded=()=>request.result.createObjectStore('batches',{keyPath:'key'});
+     request.onsuccess=()=>{
+      const db=request.result,tx=db.transaction('batches','readwrite');
+      tx.objectStore('batches').put({key:'scoreBatches',value});
+      tx.oncomplete=()=>{db.close();resolve();};
+      tx.onerror=()=>{db.close();reject(tx.error);};
+     };
+     request.onerror=()=>reject(request.error);
+    });
+    await AppCore.workspaces.create({id:'word-eighth',name:'八年级学情',grade:'八年级'});
+    await AppCore.workspaces.create({id:'word-test',name:'九年级学情',grade:'九年级'});
+    AppCore.storage.localSet(AppCore.workspaces.recentKey,'word-test');
+    await writeBatches('word-test',[
+     {id:'current',combinedStudentData:[
+      {name:'蒋雨欣',displayName:'蒋雨欣(a)',class:'801'},
+      {name:'蒋雨欣',displayName:'蒋雨欣(b)',class:'802'}
+     ]},
+     {id:'past',combinedStudentData:[{name:'李晓',class:'801'}]}
+    ]);
+    await writeBatches('word-eighth',[
+     {id:'current',combinedStudentData:[{name:'周小雨',class:'801'},{name:'蒋雨欣',class:'801'}]}
+    ]);
+   });
    await page.click('#exportStudentCancel');
    await page.click('#previewExportBtn');
    await page.click('#exportStudentToggle');
@@ -73,16 +82,37 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
     assert.equal(await students.count(),2);
    }
    await page.press('#exportStudentName','Enter');
-   await page.getByText('有多名学生匹配，请从名单中按班级点选。').waitFor();
+   await page.getByText('有多名学生匹配，请核对工作区和班级后点选。').waitFor();
+   await page.selectOption('#exportStudentWorkspace','');
+   await students.filter({hasText:'八年级学情'}).waitFor();
+   assert.ok(await students.filter({hasText:'九年级学情'}).count()>0);
+   await page.selectOption('#exportStudentWorkspace','word-eighth');
+   for(const keyword of ['周小雨','zhouxiaoyu','zxy']){
+    await page.fill('#exportStudentName',keyword);
+    await students.filter({hasText:'八年级学情'}).waitFor();
+    assert.equal(await students.count(),1);
+   }
    await students.filter({hasText:'801'}).click();
    assert.equal(await page.inputValue('#exportStudentClass'),'801');
   }
   const waiting=page.waitForEvent('download');
   await page.click(named?'#exportConfirmStudent':'#exportGenericWord');
   const download=await waiting;
-  if(named)assert.match(download.suggestedFilename(),/^801_蒋雨欣/);
+  if(named)assert.match(download.suggestedFilename(),/^801_周小雨/);
   await download.saveAs(path.join(output,name+'.docx'));
   await page.waitForFunction(()=>document.querySelector('#previewStatus').textContent.includes('Word 已生成：'));
+  if(named){
+   const records=await page.evaluate(()=>new Promise((resolve,reject)=>{
+    const request=indexedDB.open(PhysicsBankWorkspace.current().dbName);
+    request.onerror=()=>reject(request.error);
+    request.onsuccess=()=>{
+     const db=request.result,get=db.transaction('events').objectStore('events').getAll();
+     get.onsuccess=()=>{db.close();resolve(get.result);};
+     get.onerror=()=>{db.close();reject(get.error);};
+    };
+   }));
+   assert.ok(records.some(record=>record.student?.name==='周小雨'&&record.scoreWorkspaceId==='word-eighth'));
+  }
   const message=await page.locator('#previewStatus').innerText();if(overflow==='yes')assert.match(message,/超出 A4.*仍已导出/);
   const zip=await JSZip.loadAsync(fs.readFileSync(path.join(output,name+'.docx'))),xml=await zip.file('word/document.xml').async('string');
   assert.equal((xml.match(/<w:cols w:num="2"/g)||[]).length,layout==='double'?2:0);assert.ok(zip.file('word/footer1.xml'));assert.ok(!xml.includes('altChunk'));assert.ok(!xml.includes('w:trHeight'));
@@ -113,6 +143,18 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
   const bytes=await fifth.zip.file('word/'+target).async('nodebuffer');
   assert.deepEqual(bytes.subarray(0,8),pngHeader);
  }
+ const directBank=new URL(page.url());
+ directBank.searchParams.delete('scoreWorkspace');
+ directBank.searchParams.delete('scoreBatch');
+ await page.goto(directBank.href);
+ await page.locator('[data-add="COMPACT"]').click();
+ await page.click('#wordBtn');
+ await page.waitForSelector('#studentNameDialog[open]');
+ await page.waitForFunction(()=>!document.getElementById('exportStudentWorkspace').disabled);
+ assert.equal(await page.inputValue('#exportStudentWorkspace'),'');
+ await page.fill('#exportStudentName','zxy');
+ await page.locator('.export-student-result').filter({hasText:'八年级学情'}).waitFor();
+ await page.click('#exportStudentCancel');
  assert.equal(confirmations,0,'overflow must not introduce a confirmation');assert.deepEqual(errors,[]);
  console.log('PASS: actual native DOCX downloads, continuous block order, option-image keep rules, editable prime/subscript math, single/double overflow exports without confirmation and complete oversized-table rows');console.log('Word fixtures: '+output);
  }finally{await browser.close();server.close();}

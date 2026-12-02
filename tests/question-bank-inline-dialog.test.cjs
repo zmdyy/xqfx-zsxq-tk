@@ -24,11 +24,11 @@ function element(){
 }
 const root={
  location:{search:'?scoreWorkspace=eighth'},
- AppCore:{storage:{localGet:()=>null,databaseName:id=>id},workspaces:{recentKey:'workspace'}},
+ AppCore:{storage:{localGet:()=>null,databaseName:id=>id},workspaces:{list:async()=>[{id:'eighth',name:'八年级'}]}},
  pinyinPro:{pinyin:name=>({张三:['zhang','san'],李言:['li','yan']}[name]||[name])}
 };
 vm.runInNewContext(names,{window:root,console},{timeout:1000});
-const ids=['exportStudentHint','exportStudentName','exportStudentClass','exportStudentMatches','exportStudentToggle',
+const ids=['exportStudentHint','exportStudentWorkspace','exportStudentName','exportStudentClass','exportStudentMatches','exportStudentToggle',
  'exportStudentError','exportStudentHistory','exportConfirmStudent','exportGenericWord',
  'exportStudentCancel','studentNameDialog'];
 const els=Object.fromEntries(ids.map(id=>[id,element()]));

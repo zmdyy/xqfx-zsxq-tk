@@ -1,11 +1,11 @@
 /* 按学生导出：仅在点“导出 Word”时显示姓名弹窗。
- * 学生名单读取当前学情工作区，使用全站同一套拼音检索。
+ * 按学情工作区读取学生名单，使用全站同一套拼音检索。
  */
 (function(root){
 'use strict';
 const $=id=>document.getElementById(id);
 let students=[],selected=null,mode='student',eventsReader=()=>[],onSelectionChange=()=>{};
-let activeResolve=null,currentCandidate=null,rosterLoading=null,browsingRoster=false,rosterWorkspaceId=null;
+let activeResolve=null,currentCandidate=null,rosterLoading=null,browsingRoster=false,rosterWorkspaceId=null,scopeId,scopeCount=0;
 const clean=x=>String(x||'').trim();
 const linkedScoreWorkspaceId=()=>new URLSearchParams(root.location.search).get('scoreWorkspace');
 const keyOf=e=>[e.scoreWorkspaceId||'',root.StudentNameSearch.normalizeClassName(e.className),e.displayName].join('\u001f');
@@ -33,47 +33,78 @@ function readBatches(id){
  });
 }
 function reloadRoster(){
- if(!rosterLoading)rosterLoading=loadRoster().finally(()=>{
-   rosterLoading=null;
-   if($('studentNameDialog').open)renderMatches();
- });
+ if(!rosterLoading){
+   const picker=$('exportStudentWorkspace');
+   picker.disabled=true;
+   rosterLoading=loadRoster().finally(()=>{
+     rosterLoading=null;
+     picker.disabled=false;
+     if($('studentNameDialog').open)renderMatches();
+   });
+ }
  return rosterLoading;
 }
 async function loadRoster(){
  const params=new URLSearchParams(root.location.search);
- const scoreWorkspace=params.get('scoreWorkspace');
- rosterWorkspaceId=scoreWorkspace||root.AppCore.storage.localGet(root.AppCore.workspaces.recentKey)||null;
- if(scoreWorkspace){
-   const link=$('backToScoreDashboard');
-   if(link){const url=new URL(link.href);url.searchParams.set('workspace',scoreWorkspace);link.href=url.href;}
+ const linked=params.get('scoreWorkspace');
+ const link=$('backToScoreDashboard');
+ if(link&&linked){
+   const url=new URL(link.href);url.searchParams.set('workspace',linked);link.href=url.href;
  }
- const tip=$('exportStudentHint');
- if(tip)tip.textContent='正在读取已有成绩批次中的学生姓名…';
+ const tip=$('exportStudentHint'),picker=$('exportStudentWorkspace');
+ tip.textContent='正在读取已有成绩批次中的学生姓名…';
  try{
-   const batches=await readBatches(rosterWorkspaceId),seen=new Set(),all=[];
-   const workspace=rosterWorkspaceId?await root.AppCore.workspaces.get?.(rosterWorkspaceId)?.catch(()=>null):null;
-   const scopeLabel=workspace?.name||'';
-   const batchId=params.get('scoreBatch');
-   const currentBatch=batchId?batches.find(batch=>batch.id===batchId):null;
-   const rosterBatches=currentBatch?[currentBatch]:batches.slice().reverse();
-   for(const batch of rosterBatches){
-     for(const stu of batch.combinedStudentData||[]){
-       if(!stu||(!stu.name&&!stu.displayName))continue;
-       const entry=root.StudentNameSearch.indexStudent(stu);
-       if(!entry.displayName)continue;
-       entry.scoreWorkspaceId=rosterWorkspaceId;
-       entry.studentKey=keyOf(entry);
-       if(seen.has(entry.studentKey))continue;
-       seen.add(entry.studentKey);all.push(entry);
-     }
+   const registry=root.AppCore.workspaces;
+   const workspaces=await registry.list();
+   // Also support an explicitly linked database whose registry metadata is unavailable.
+   if(linked&&!workspaces.some(workspace=>workspace.id===linked)){
+     workspaces.push({id:linked,name:'链接的学情工作区'});
    }
-   students=all.sort((a,b)=>a.className.localeCompare(b.className,'zh-CN')||a.displayName.localeCompare(b.displayName,'zh-CN'));
-   if(tip)tip.textContent=students.length
-     ?[scopeLabel,currentBatch?'当前考试':'',students.length+' 名学生'].filter(Boolean).join(' · ')+'。请按班级点选学生。'
-     :'未读取到成绩批次中的学生。可以直接填写姓名及班级后导出。';
+   if(workspaces.length===0)workspaces.push({id:null,name:'历史学情名单'});
+   scopeCount=workspaces.length;
+   if(scopeId===undefined)scopeId=linked||'';
+   if(scopeId&&!workspaces.some(workspace=>workspace.id===scopeId))scopeId='';
+   const addOption=(value,label)=>{
+     const option=document.createElement('option');
+     option.value=value;option.textContent=label;
+     picker.appendChild(option);
+   };
+   picker.replaceChildren();
+   addOption('','全部学情工作区');
+   const labelFor=workspace=>[workspace.name,workspace.grade&&
+     !workspace.name?.includes(workspace.grade)?workspace.grade:''].filter(Boolean).join(' · ')||workspace.id;
+   for(const workspace of workspaces)if(workspace.id)addOption(workspace.id,labelFor(workspace));
+   picker.value=scopeId;
+   rosterWorkspaceId=scopeId||(scopeCount===1?workspaces[0].id:null);
+   const sources=workspaces.filter(workspace=>!scopeId||workspace.id===scopeId);
+   const lists=await Promise.allSettled(sources.map(async workspace=>{
+     const batches=await readBatches(workspace.id);
+     const batchId=scopeId&&linked===workspace.id?params.get('scoreBatch'):null;
+     const currentBatch=batchId?batches.find(batch=>batch.id===batchId):null;
+     const seen=new Set(),all=[];
+     for(const batch of currentBatch?[currentBatch]:batches.slice().reverse()){
+       for(const stu of batch.combinedStudentData||[]){
+         if(!stu||(!stu.name&&!stu.displayName))continue;
+         const entry=root.StudentNameSearch.indexStudent(stu);
+         if(!entry.displayName)continue;
+         entry.scoreWorkspaceId=workspace.id;
+         entry.workspaceLabel=labelFor(workspace);
+         entry.studentKey=keyOf(entry);
+         if(seen.has(entry.studentKey))continue;
+         seen.add(entry.studentKey);all.push(entry);
+       }
+     }
+     return all;
+   }));
+   if(lists.every(list=>list.status==='rejected'))throw lists[0].reason;
+   students=lists.flatMap(list=>list.status==='fulfilled'?list.value:[]);
+   students.sort((a,b)=>a.className.localeCompare(b.className,'zh-CN')||a.displayName.localeCompare(b.displayName,'zh-CN'));
+   tip.textContent=(students.length?'已读取 '+students.length+' 名学生。请核对学情工作区和班级。':
+     '所选范围没有已保存的学生名单。')+
+     (lists.some(list=>list.status==='rejected')?' 部分学情工作区读取失败。':'');
  }catch(e){
    students=[];
-   if(tip)tip.textContent='学生名单暂不可读取（'+e.message+'），可以手动填写姓名和班级导出。';
+   tip.textContent='学生名单暂不可读取（'+e.message+'）。';
  }
  return students;
 }
@@ -130,7 +161,7 @@ function renderMatches(){
    const button=document.createElement('button');button.type='button';button.className='export-student-result';
    if(currentCandidate?.studentKey===entry.studentKey)button.classList.add('active');
    const n=document.createElement('b');n.textContent=entry.displayName;
-   const detail=document.createElement('span');detail.textContent=(entry.className||'班级未填写')+' · '+(entry.initials||entry.fullPinyin||'');
+   const detail=document.createElement('span');detail.textContent=[entry.workspaceLabel,entry.className||'班级未填写',entry.initials||entry.fullPinyin].filter(Boolean).join(' · ');
    button.append(n,detail);
    button.addEventListener('click',()=>{setCandidate(entry);$('exportStudentError').hidden=true});
    panel.appendChild(button);
@@ -152,8 +183,10 @@ function chooseManual(name,className){
  if(/^[a-z\s]+$/i.test(name)&&searchRoster(name,5).length){
    throw new Error('已找到匹配的学生，请从上方名单选择，避免把拼音误当作新姓名。');
  }
- const exist=students.find(x=>x.className===className&&(x.displayName===name||x.rawName===name));
- if(exist)return asSelected(exist);
+ const matches=students.filter(x=>x.className===className&&(x.displayName===name||x.rawName===name));
+ if(matches.length>1)throw new Error('多个工作区或班级有同名学生，请在名单中点选对应学生。');
+ if(matches.length===1)return asSelected(matches[0]);
+ if(!scopeId&&scopeCount>1)throw new Error('手动登记前，请先选择学生所属的学情工作区。');
  const index=root.StudentNameSearch.indexStudent({name,displayName:name,class:className});
  index.scoreWorkspaceId=rosterWorkspaceId;
  index.studentKey=keyOf(index);
@@ -166,7 +199,7 @@ function promptForExport(){
  currentCandidate=null;
  browsingRoster=false;
  input.value='';
- classInput.value=selected?.className||'';
+ classInput.value='';
  renderMatches();
  const history=$('exportStudentHistory');if(history)history.replaceChildren();
  void reloadRoster();
@@ -177,6 +210,15 @@ function promptForExport(){
  });
 }
 function bindEvents(){
+ $('exportStudentWorkspace').addEventListener('change',()=>{
+   scopeId=$('exportStudentWorkspace').value;
+   currentCandidate=null;
+   $('exportStudentClass').value='';
+   $('exportStudentError').hidden=true;
+   void reloadRoster();
+   renderMatches();
+   renderHistory();
+ });
  $('exportStudentToggle').addEventListener('click',()=>{
    browsingRoster=$('exportStudentMatches').hidden;
    if(!browsingRoster){
@@ -199,7 +241,7 @@ function bindEvents(){
    const exact=found.filter(entry=>entry.normalizedDisplay===keyword||entry.normalizedRaw===keyword);
    const matches=exact.length?exact:found;
    if(matches.length===1){setCandidate(matches[0]);return}
-   if(matches.length>1){error('有多名学生匹配，请从名单中按班级点选。');return}
+   if(matches.length>1){error('有多名学生匹配，请核对工作区和班级后点选。');return}
    $('exportConfirmStudent').click();
  });
  $('exportStudentClass').addEventListener('input',()=>{

@@ -107,8 +107,8 @@
 .student-name-dialog h2{font-size:20px;margin:0 0 9px}
 .student-name-dialog>.hint{font-size:12px;line-height:1.7;margin:0 0 16px;color:#718397}
 .student-name-dialog>label{display:block;margin:14px 0 6px;font-size:13px;font-weight:700}
-.student-name-dialog input{display:block;width:100%;border:1px solid #b9ccdd;border-radius:8px;padding:10px 12px;height:42px;background:#fff}
-.student-name-dialog input:focus{outline:2px solid #97c8e6;border-color:#2679a8}
+.student-name-dialog input,.student-name-dialog select{display:block;width:100%;border:1px solid #b9ccdd;border-radius:8px;padding:10px 12px;height:42px;background:#fff}
+.student-name-dialog input:focus,.student-name-dialog select:focus{outline:2px solid #97c8e6;border-color:#2679a8}
 .export-student-search{display:flex;align-items:stretch;gap:6px}
 .export-student-search input{flex:1;min-width:0}
 .export-student-search button{flex:none;min-width:40px;padding:8px}
