@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>题库 · 学情可视化</title>
 <link rel="stylesheet" href="./teacher-editor.css?v=remove-picture">
-<link rel="stylesheet" href="./style.css?v=all-student-rosters">
+<link rel="stylesheet" href="./style.css?v=sticky-paper-actions">
 <link rel="stylesheet" href="./quality-review.css?v=duplicate-layout">
 <script src="../jszip.min.js"></script>
 <script src="./workspace.js?v=shared-practice"></script>
@@ -172,20 +172,18 @@
   </fieldset>
   <label class="print-feedback-setting"><input type="checkbox" id="feedback" checked> 附学生反馈表格</label>
   <div id="layoutDecision" class="layout-decision" aria-live="polite">当前为自动排版：预览时按正反面内容检查，并选择适合的一栏或两栏。</div>
-  <p class="print-setting-hint">自动排版先尝试单栏，若 A4 超出则尝试双栏；超出时会提示，仍可导出 Word，并在 Word 中调整分页。</p>
-  <div class="print-action-primary">
-    <button id="previewBtn" type="button">预览 A4</button>
-    <button id="wordBtn" type="button" class="primary">导出 Word</button>
-  </div>
-  <a id="wordDownloadLink" class="button primary" style="display:none" download>保存已生成的 Word</a>
   <div class="print-action-secondary">
     <button id="assignBtn" type="button" class="muted">确认实际布置</button>
-    <button id="clearBasketBtn" type="button" class="muted">清空试题篮</button>
   </div>
-  <p class="print-setting-hint">导出 Word 时弹出学生姓名选择；不填姓名也可选择通用练习。生成记录与实际布置记录分开保存。</p>
 </section>
 <details class="usage-section workflow-section"><summary>实际布置历史 <span>点击展开</span></summary><div id="usageSummary" class="history"></div><button id="backupHistoryBtn" class="muted">备份记录</button></details>
 </aside>
+<section class="paper-actions" aria-label="试卷操作">
+  <button id="previewBtn" type="button">预览 A4</button>
+  <button id="wordBtn" type="button" class="primary">导出 Word</button>
+  <button id="clearBasketBtn" type="button" class="muted">清空试题篮</button>
+  <a id="wordDownloadLink" class="button primary" style="display:none" download>保存已生成的 Word</a>
+</section>
 </div>
 </main>
 </div>
