@@ -34,6 +34,12 @@ const manual=P.placementChoices(pictured.stem).find(choice=>choice.value.kind===
 const corrected=P.itemBlocks({...pictured,imageDetails:[{placement:manual}]},3);
 assert.equal(corrected.find(b=>b.kind==='table').cellImages['1:2'][0].src,'1');
 assert.deepEqual(corrected.filter(b=>b.kind==='image').flatMap(b=>b.images.map(im=>im.src)),['2','3']);
-assert.equal(P.prefersSingleColumn(pictured),true);
+const compactPhotos=P.itemBlocks({...combined,stem:combined.stem.replace('如图所示，',''),images:['1','2','3','4']},
+ 3,false,{layout:'double',compactFigures:true});
+assert.deepEqual(compactPhotos.filter(block=>block.kind==='picture-options').map(block=>block.choices.length),[2,2]);
+const fits=(width,height,compactFigures,displayWidth)=>P.fitPicture({displayWidth},{w:width,h:height},242,140,false,compactFigures);
+assert.ok(fits(420,460,true).h<fits(420,460,false).h);
+assert.ok(fits(780,250,true).w>=fits(780,250,false).w);
+assert.deepEqual(fits(420,460,true,100),fits(420,460,false,100));
 assert.equal(P.itemBlocks({id:'E',stem:'仅题干',answer:'',images:[]},1,true)[0].text,'答案待核对');
 console.log('PASS: paragraph/option/table blocks, math protection, original question number stripping, explicit option-image bindings and conservative unbound option groups');
