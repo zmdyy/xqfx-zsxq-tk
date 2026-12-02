@@ -5,7 +5,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 let students=[],selected=null,mode='student',eventsReader=()=>[],onSelectionChange=()=>{};
-let activeResolve=null,currentCandidate=null,loaded=false;
+let activeResolve=null,currentCandidate=null,rosterLoading=null,browsingRoster=false;
 const clean=x=>String(x||'').trim();
 const keyOf=e=>[root.StudentNameSearch?.normalizeClassName(e.className)||e.className,e.displayName].join('\u001f');
 function readBatches(){
@@ -33,8 +33,16 @@ function readBatches(){
    };
  });
 }
-async function reloadRoster(){
- const scoreWorkspace=new URLSearchParams(root.location.search).get('scoreWorkspace');
+function reloadRoster(){
+ if(!rosterLoading)rosterLoading=loadRoster().finally(()=>{
+   rosterLoading=null;
+   if($('studentNameDialog').open)renderMatches();
+ });
+ return rosterLoading;
+}
+async function loadRoster(){
+ const params=new URLSearchParams(root.location.search);
+ const scoreWorkspace=params.get('scoreWorkspace');
  if(scoreWorkspace){
    const link=$('backToScoreDashboard');
    if(link){const url=new URL(link.href);url.searchParams.set('workspace',scoreWorkspace);link.href=url.href;}
@@ -43,7 +51,10 @@ async function reloadRoster(){
  if(tip)tip.textContent='正在读取已有成绩批次中的学生姓名…';
  try{
    const batches=await readBatches(),seen=new Set(),all=[];
-   for(const batch of batches.slice().reverse()){
+   const batchId=params.get('scoreBatch');
+   const currentBatch=batchId?batches.find(batch=>batch.id===batchId):null;
+   const rosterBatches=currentBatch?[currentBatch]:batches.slice().reverse();
+   for(const batch of rosterBatches){
      for(const stu of batch.combinedStudentData||[]){
        if(!stu||(!stu.name&&!stu.displayName))continue;
        const entry=root.StudentNameSearch.indexStudent(stu);
@@ -54,12 +65,11 @@ async function reloadRoster(){
      }
    }
    students=all.sort((a,b)=>a.className.localeCompare(b.className,'zh-CN')||a.displayName.localeCompare(b.displayName,'zh-CN'));
-   loaded=true;
    if(tip)tip.textContent=students.length
-     ?'已关联 '+students.length+' 名学生。点击匹配结果可避免重名误选；没有找到的学生可手动填写姓名与班级。'
+     ?(currentBatch?'当前考试':'已关联')+' '+students.length+' 名学生。请点选匹配结果，可按班级区分重名学生。'
      :'未读取到成绩批次中的学生。可以直接填写姓名及班级后导出。';
  }catch(e){
-   students=[];loaded=true;
+   students=[];
    if(tip)tip.textContent='学生名单暂不可读取（'+e.message+'），可以手动填写姓名和班级导出。';
  }
  return students;
@@ -92,6 +102,7 @@ function renderHistory(){
 }
 function setCandidate(entry){
  currentCandidate=entry;
+ browsingRoster=false;
  $('exportStudentName').value=entry.displayName;
  $('exportStudentClass').value=entry.className;
  renderMatches();
@@ -99,13 +110,15 @@ function setCandidate(entry){
 }
 function renderMatches(){
  const input=clean($('exportStudentName').value),panel=$('exportStudentMatches');
+ const toggle=$('exportStudentToggle');
  panel.replaceChildren();
- if(!input){panel.hidden=true;return}
- const found=searchRoster(input,12);
- panel.hidden=false;
+ panel.hidden=!input&&!browsingRoster;
+ toggle.setAttribute('aria-expanded',String(!panel.hidden));
+ if(panel.hidden)return;
+ const found=rosterLoading?[]:browsingRoster?students:searchRoster(input,20);
  if(!found.length){
    const message=document.createElement('p');message.className='student-empty-result';
-   message.textContent='名单中无匹配，确认姓名和班级后可手动登记。';
+   message.textContent=rosterLoading?'正在读取学生名单…':'名单中无匹配，确认姓名和班级后可手动登记。';
    panel.appendChild(message);
    return;
  }
@@ -146,12 +159,12 @@ function promptForExport(){
  const dialog=$('studentNameDialog'),input=$('exportStudentName'),classInput=$('exportStudentClass');
  $('exportStudentError').hidden=true;
  currentCandidate=null;
+ browsingRoster=false;
  input.value='';
  classInput.value=selected?.className||'';
- $('exportStudentMatches').replaceChildren();
- $('exportStudentMatches').hidden=true;
+ renderMatches();
  const history=$('exportStudentHistory');if(history)history.replaceChildren();
- if(!loaded)reloadRoster();
+ void reloadRoster();
  return new Promise(resolve=>{
    activeResolve=resolve;
    dialog.showModal();
@@ -159,15 +172,29 @@ function promptForExport(){
  });
 }
 function bindEvents(){
+ $('exportStudentToggle').addEventListener('click',()=>{
+   browsingRoster=$('exportStudentMatches').hidden;
+   if(!browsingRoster){
+     $('exportStudentMatches').hidden=true;
+     $('exportStudentToggle').setAttribute('aria-expanded','false');
+   }else renderMatches();
+   $('exportStudentName').focus();
+ });
  $('exportStudentName').addEventListener('input',()=>{
    currentCandidate=null;
+   browsingRoster=false;
    $('exportStudentError').hidden=true;renderMatches();renderHistory();
  });
  $('exportStudentName').addEventListener('keydown',e=>{
-   if(e.key!=='Enter')return;
+   if(e.key!=='Enter'||e.isComposing)return;
    e.preventDefault();
-   const found=searchRoster($('exportStudentName').value,3);
-   if(found.length===1){setCandidate(found[0]);return}
+   if(rosterLoading){error('正在读取学生名单，请稍候。');return}
+   const input=$('exportStudentName').value,found=searchRoster(input,20);
+   const keyword=root.StudentNameSearch.normalizeSearchKeyword(input);
+   const exact=found.filter(entry=>entry.normalizedDisplay===keyword||entry.normalizedRaw===keyword);
+   const matches=exact.length?exact:found;
+   if(matches.length===1){setCandidate(matches[0]);return}
+   if(matches.length>1){error('有多名学生匹配，请从名单中按班级点选。');return}
    $('exportConfirmStudent').click();
  });
  $('exportStudentClass').addEventListener('input',()=>{
@@ -180,6 +207,7 @@ function bindEvents(){
  });
  $('exportConfirmStudent').addEventListener('click',()=>{
    try{
+     if(rosterLoading)throw new Error('正在读取学生名单，请稍候。');
      const student=currentCandidate
        ?asSelected(currentCandidate)
        :chooseManual($('exportStudentName').value,$('exportStudentClass').value);

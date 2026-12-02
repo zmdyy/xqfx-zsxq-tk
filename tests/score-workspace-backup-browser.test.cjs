@@ -75,6 +75,7 @@ async function confirmRemoval(page){
    DataPool.batches=[{id:'existing',label:'八年级月考',combinedStudentData:[],allSubjectHeaders:[]}];
    DataPool.currentBatchId='existing';
    await persistBatches();
+   updateBatchInfoBars();
    await AppCore.storage.write('seating_classes_v3',['08班']);
    AppCore.storage.workspaceLocalSet('seating_last_class_v3','08班');
   });
@@ -91,6 +92,7 @@ async function confirmRemoval(page){
   await duplicate.waitForSelector('.workspace-lock-note');
   await duplicate.close();
   assert.match(await page.locator('#scoreToolsRow a').getAttribute('href'),/scoreWorkspace=eighth/);
+  assert.match(await page.locator('#scoreToolsRow a').getAttribute('href'),/scoreBatch=existing/);
 
   await page.locator('.system-backup-tools input').setInputFiles({
    name:'xqks-s.zip',mimeType:'application/zip',buffer:await sourceZip()

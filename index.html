@@ -2776,6 +2776,13 @@ function switchTab(tabId) {
 
 function updateBatchInfoBars() {
     const batch = DataPool.getCurrentBatch();
+    const bankLink = document.querySelector('#scoreToolsRow a[href*="question-bank/index.html"][href*="scoreWorkspace="]');
+    if (bankLink) {
+        const url = new URL(bankLink.href);
+        if (batch) url.searchParams.set('scoreBatch', batch.id);
+        else url.searchParams.delete('scoreBatch');
+        bankLink.href = url.href;
+    }
     const label = batch ? batch.label : (combinedStudentData.length ? '未保存批次' : '无数据');
     const count = combinedStudentData.length || 0;
     const countStr = count ? `（${count} 名学生）` : '';

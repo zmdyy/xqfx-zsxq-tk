@@ -34,7 +34,7 @@ function updateView(){
  dialog.querySelector('[data-action="preview"]').textContent=viewMode==='read'?'返回编辑':'阅读预览';
  dialog.querySelectorAll('.te-toolbar button,.te-issue [data-action="accept"],.te-issue [data-action="acceptSame"],.te-issue [data-action="correct"]').forEach(b=>b.disabled=saveBusy||!editable||(b.dataset.action==='acceptSame'&&issues[issueIndex]?.needsSource));
  $('tePalette').inert=!editable;
- dialog.querySelectorAll('[data-image-replace],[data-image-add],[data-image-width],[data-image-placement],[data-image-paste]').forEach(n=>n.disabled=!editable);
+ dialog.querySelectorAll('[data-image-replace],[data-image-add],[data-image-width],[data-image-placement],[data-image-paste],[data-image-remove]').forEach(n=>n.disabled=!editable);
  dialog.querySelectorAll('.te-issue [data-action="issuePrev"],.te-issue [data-action="issueNext"]').forEach(b=>b.disabled=saveBusy||!issues.length);
  paintHighlights();
 }
@@ -134,6 +134,7 @@ function images(key){
   return '<div><img alt="'+name+(i+1)+'" src="'+E(mediaSrc(im))+'" style="width:'+width+'px"><div>'+
    '<button type="button" data-image-zoom="'+target+'">放大</button>'+
    '<label class="button">替换<input hidden type="file" accept="image/png,image/jpeg,image/webp" data-image-replace="'+target+'"></label>'+
+   '<button type="button" class="te-image-remove" data-image-remove="'+target+'" aria-label="移除'+name+(i+1)+'">移除</button>'+
    '<label>显示宽度<input type="number" min="80" max="1200" value="'+width+'" data-image-width="'+target+'"></label>'+
    '<label class="te-image-placement">图片位置<select data-image-placement="'+target+'" aria-label="'+name+(i+1)+'位置">'+imagePlacementOptions(key,im)+'</select></label></div></div>';
  }).join('');
@@ -171,6 +172,26 @@ async function updateImages(files,key,replacement){
   return true;
  }catch(error){status(error.message,true);return false;}
  finally{setEditorBusy(false);}
+}
+
+function removeImage(target){
+ if(saveBusy||viewMode!=='edit')return;
+ const [key,position]=target.split(':');
+ const index=Number(position);
+ if(!work[key]?.[index])return;
+ collect();
+ checkpoint();
+ work[key].splice(index,1);
+ const indexesKey=key==='images'?'imageIndexes':'answerImageIndexes';
+ for(const part of work.parts||[]){
+  if(!Array.isArray(part[indexesKey]))continue;
+  part[indexesKey]=part[indexesKey].filter(i=>i!==index).map(i=>i>index?i-1:i);
+ }
+ renderFields();
+ draft();
+ pasteStatus(key,'已移除图片。可用「撤销」恢复，点击「保存」后生效。','notice');
+ (dialog.querySelector('[data-image-remove="'+target+'"]')||
+  dialog.querySelector('[data-image-paste="'+key+'"]'))?.focus({preventScroll:true});
 }
 
 function pasteStatus(key,message,state=''){
@@ -416,6 +437,7 @@ function init(options){
  const at=e.target.closest('.te-atom');if(at){if(viewMode==='edit')mathOpen(at.dataset.tex,at);return}
  const b=e.target.closest('button');if(!b)return;
  if(b.disabled)return;
+ if(b.dataset.imageRemove){removeImage(b.dataset.imageRemove);return;}
  if(b.dataset.imagePaste){await pasteFromClipboard(b.dataset.imagePaste,b);return;}
  if(b.dataset.appliedIndex!==undefined){locateApplied(Number(b.dataset.appliedIndex));return;}
  if(b.dataset.mode){setView(b.dataset.mode);return;}
