@@ -16,7 +16,7 @@ function textRun(s,bold=false,size=21,vertical=''){
 function paragraph(text,opts={}){
  const align='<w:jc w:val="'+(opts.align||'left')+'"/>';
  const space='<w:spacing w:before="'+(opts.before||0)+'" w:after="'+(opts.after??100)+'" w:line="348" w:lineRule="atLeast"/>';
- const pPr='<w:pPr>'+(opts.keep?'<w:keepNext/>':'')+'<w:keepLines/><w:widowControl/><w:snapToGrid w:val="0"/>'+space+align+'</w:pPr>';
+ const pPr='<w:pPr>'+(opts.keep?'<w:keepNext/>':'')+'<w:keepLines/>'+(opts.pageBreakBefore?'<w:pageBreakBefore/>':'')+'<w:widowControl/><w:snapToGrid w:val="0"/>'+space+align+'</w:pPr>';
  const run=t=>root.PhysicsMathContent?root.PhysicsMathContent.tokens(t).map(piece=>{
    if(piece.type==='math'){
      if(!root.mml2omml)throw Error('原生Word公式转换模块未加载');
@@ -307,7 +307,16 @@ async function createDocx(options){
      if(index<options.plans.length-1)body+=sectionEnd(1,'nextPage');
    }
  }else{
- body=paragraph(title+' · '+date,{align:'center',bold:true,size:30,after:170});
+ const group=options.group;
+ if(group){
+   body+=paragraph('练习发放名单',{align:'center',bold:true,size:36,before:360,after:220});
+   body+=paragraph(group.examLabel,{align:'center',size:24,after:150});
+   body+=paragraph(group.className+' · '+group.subject+' '+group.grade+' 等级 · 共 '+group.names.length+' 人',{align:'center',size:22,after:220});
+   for(let i=0;i<group.names.length;i+=5){
+     body+=paragraph(group.names.slice(i,i+5).join('　　'),{size:23,after:120});
+   }
+ }
+ body+=paragraph(title+' · '+date,{align:'center',bold:true,size:30,after:170,pageBreakBefore:!!group});
  const personal=options.student;
  const nameLine=personal?('班级：'+(personal.className||'________')+'　姓名：'+personal.name):'班级：________　姓名：________';
  body+=paragraph(nameLine,{align:'center',size:19,after:190});

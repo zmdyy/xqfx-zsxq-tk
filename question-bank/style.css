@@ -120,6 +120,12 @@
 .student-dialog-error[hidden]{display:none!important}
 .student-dialog-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:18px}
 .student-dialog-actions button{min-height:39px}
+.export-group>summary{cursor:pointer;width:max-content;max-width:100%}
+.export-group[open]{padding:10px;background:#f8fbfe;border:1px solid #d6e3ee;border-radius:8px}
+.export-group-fields{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:center;margin-top:10px;font-size:13px}
+.export-group-fields select{width:100%;min-width:0;max-width:none}
+#exportGroupNames{max-height:94px;overflow:auto}
+#exportConfirmGroup{margin-top:8px}
 @media(max-width:580px){.student-dialog-actions{display:grid;grid-template-columns:1fr 1fr}.student-dialog-actions #exportConfirmStudent{grid-column:1/-1;grid-row:1}.print-setting-fields label{grid-template-columns:1fr}.print-action-secondary{flex-wrap:wrap}}
 
 /* 题库检索区：替换旧的无分组 toolbar / filters，两层条件栏与搜索区明确分离 */

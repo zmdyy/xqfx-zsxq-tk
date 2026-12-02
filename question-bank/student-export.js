@@ -4,7 +4,7 @@
 (function(root){
 'use strict';
 const $=id=>document.getElementById(id);
-let students=[],selected=null,mode='student',eventsReader=()=>[],onSelectionChange=()=>{};
+let students=[],exams=[],selected=null,mode='student',eventsReader=()=>[],onSelectionChange=()=>{};
 let activeResolve=null,currentCandidate=null,rosterLoading=null,browsingRoster=false,manualWorkspaceId=null;
 const clean=x=>String(x||'').trim();
 const linkedScoreWorkspaceId=()=>new URLSearchParams(root.location.search).get('scoreWorkspace');
@@ -35,7 +35,10 @@ function readBatches(id){
 function reloadRoster(){
  if(!rosterLoading)rosterLoading=loadRoster().finally(()=>{
    rosterLoading=null;
-   if($('studentNameDialog').open)renderMatches();
+   if($('studentNameDialog').open){
+     renderMatches();
+     renderGroup();
+   }
  });
  return rosterLoading;
 }
@@ -47,6 +50,7 @@ async function loadRoster(){
    const url=new URL(link.href);url.searchParams.set('workspace',linked);link.href=url.href;
  }
  const tip=$('exportStudentHint');
+ exams=[];
  tip.textContent='正在读取已有成绩批次中的学生姓名…';
  try{
    const registry=root.AppCore.workspaces;
@@ -78,10 +82,25 @@ async function loadRoster(){
          seen.add(entry.studentKey);all.push(entry);
        }
      }
-     return all;
+     const exams=ordered.filter(batch=>batch.id&&batch.combinedStudentData?.length).map(batch=>({
+       key:JSON.stringify([workspace.id,batch.id]),workspaceId:workspace.id,workspaceLabel:labelFor(workspace),
+       batchId:batch.id,label:batch.label||'未命名考试',createdAt:batch.createdAt||'',
+       students:batch.combinedStudentData.filter(stu=>stu?.name||stu?.displayName).map(stu=>({
+         name:clean(stu.name||stu.displayName),
+         className:root.StudentNameSearch.normalizeClassName(stu.class||stu.className),
+         grades:Object.fromEntries(Object.entries(stu.subjects||{}).map(([subject,data])=>
+           [subject,root.AppCore.grade?.(data?.grade)??clean(data?.grade)]).filter(([,grade])=>
+             grade&&!['-','--','—'].includes(grade)))
+       }))
+     }));
+     return {students:all,exams};
    }));
    if(lists.every(list=>list.status==='rejected'))throw lists[0].reason;
-   students=lists.flatMap(list=>list.status==='fulfilled'?list.value:[]);
+   const loaded=lists.filter(list=>list.status==='fulfilled').map(list=>list.value);
+   students=loaded.flatMap(list=>list.students);
+   const linkedExam=params.get('scoreBatch'),recent=root.AppCore.storage.localGet(root.AppCore.workspaces.recentKey);
+   const priority=exam=>exam.workspaceId===linked&&exam.batchId===linkedExam?2:exam.workspaceId===(linked||recent)?1:0;
+   exams=loaded.flatMap(list=>list.exams).sort((a,b)=>priority(b)-priority(a)||b.createdAt.localeCompare(a.createdAt));
    students.sort((a,b)=>a.className.localeCompare(b.className,'zh-CN')||a.displayName.localeCompare(b.displayName,'zh-CN'));
    tip.textContent=(students.length?'已读取 '+students.length+' 名学生。请核对学情工作区和班级。':
      '没有读取到已保存的学生名单，可手动填写姓名和班级。')+
@@ -91,6 +110,43 @@ async function loadRoster(){
    tip.textContent='学生名单暂不可读取（'+e.message+'）。';
  }
  return students;
+}
+function fillGroupSelect(select,options,preferred=''){
+ const previous=select.value;
+ select.replaceChildren();
+ for(const [value,label] of options){
+   const option=document.createElement('option');
+   option.value=value;option.textContent=label;
+   select.appendChild(option);
+ }
+ select.value=options.some(([value])=>value===previous)?previous:
+   options.some(([value])=>value===preferred)?preferred:options[0]?.[0]||'';
+ select.disabled=options.length===0;
+}
+const entries=values=>[...new Set(values)].sort((a,b)=>a.localeCompare(b,'zh-CN',{numeric:true})).map(value=>[value,value]);
+function renderGroup(){
+ const panel=$('exportGroupPanel');
+ if(!panel?.open)return null;
+ const examSelect=$('exportGroupExam'),classSelect=$('exportGroupClass');
+ const subjectSelect=$('exportGroupSubject'),levelSelect=$('exportGroupLevel');
+ const confirmGroup=$('exportConfirmGroup'),list=$('exportGroupNames');
+ confirmGroup.disabled=true;
+ if(rosterLoading){list.textContent='正在读取考试名单…';return null;}
+ fillGroupSelect(examSelect,exams.map(exam=>[exam.key,[exam.label,exam.workspaceLabel].filter(Boolean).join(' · ')]));
+ const exam=exams.find(item=>item.key===examSelect.value);
+ const classOptions=entries((exam?.students||[]).map(stu=>stu.className).filter(Boolean));
+ fillGroupSelect(classSelect,classOptions);
+ const inClass=(exam?.students||[]).filter(stu=>stu.className===classSelect.value);
+ fillGroupSelect(subjectSelect,entries(inClass.flatMap(stu=>Object.keys(stu.grades))), '物理');
+ const subject=subjectSelect.value;
+ fillGroupSelect(levelSelect,entries(inClass.map(stu=>stu.grades[subject]).filter(Boolean)));
+ const grade=levelSelect.value;
+ const names=inClass.filter(stu=>grade&&stu.grades[subject]===grade).map(stu=>stu.name).filter(Boolean);
+ list.textContent=names.length?'共 '+names.length+' 人：'+names.join('、'):
+   exam?'该考试所选班级没有已保存的等级。':'没有已保存的考试，请先在学情分析保存本次考试。';
+ confirmGroup.disabled=!names.length;
+ if(!names.length)return null;
+ return {examLabel:exam.label,className:classSelect.value,subject,grade,names};
 }
 function searchRoster(input,limit=20){
  if(!root.StudentNameSearch)return [];
@@ -179,6 +235,7 @@ function promptForExport(){
  if(activeResolve)return Promise.resolve(null);
  const dialog=$('studentNameDialog'),input=$('exportStudentName'),classInput=$('exportStudentClass');
  $('exportStudentError').hidden=true;
+ if($('exportGroupPanel'))$('exportGroupPanel').open=false;
  currentCandidate=null;
  browsingRoster=false;
  input.value='';
@@ -193,6 +250,20 @@ function promptForExport(){
  });
 }
 function bindEvents(){
+ const groupPanel=$('exportGroupPanel');
+ if(groupPanel){
+   groupPanel.addEventListener('toggle',renderGroup);
+   for(const id of ['exportGroupExam','exportGroupClass','exportGroupSubject','exportGroupLevel']){
+     $(id).addEventListener('change',renderGroup);
+   }
+   $('exportConfirmGroup').addEventListener('click',()=>{
+     const group=renderGroup();
+     if(!group)return;
+     switchSelection(null,'group');
+     finish({mode:'group',student:null,group});
+   });
+ }
+
  $('exportStudentToggle').addEventListener('click',()=>{
    browsingRoster=$('exportStudentMatches').hidden;
    if(!browsingRoster){
