@@ -11,6 +11,8 @@ let api,base,work,dialog,range,activeField,mathTarget,mathRange,undo=[],redo=[],
 let creating=false;
 let viewMode='edit',viewScroll={},backgroundScroll=null;
 let recentChanges=[],feedback=null,resumeIndex=0,scanTimer,appliedTimer,composing=false;
+const imageExtensions={'image/png':'png','image/jpeg':'jpg','image/webp':'webp'};
+let clipboardRequest=null;
 function resetFeedback(){feedback=null;recentChanges=[];clearTimeout(appliedTimer);}
 function lockBackground(){
  if(backgroundScroll)return;
@@ -32,12 +34,16 @@ function updateView(){
  dialog.querySelector('[data-action="preview"]').textContent=viewMode==='read'?'返回编辑':'阅读预览';
  dialog.querySelectorAll('.te-toolbar button,.te-issue [data-action="accept"],.te-issue [data-action="acceptSame"],.te-issue [data-action="correct"]').forEach(b=>b.disabled=saveBusy||!editable||(b.dataset.action==='acceptSame'&&issues[issueIndex]?.needsSource));
  $('tePalette').inert=!editable;
- dialog.querySelectorAll('[data-image-replace],[data-image-add],[data-image-width],[data-image-placement]').forEach(n=>n.disabled=!editable);
+ dialog.querySelectorAll('[data-image-replace],[data-image-add],[data-image-width],[data-image-placement],[data-image-paste]').forEach(n=>n.disabled=!editable);
  dialog.querySelectorAll('.te-issue [data-action="issuePrev"],.te-issue [data-action="issueNext"]').forEach(b=>b.disabled=saveBusy||!issues.length);
  paintHighlights();
 }
 function setView(mode){
  if(!['edit','read','before','source'].includes(mode))return;
+ if(mode!=='edit'&&clipboardRequest){
+  pasteStatus(clipboardRequest.key,'');
+  clipboardRequest=null;
+ }
  const scroll=$('teDocumentScroll');viewScroll[viewMode==='read'?'edit':viewMode]=scroll.scrollTop;viewMode=mode;
  if(mode==='before'||mode==='source'){$('teCompareTab').value=mode;comparison();}
  updateView();scroll.scrollTop=viewScroll[mode==='read'?'edit':mode]||0;
@@ -131,12 +137,14 @@ function images(key){
    '<label>显示宽度<input type="number" min="80" max="1200" value="'+width+'" data-image-width="'+target+'"></label>'+
    '<label class="te-image-placement">图片位置<select data-image-placement="'+target+'" aria-label="'+name+(i+1)+'位置">'+imagePlacementOptions(key,im)+'</select></label></div></div>';
  }).join('');
- return '<section class="te-images"><h3>'+name+'</h3><div class="te-image-grid">'+tiles+'</div>'+
+ return '<section class="te-images"><h3>'+name+'</h3>'+
   '<div class="te-image-tools"><label class="button">＋ 上传图片<input hidden type="file" accept="image/png,image/jpeg,image/webp" data-image-add="'+key+'"></label>'+
-  '<button type="button" class="te-image-paste" data-image-paste="'+key+'">点此后按 Ctrl+V 或 ⌘V 粘贴'+name+'</button></div></section>';
+  '<button type="button" class="te-image-paste" data-image-paste="'+key+'">粘贴'+name+'</button></div>'+
+  '<p class="te-image-paste-status" data-paste-status="'+key+'" role="status"></p>'+
+  '<div class="te-image-grid">'+tiles+'</div></section>';
 }
 function readImageFile(file){
- if(!['image/png','image/jpeg','image/webp'].includes(file.type))throw Error('请选择或粘贴 PNG、JPEG 或 WebP 图片');
+ if(!Object.hasOwn(imageExtensions,file.type))throw Error('请选择或粘贴 PNG、JPEG 或 WebP 图片');
  return new Promise((resolve,reject)=>{
   const reader=new FileReader();
   reader.onload=()=>resolve({data:reader.result,sourcePath:file.name});
@@ -145,7 +153,7 @@ function readImageFile(file){
  });
 }
 async function updateImages(files,key,replacement){
- if(saveBusy||!files.length)return;
+ if(saveBusy||!files.length)return false;
  setEditorBusy(true);
  try{
   const media=await Promise.all(files.map(readImageFile));
@@ -160,8 +168,62 @@ async function updateImages(files,key,replacement){
   }
   renderFields();
   draft();
- }catch(error){status(error.message,true);}
+  return true;
+ }catch(error){status(error.message,true);return false;}
  finally{setEditorBusy(false);}
+}
+
+function pasteStatus(key,message,state=''){
+ const line=dialog.querySelector('[data-paste-status="'+key+'"]');
+ if(!line)return;
+ line.dataset.state=state;
+ line.textContent=message;
+}
+
+async function pasteImages(files,key){
+ if(saveBusy){
+  pasteStatus(key,'题目正在保存，请稍后再粘贴。','notice');
+  return;
+ }
+ const added=await updateImages(files,key);
+ if(!added){
+  pasteStatus(key,'图片添加失败，请重试或使用「上传图片」。','notice');
+  return;
+ }
+ const name=key==='images'?'题图':'答案图';
+ pasteStatus(key,'已添加 '+files.length+' 张'+name+'，点击「保存」即可写入题库。','success');
+}
+
+async function pasteFromClipboard(key,button){
+ if(viewMode!=='edit'||(clipboardRequest?.session===session&&clipboardRequest.key===key))return;
+ if(clipboardRequest?.session===session)pasteStatus(clipboardRequest.key,'');
+ const request={session,key};
+ clipboardRequest=request;
+ const isCurrent=()=>clipboardRequest===request&&session===request.session&&dialog.open&&viewMode==='edit';
+ button.focus({preventScroll:true});
+ pasteStatus(key,'正在读取剪贴板…若浏览器弹出提示，请选择允许粘贴。');
+ try{
+  let files;
+  try{
+   const items=await navigator.clipboard.read();
+   files=(await Promise.all(items.map(async item=>{
+    const type=Object.keys(imageExtensions).find(type=>item.types.includes(type));
+    if(!type)return null;
+    return new File([await item.getType(type)],'剪贴板图片.'+imageExtensions[type],{type});
+   }))).filter(Boolean);
+  }catch{
+   if(isCurrent())pasteStatus(key,'浏览器无法直接读取剪贴板。可在此按 Ctrl+V（Mac ⌘V）粘贴。','notice');
+   return;
+  }
+  if(!isCurrent())return;
+  if(!files.length){
+   pasteStatus(key,'剪贴板中没有可添加的图片。请先复制图片或截图，再试一次。','notice');
+   return;
+  }
+  await pasteImages(files,key);
+ }finally{
+  if(clipboardRequest===request)clipboardRequest=null;
+ }
 }
 
 function fillMeta(){for(const k of ['type','difficulty','relation','review'])$('teMeta-'+k).value=work[k]||'';$('teTags').value=(work.tags||[]).join('；');$('teSourceTitle').value=work.sourceTitle||'';$('teSourceOriginal').textContent=(root.PhysicsQuestionSources?.refs(work)||[{file:work.source,no:work.sourceNo}]).map(r=>r.file+' · 第'+(r.no||'?')+'题').join('；');$('teSourceCaption').textContent=(root.PhysicsQuestionSources?.title(work)||work.source||'网页新建')+' · 第 '+(work.sourceNo||'?')+' 题 · '+work.id;}
@@ -336,10 +398,11 @@ function init(options){
   const target=pasteArea?.dataset.imagePaste||(field==='stem'?'images':field==='answer'?'answerImages':null);
   if(target&&images.length){
    e.preventDefault();
-   void updateImages(images,target);
+   clipboardRequest=null;
+   void pasteImages(images,target);
   }else if(pasteArea){
    e.preventDefault();
-   status('请先复制截图或图片，再粘贴。',true);
+   pasteStatus(target,'请先复制图片或截图，再按 Ctrl+V（Mac ⌘V）粘贴。','notice');
   }else if(field){
    e.preventDefault();
    const text=e.clipboardData?.getData('text/plain');
@@ -353,6 +416,7 @@ function init(options){
  const at=e.target.closest('.te-atom');if(at){if(viewMode==='edit')mathOpen(at.dataset.tex,at);return}
  const b=e.target.closest('button');if(!b)return;
  if(b.disabled)return;
+ if(b.dataset.imagePaste){await pasteFromClipboard(b.dataset.imagePaste,b);return;}
  if(b.dataset.appliedIndex!==undefined){locateApplied(Number(b.dataset.appliedIndex));return;}
  if(b.dataset.mode){setView(b.dataset.mode);return;}
  if(b.dataset.preset!==undefined){const p=root.PhysicsInput.presets[Number(b.dataset.preset)];if(['公式','结构'].includes(p.group))mathOpen(p.tex);else insertTex(p.tex);return}

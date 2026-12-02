@@ -378,7 +378,11 @@ const q=(id,stem)=>({id,stem,answer:'原答案',source:'资源校验样例.docx'
  await page.locator('[data-edit="DUP-A"]').click();
  const editor=page.locator('#teacherEditorDialog');
  const topicPaste=editor.locator('[data-image-paste="images"]');
+ const answerPaste=editor.locator('[data-image-paste="answerImages"]');
  await page.context().grantPermissions(['clipboard-read','clipboard-write']);
+ await page.evaluate(()=>navigator.clipboard.writeText('纯文字'));
+ await topicPaste.click();
+ await editor.getByText('剪贴板中没有可添加的图片。',{exact:false}).waitFor();
  await page.evaluate(async()=>{
   const canvas=document.createElement('canvas');
   canvas.width=48;canvas.height=32;
@@ -387,12 +391,17 @@ const q=(id,stem)=>({id,stem,answer:'原答案',source:'资源校验样例.docx'
   await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);
  });
  await topicPaste.click();
- await page.keyboard.press('Control+v');
  await editor.getByAltText('题图1',{exact:true}).waitFor();
+ await editor.getByText('已添加 1 张题图',{exact:false}).waitFor();
  assert.equal(await editor.getByAltText('答案图1',{exact:true}).count(),0);
- await editor.locator('[data-field="answer"]').click();
+ await page.evaluate(()=>{
+  navigator.clipboard.read=async()=>{throw new DOMException('Clipboard denied','NotAllowedError');};
+ });
+ await answerPaste.click();
+ await editor.getByText('浏览器无法直接读取剪贴板。',{exact:false}).waitFor();
  await page.keyboard.press('Control+v');
  await editor.getByAltText('答案图1',{exact:true}).waitFor();
+ await editor.getByText('已添加 1 张答案图',{exact:false}).waitFor();
  await editor.locator('[data-action="save"]').click();
  await page.waitForFunction(()=>document.querySelector('#teStatus').textContent.includes('正式版本已保存'));
  const savedPictures=(await read('questions')).find(item=>item.id==='DUP-A');
