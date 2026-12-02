@@ -2,7 +2,7 @@
 const fs=require('fs'),path=require('path'),http=require('http'),assert=require('assert/strict'),{chromium}=require('playwright');
 const root=path.resolve(__dirname,'..'),JSZip=require('../jszip.min.js');
 const server=http.createServer((req,res)=>{const u=decodeURIComponent(req.url.split('?')[0]),p=path.resolve(root,'.'+u+(u.endsWith('/')?'index.html':''));if(!p.startsWith(root+path.sep))return res.writeHead(403).end();fs.readFile(p,(e,d)=>{if(e)return res.writeHead(404).end();res.setHeader('Content-Type',({'.js':'application/javascript','.css':'text/css','.html':'text/html;charset=utf-8','.json':'application/json','.woff2':'font/woff2'}[path.extname(p)]||'application/octet-stream'));res.end(d);});});
-const image=label=>'data:image/svg+xml;base64,'+Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="360" height="120"><rect width="360" height="120" fill="'+(label==='A'?'#bce5dc':'#d9e8f7')+'"/><text x="155" y="90" font-size="60">'+label+'</text></svg>').toString('base64');
+const image=(label,width=360,height=120)=>'data:image/svg+xml;base64,'+Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'" height="'+height+'"><rect width="'+width+'" height="'+height+'" fill="'+(label==='A'?'#bce5dc':'#d9e8f7')+'"/><text x="155" y="90" font-size="60">'+label+'</text></svg>').toString('base64');
 const q=(id,stem,answer='答案',more={})=>({id,source:'打印预览验收样例（非正式题库）',sourceNo:id,type:'综合题',stem,answer,images:[],answerImages:[],parts:[],tags:[],review:'approved',revision:1,...more});
 (async()=>{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch({executablePath:process.env.CHROME_EXECUTABLE,args:['--no-sandbox','--disable-dev-shm-usage']});
@@ -13,6 +13,7 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'打印预览验收样例
  await page.fill('#bwy','2026—2027');await page.selectOption('#bwg','八年级');
  await page.getByRole('button',{name:'创建并进入'}).click();
  await page.waitForFunction(()=>document.querySelector('[data-concept-module="光学"]'));
+ await page.click('#moreFiltersBtn');
  const mainPicker=page.locator('#mainConceptPicker'),relatedPicker=page.locator('#relatedConceptPicker');
  const categories=mainPicker.getByRole('group',{name:'主要知识点大类'});
  const topics=mainPicker.locator('.bank-concept-options');
@@ -69,6 +70,7 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'打印预览验收样例
  q('CELLFIGURES','《天工开物》中的四个场景。\nA、拉弓 | B、推车 | C、制糖 | D、桔槔\n | | | \n拉力 | 推力 | 密度 | 杠杆\nA. A\nB. B\nC. C\nD. D','B',{type:'选择题',images:['A','B','C','D'].map(label=>({data:image(label)}))}),
  q('HUGE','不可拆分答题表。\n项目 | 数值\n'+Array.from({length:65},(_,i)=>'实验'+i+' | 待填写').join('\n'))];
  await page.evaluate(qs=>new Promise(resolve=>{const r=indexedDB.open(PhysicsBankWorkspace.current().dbName);r.onsuccess=()=>{const tx=r.result.transaction('questions','readwrite');qs.forEach(q=>tx.objectStore('questions').put(q));tx.oncomplete=()=>{r.result.close();resolve();};};}),items);await page.reload();await page.waitForSelector('[data-add="LONG"]');
+ await page.click('#moreFiltersBtn');
  await mainPicker.locator('summary').click();
  await categories.getByRole('button',{name:'光学',exact:true}).click();
  assert.equal(await page.locator('#results .qcard').count(),items.length,'browsing a category leaves the applied filter alone');
@@ -118,6 +120,8 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'打印预览验收样例
  await basket(['MANY']);await preview('double');assert.ok(await page.locator('.sheet[data-side="front"]').count()>1);assert.ok(await page.locator('.sheet[data-side="back"]').count()>1);
  const sequence=await page.locator('.sheet[data-side="front"] .paper-block').evaluateAll(bs=>bs.map(b=>b.textContent.match(/续页题干(\d+)/)?.[1]));assert.deepEqual(sequence,Array.from({length:90},(_,i)=>String(i).padStart(3,'0')));const answers=await page.locator('.sheet[data-side="back"] .paper-block').evaluateAll(bs=>bs.map(b=>b.textContent.match(/续页答案(\d+)/)?.[1]));assert.deepEqual(answers,Array.from({length:80},(_,i)=>String(i).padStart(3,'0')));assert.ok((await checkBounds()).every(x=>x.contained));
  const labels=await page.locator('.page-label').allTextContents();assert.ok(labels.every((s,i)=>s.endsWith((i+1)+'/'+labels.length)));assert.equal(await page.locator('#previewStatus').getAttribute('data-overflow'),'yes','more than front/back two pages is still reported for stage-four export handling');
+ const feedback=await page.locator('.sheet[data-side="front"] .feedback-slot').evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().height));
+ assert.ok(feedback.slice(0,-1).every(h=>h===0)&&feedback.at(-1)>0,'feedback occupies space only on the final question page');
  await basket(['PICTURECHOICE']);await preview('auto');
  const optionsPicture=page.locator('#previewFront .paper-picture-option');
  assert.deepEqual(await optionsPicture.locator('.paper-picture-label').allTextContents(),['A.','B.','C.','D.']);
@@ -127,7 +131,7 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'打印预览验收样例
  }));
  assert.equal(boxes[0].y,boxes[1].y);
  assert.ok(boxes[1].y<boxes[2].y&&boxes.every(box=>box.inline));
- assert.deepEqual(boxes.map(box=>box.src),['A','B','C','D'].map(image));
+ assert.deepEqual(boxes.map(box=>box.src),['A','B','C','D'].map(label=>image(label)));
 
  await page.click('#previewExportBtn');
  await page.waitForSelector('#studentNameDialog[open]');
@@ -176,14 +180,14 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'打印预览验收样例
   below:node.querySelector('img').getBoundingClientRect().top>=node.querySelector('span').getBoundingClientRect().bottom
  })));
  assert.deepEqual(captions.map(c=>c.text),['A. 汽车方向盘','B. 门把手','C. 水龙头','D. 雨刮器']);
- assert.deepEqual(captions.map(c=>c.src),['A','B','C','D'].map(image));
+ assert.deepEqual(captions.map(c=>c.src),['A','B','C','D'].map(label=>image(label)));
  assert.ok(captions.every(c=>c.below));
  const leverXml=await exportXml();
  assert.deepEqual(await wordCells(leverXml,'汽车方向盘'),[{text:'A. 汽车方向盘',pictures:['rId2']},{text:'B. 门把手',pictures:['rId3']}]);
  assert.deepEqual(await wordCells(leverXml,'水龙头'),[{text:'C. 水龙头',pictures:['rId4']},{text:'D. 雨刮器',pictures:['rId5']}]);
  await basket(['CELLFIGURES']);await preview('auto');
  const tableRows=page.locator('#previewFront .paper-data-table tr');assert.equal(await tableRows.count(),3);
- assert.deepEqual(await tableRows.nth(1).locator('td img').evaluateAll(imgs=>imgs.map(img=>img.getAttribute('src'))),['A','B','C','D'].map(image));
+ assert.deepEqual(await tableRows.nth(1).locator('td img').evaluateAll(imgs=>imgs.map(img=>img.getAttribute('src'))),['A','B','C','D'].map(label=>image(label)));
  assert.equal(await page.locator('#previewFront > .questions .images').count(),0);
  const tableXml=await exportXml();
  const tablePictureCells=await page.evaluate(xml=>{
@@ -246,7 +250,43 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'打印预览验收样例
  assert.deepEqual(await page.locator('#previewFront .paper-block').last().locator('.paper-text').allTextContents(),['根据','写出判断过程。']);
  assert.equal(await page.locator('#previewBack .paper-block').first().locator('img').getAttribute('src'),image('Answer'));
  await basket([detached.id]);await preview('auto');
- assert.deepEqual(await page.locator('#previewFront .paper-picture-option img').evaluateAll(imgs=>imgs.map(img=>img.getAttribute('src'))),ids.map(image));
+ assert.deepEqual(await page.locator('#previewFront .paper-picture-option img').evaluateAll(imgs=>imgs.map(img=>img.getAttribute('src'))),ids.map(label=>image(label)));
+ await page.click('#previewCloseBtn');
+
+ const mixed=[
+  q('DENSE1','水循环中蕴含着丰富的物态变化过程。下列现象中属于液化的是（　　）\nA. (1)(3)\nB. (1)(4)\nC. (2)(3)\nD. (2)(4)','A',{type:'选择题',images:[{data:image('条形组合图',960,260)}]}),
+  q('DENSE2','关于自然风景中涉及的几种物态变化，下列说法正确的是（　　）\nA. 云雾的形成需要吸热\nB. 冰雪消融需要放热\nC. 霜的形成是凝华现象\nD. 露的形成是液化放热','C',{type:'选择题'}),
+  q('DENSE3','下列物态变化的实例中，由于液化形成的是（　　）\nA. 初春，湖面冰化成的水\nB. 盛夏，草叶上的露珠\nC. 深秋，树枝上的霜\nD. 严冬，树枝上的雾凇','B',{type:'选择题',images:['A','B','C','D'].map(label=>({optionLabel:label,data:image(label,580,500)}))}),
+  q('DENSE4','吹箫时，发出的声音是空气柱振动产生的。改变手指按压的气孔，可以改变声音的哪一特性？','音调',{images:[{data:image('人物',520,640)}]}),
+  q('DENSE5','水瓶琴的七个玻璃瓶装有不同高度的水，比较各瓶的音调。','空气柱振动',{images:[{data:image('七个瓶子',920,320)}]})
+ ];
+ await page.evaluate(qs=>new Promise(resolve=>{
+  const r=indexedDB.open(PhysicsBankWorkspace.current().dbName);
+  r.onsuccess=()=>{const tx=r.result.transaction('questions','readwrite');qs.forEach(q=>tx.objectStore('questions').put(q));tx.oncomplete=()=>{r.result.close();resolve();};};
+ }),mixed.map(question=>({...question,source:'五题组合版式测试'})));
+ await page.reload();
+ await page.waitForSelector('#results [data-add]');
+ await page.click('#resetFiltersBtn');
+ await page.fill('#search','五题组合版式测试');
+ await page.waitForSelector('[data-add="DENSE5"]');
+ await basket(mixed.map(q=>q.id));await preview('double');
+ const widthOf=number=>page.locator('.sheet[data-side="front"] [data-question="'+number+'"] img').evaluate(img=>img.getBoundingClientRect().width);
+ const originalPortrait=await widthOf(4),originalBottles=await widthOf(5);
+ await page.click('#previewCloseBtn');await preview('auto');
+ assert.match(await page.locator('#previewStatus').innerText(),/已适度调整部分题图尺寸/);
+ const mixedFront=page.locator('.sheet[data-side="front"]');
+ assert.equal(await mixedFront.count(),1);
+ assert.deepEqual(await mixedFront.locator('[data-question="1"] .paper-text-options [data-option]').evaluateAll(options=>options.map(option=>option.dataset.option)),['A','B','C','D']);
+ assert.deepEqual(await mixedFront.locator('[data-question="3"] .paper-picture-options').evaluateAll(rows=>rows.map(row=>row.children.length)),[2,2]);
+ assert.ok(await widthOf(4)<originalPortrait);
+ assert.ok(await widthOf(5)>=originalBottles-1);
+ assert.ok((await checkBounds()).every(x=>x.contained));
+ const mixedXml=await exportXml();
+ assert.match(mixedXml,/w:cols w:num="2"/);
+ assert.deepEqual((await wordCells(mixedXml,'初春')).map(cell=>cell.pictures.length),[1,1]);
+ assert.deepEqual((await wordCells(mixedXml,'深秋')).map(cell=>cell.pictures.length),[1,1]);
+ const portraitExtent=Number(mixedXml.slice(mixedXml.indexOf('吹箫时')).match(/<wp:extent cx="(\d+)"/)[1]);
+ assert.ok(Math.abs(portraitExtent/9525-await widthOf(4))<2,'Word and A4 use the same portrait display width');
  await page.click('#previewCloseBtn');
 
  // The list must reach its last item with mixed filters and keep the basket while refining the search.

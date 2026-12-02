@@ -96,17 +96,6 @@ function pictureXml(relId,idx,cx,cy){
  const xfrm='<a:xfrm><a:off x="0" y="0"/><a:ext cx="'+cx+'" cy="'+cy+'"/></a:xfrm>';
  return '<w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0"><wp:extent cx="'+cx+'" cy="'+cy+'"/><wp:docPr id="'+idx+'" name="题图 '+idx+'"/><a:graphic xmlns:a="'+DRAW+'"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="0" name="题图"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="'+relId+'"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr>'+xfrm+'<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
 }
-// The compact defaults apply only when the teacher has not set this picture's width.
-function fitPicture(image,size,available,maxHeight,compact){
- const width=Math.max(1,size.w),height=Math.max(1,size.h);
- const explicitWidth=Number(image.displayWidth);
- const autoWidth=(compact?4.8:6)*72/2.54;
- const autoHeight=(compact?3.2:3.8)*72/2.54;
- const requested=explicitWidth>0?explicitWidth*.75:Math.min(width*.75,autoWidth);
- const heightLimit=explicitWidth>0?maxHeight:Math.min(maxHeight,autoHeight);
- const w=Math.min(requested,available,heightLimit*width/height);
- return {w,h:w*height/width};
-}
 function assertXml(text,part){
  if(typeof DOMParser==='undefined')return; // Node regression tests validate with a strict XML parser separately.
  const doc=new DOMParser().parseFromString(text,'application/xml');
@@ -131,7 +120,7 @@ async function createDocx(options){
      const name='image'+(++imageId)+'.'+ext;
      zip.file('word/media/'+name,bytes);types.add(ext);
      const rid='rId'+(imageId+1);rels.push({id:rid,target:'media/'+name,type:PICREL});
-     const {w,h}=fitPicture(image,size,limitWidth/20,limitHeight*72,compact);
+     const {w,h}=PL.fitPicture(image,size,limitWidth/20,limitHeight*72,compact,options.compactFigures);
      return pictureXml(rid,++docPr,Math.round(w*12700),Math.round(h*12700));
  }
  async function renderPictureOptions(block, prefix, keep, after) {
@@ -176,6 +165,15 @@ async function createDocx(options){
        xml+=await renderPictureOptions(block,prefix,keep,after);
        continue;
      }
+     if(block.kind==='text-options'){
+       const width=Math.floor(columnWidth/block.choices.length);
+       const grid=block.choices.map(()=>'<w:gridCol w:w="'+width+'"/>').join('');
+       const cells=block.choices.map((choice,i)=>'<w:tc><w:tcPr><w:tcW w:w="'+width+'" w:type="dxa"/></w:tcPr>'+
+         paragraph((i===0?prefix:'')+choice.text,{after,size:22,keep})+'</w:tc>').join('');
+       xml+='<w:tbl><w:tblPr><w:tblW w:w="'+columnWidth+'" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr>'+
+         '<w:tblGrid>'+grid+'</w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr>'+cells+'</w:tr></w:tbl>';
+       continue;
+     }
      if(block.kind==='table'){
        if(prefix)xml+=paragraph(prefix,{keep:true,after:50,size:22});
        xml+=smallTable(block.rows,columnWidth,images.length>0||keep,await tableFigures(block));
@@ -213,7 +211,7 @@ async function createDocx(options){
  async function renderItem(item,num,isAnswer){
    try{
      const blocks=PL.itemBlocks(item,num,isAnswer,options);
-     if(blocks.some(block=>block.images?.length||block.beforeImages?.length||block.inlineImages?.length||block.cellImages||block.kind==='picture-options')&&blocks.length>1){
+     if(blocks.some(block=>block.images?.length||block.beforeImages?.length||block.inlineImages?.length||block.cellImages||['picture-options','text-options'].includes(block.kind))&&blocks.length>1){
        const heights=await Promise.all(blocks.map(block=>measureBlock(block,columnWidth/20)));
        if(heights.reduce((sum,height)=>sum+height,0)<=535)blocks.slice(0,-1).forEach(block=>{block.keepWithNext=true;});
      }
@@ -226,10 +224,11 @@ async function createDocx(options){
  // Conservative page budgets for paired AI sheets. Preserve formulas while splitting long text blocks.
  function splitBlock(block){if(block.kind==='table'||block.kind==='option'||block.beforeImages?.length||block.inlineImages?.length||!block.text||block.text.length<650)return [block];const out=[];let remaining=block.text;while(remaining.length>650){let end=600;const open=remaining.lastIndexOf('\\(',end),closed=remaining.lastIndexOf('\\)',end);if(open>closed)end=open>0?open:(remaining.indexOf('\\)',end)+2||remaining.length);if(end<=0||end>=remaining.length)break;out.push({...block,text:remaining.slice(0,end),images:[],last:false,first:out.length?false:block.first});remaining=remaining.slice(end);}out.push({...block,text:remaining,first:out.length?false:block.first});return out;}
  async function fitImageHeight(image,available,maxHeight,compact=false){
-   return fitPicture(image,(await preparedPicture(image.src)).size,available,maxHeight,compact).h;
+   return PL.fitPicture(image,(await preparedPicture(image.src)).size,available,maxHeight,compact,options.compactFigures).h;
  }
  async function measureBlock(block,width){
    const textHeight=(text,maxWidth)=>String(text).split('\n').reduce((sum,line)=>sum+Math.max(1,Math.ceil([...line].reduce((n,c)=>n+(c.charCodeAt(0)>255?11:6),0)/Math.max(20,maxWidth)))*18,0);
+   if(block.kind==='text-options')return Math.max(...block.choices.map(choice=>textHeight(choice.text,width/block.choices.length-8)))+9;
    if(block.kind==='picture-options'){
      const cellWidth=Math.floor(width*20/block.choices.length)/20;
      const captioned=block.choices.some(choice=>!PL.blankOption.test(choice.text));
