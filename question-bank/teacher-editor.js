@@ -132,8 +132,38 @@ function images(key){
    '<label class="te-image-placement">图片位置<select data-image-placement="'+target+'" aria-label="'+name+(i+1)+'位置">'+imagePlacementOptions(key,im)+'</select></label></div></div>';
  }).join('');
  return '<section class="te-images"><h3>'+name+'</h3><div class="te-image-grid">'+tiles+'</div>'+
-  '<label class="button">＋ 添加图片<input hidden type="file" accept="image/png,image/jpeg,image/webp" data-image-add="'+key+'"></label></section>';
+  '<div class="te-image-tools"><label class="button">＋ 上传图片<input hidden type="file" accept="image/png,image/jpeg,image/webp" data-image-add="'+key+'"></label>'+
+  '<button type="button" class="te-image-paste" data-image-paste="'+key+'">点此后按 Ctrl+V 或 ⌘V 粘贴'+name+'</button></div></section>';
 }
+function readImageFile(file){
+ if(!['image/png','image/jpeg','image/webp'].includes(file.type))throw Error('请选择或粘贴 PNG、JPEG 或 WebP 图片');
+ return new Promise((resolve,reject)=>{
+  const reader=new FileReader();
+  reader.onload=()=>resolve({data:reader.result,sourcePath:file.name});
+  reader.onerror=()=>reject(reader.error||Error('图片读取失败'));
+  reader.readAsDataURL(file);
+ });
+}
+async function updateImages(files,key,replacement){
+ if(saveBusy||!files.length)return;
+ setEditorBusy(true);
+ try{
+  const media=await Promise.all(files.map(readImageFile));
+  collect();
+  checkpoint();
+  if(replacement){
+   const [target,index]=replacement.split(':');
+   const {displayWidth,placement,sourcePlacement,optionLabel}=work[target][index];
+   work[target][index]={...media[0],displayWidth,placement,sourcePlacement,optionLabel};
+  }else{
+   (work[key]??=[]).push(...media);
+  }
+  renderFields();
+  draft();
+ }catch(error){status(error.message,true);}
+ finally{setEditorBusy(false);}
+}
+
 function fillMeta(){for(const k of ['type','difficulty','relation','review'])$('teMeta-'+k).value=work[k]||'';$('teTags').value=(work.tags||[]).join('；');$('teSourceTitle').value=work.sourceTitle||'';$('teSourceOriginal').textContent=(root.PhysicsQuestionSources?.refs(work)||[{file:work.source,no:work.sourceNo}]).map(r=>r.file+' · 第'+(r.no||'?')+'题').join('；');$('teSourceCaption').textContent=(root.PhysicsQuestionSources?.title(work)||work.source||'网页新建')+' · 第 '+(work.sourceNo||'?')+' 题 · '+work.id;}
 async function sourceFile(file){
  if(!file)return;const zip=await root.JSZip.loadAsync(await file.arrayBuffer()),entry=zip.file('word/document.xml');if(!entry)throw Error('不是有效DOCX');const xml=await entry.async('text'),doc=new DOMParser().parseFromString(xml,'application/xml');if(doc.querySelector('parsererror'))throw Error('Word正文XML损坏');const body=[...doc.getElementsByTagName('*')].find(n=>n.localName==='body'),blocks=[...body.children].map(n=>({text:root.PhysicsMathContent.fromWordNode(n).trim(),xml:new XMLSerializer().serializeToString(n)}));
@@ -296,10 +326,26 @@ function init(options){
    draft();
  }
  if(ds.imageWidth){checkpoint();const[k,i]=ds.imageWidth.split(':');work[k][i].displayWidth=Math.max(80,Math.min(1200,Number(e.target.value)||320));renderFields();draft();}
- if(ds.imageReplace||ds.imageAdd){const f=e.target.files?.[0];if(!f)return;try{if(!['image/png','image/jpeg','image/webp'].includes(f.type))throw Error('请选择 PNG、JPEG 或 WebP');const data=await new Promise((yes,no)=>{const r=new FileReader();r.onload=()=>yes(r.result);r.onerror=()=>no(r.error);r.readAsDataURL(f)});checkpoint();if(ds.imageAdd){work[ds.imageAdd]??=[];work[ds.imageAdd].push({data,sourcePath:f.name})}else{const[k,i]=ds.imageReplace.split(':');const {displayWidth,placement,sourcePlacement,optionLabel}=work[k][i];
- work[k][i]={data,sourcePath:f.name,displayWidth,placement,sourcePlacement,optionLabel}}renderFields();draft()}catch(err){status(err.message,true)}}
+ if(ds.imageReplace||ds.imageAdd)await updateImages(Array.from(e.target.files||[]),ds.imageAdd,ds.imageReplace);
  });
- dialog.addEventListener('paste',e=>{if(viewMode!=='edit'||!e.target.closest('[data-field]'))return;e.preventDefault();rememberRange();textInsert(e.clipboardData.getData('text/plain'))});
+ dialog.addEventListener('paste',e=>{
+  if(viewMode!=='edit')return;
+  const pasteArea=e.target.closest('[data-image-paste]');
+  const field=e.target.closest('[data-field]')?.dataset.field;
+  const images=Array.from(e.clipboardData?.files||[]).filter(file=>file.type.startsWith('image/'));
+  const target=pasteArea?.dataset.imagePaste||(field==='stem'?'images':field==='answer'?'answerImages':null);
+  if(target&&images.length){
+   e.preventDefault();
+   void updateImages(images,target);
+  }else if(pasteArea){
+   e.preventDefault();
+   status('请先复制截图或图片，再粘贴。',true);
+  }else if(field){
+   e.preventDefault();
+   const text=e.clipboardData?.getData('text/plain');
+   if(text){rememberRange();textInsert(text);}
+  }
+ });
  dialog.addEventListener('drop',e=>{if(e.target.closest('[data-field]'))e.preventDefault()});
  dialog.addEventListener('cancel',e=>{e.preventDefault();close()});
  dialog.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();save()}if((e.ctrlKey||e.metaKey)&&['z','y'].includes(e.key.toLowerCase())){e.preventDefault();if(viewMode==='edit')travel(e.key.toLowerCase()==='y'||e.shiftKey)}if(viewMode==='edit'&&e.key==='Enter'&&e.target.matches('.te-atom')){e.preventDefault();mathOpen(e.target.dataset.tex,e.target)}});

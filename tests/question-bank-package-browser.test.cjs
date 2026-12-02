@@ -371,6 +371,37 @@ const q=(id,stem)=>({id,stem,answer:'原答案',source:'资源校验样例.docx'
  await page.getByText('没有符合条件的疑似重复题',{exact:true}).waitFor();
  assert.match(await duplicateTab.innerText(),/0道待关注/);
  assert.equal(await page.locator('#qrQueueBadge').textContent(),'(0道)');
- assert.deepEqual(errors,[]);console.log('PASS: real V2 download/dedup, diagram export, empty-bank restore of images/history/drafts/events, protected update, missing-resource rejection, image-only updates, atomic rollback, text patches, permanent deletion excluded from new backups, per-file removal from a pending DOCX batch, and duplicate queue/layout');
+ await page.click('#qrClose');
+ await page.waitForSelector('#questionBankHome',{state:'visible'});
+ // Locate the original record through the normal editor entry.
+ await page.fill('#search',repeatedStem);
+ await page.locator('[data-edit="DUP-A"]').click();
+ const editor=page.locator('#teacherEditorDialog');
+ const topicPaste=editor.locator('[data-image-paste="images"]');
+ await page.context().grantPermissions(['clipboard-read','clipboard-write']);
+ await page.evaluate(async()=>{
+  const canvas=document.createElement('canvas');
+  canvas.width=48;canvas.height=32;
+  canvas.getContext('2d').fillRect(4,4,20,16);
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+  await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);
+ });
+ await topicPaste.click();
+ await page.keyboard.press('Control+v');
+ await editor.getByAltText('题图1',{exact:true}).waitFor();
+ assert.equal(await editor.getByAltText('答案图1',{exact:true}).count(),0);
+ await editor.locator('[data-field="answer"]').click();
+ await page.keyboard.press('Control+v');
+ await editor.getByAltText('答案图1',{exact:true}).waitFor();
+ await editor.locator('[data-action="save"]').click();
+ await page.waitForFunction(()=>document.querySelector('#teStatus').textContent.includes('正式版本已保存'));
+ const savedPictures=(await read('questions')).find(item=>item.id==='DUP-A');
+ assert.equal(savedPictures.images.length,1);
+ assert.equal(savedPictures.answerImages.length,1);
+ assert.match(savedPictures.images[0].data,/^data:image\/png;base64,/);
+ assert.equal(savedPictures.images[0].data,savedPictures.answerImages[0].data);
+ assert.equal(savedPictures.stem,repeatedStem);
+ assert.equal(savedPictures.answer,'原答案');
+ assert.deepEqual(errors,[]);console.log('PASS: real V2 download/dedup, diagram export, empty-bank restore of images/history/drafts/events, protected update, missing-resource rejection, image-only updates, atomic rollback, text patches, permanent deletion excluded from new backups, per-file removal from a pending DOCX batch, duplicate queue/layout, and clipboard images saved to the correct fields');
  }finally{await browser.close();server.close()}
 })().catch(e=>{console.error(e);process.exitCode=1;server.close()});
