@@ -61,11 +61,13 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
     await AppCore.workspaces.create({id:'word-test',name:'九年级学情',grade:'九年级'});
     AppCore.storage.localSet(AppCore.workspaces.recentKey,'word-test');
     await writeBatches('word-test',[
-     {id:'current',combinedStudentData:[
-      {name:'蒋雨欣',displayName:'蒋雨欣(a)',class:'801'},
-      {name:'蒋雨欣',displayName:'蒋雨欣(b)',class:'802'}
+     {id:'current',label:'本次月考',combinedStudentData:[
+      {name:'蒋雨欣',displayName:'蒋雨欣(a)',class:'801',subjects:{物理:{grade:'Ａ'},数学:{grade:'B'}}},
+      {name:'蒋雨欣',displayName:'蒋雨欣(b)',class:'802',subjects:{物理:{grade:'A'}}},
+      {name:'王晨',class:'801',subjects:{物理:{grade:'A'}}},
+      {name:'赵楠',class:'801',subjects:{物理:{grade:'B'},数学:{grade:'A'}}}
      ]},
-     {id:'past',combinedStudentData:[{name:'李晓',class:'801'}]}
+     {id:'past',label:'上次月考',combinedStudentData:[{name:'李晓',class:'801',subjects:{物理:{grade:'A'}}}]}
     ]);
     await writeBatches('word-eighth',[
      {id:'current',combinedStudentData:[{name:'周小雨',class:'801'},{name:'蒋雨欣',class:'801'}]}
@@ -75,8 +77,8 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
    await page.click('#previewExportBtn');
    await page.click('#exportStudentToggle');
    const students=page.locator('.export-student-result');
-   await students.nth(4).waitFor();
-   assert.equal(await students.count(),5);
+   await students.nth(6).waitFor();
+   assert.equal(await students.count(),7);
    assert.equal(await page.locator('#exportStudentWorkspace').count(),0);
    for(const keyword of ['蒋雨','jiangyuxin','jyx']){
     await page.fill('#exportStudentName',keyword);
@@ -142,6 +144,28 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
   const bytes=await fifth.zip.file('word/'+target).async('nodebuffer');
   assert.deepEqual(bytes.subarray(0,8),pngHeader);
  }
+ await page.click('#previewExportBtn');
+ await page.locator('#exportGroupPanel summary').click();
+ await page.getByText('共 2 人：蒋雨欣、王晨',{exact:true}).waitFor();
+ assert.equal(await page.inputValue('#exportGroupExam'),JSON.stringify(['word-test','current']));
+ assert.equal(await page.inputValue('#exportGroupSubject'),'物理');
+ await page.selectOption('#exportGroupLevel','B');
+ await page.getByText('共 1 人：赵楠',{exact:true}).waitFor();
+ await page.selectOption('#exportGroupLevel','A');
+ const groupedDownload=page.waitForEvent('download');
+ await page.click('#exportConfirmGroup');
+ const groupFile=await groupedDownload;
+ assert.match(groupFile.suggestedFilename(),/^801_物理_A_/);
+ const groupZip=await JSZip.loadAsync(fs.readFileSync(await groupFile.path()));
+ const groupXml=await groupZip.file('word/document.xml').async('string');
+ const [cover,paper]=groupXml.split('<w:pageBreakBefore/>');
+ assert.match(cover,/练习发放名单/);
+ assert.match(cover,/本次月考/);
+ assert.match(cover,/蒋雨欣.*王晨/);
+ assert.equal((cover.match(/蒋雨欣/g)||[]).length,1);
+ assert.doesNotMatch(cover,/蒋雨欣\(b\)|赵楠|李晓|周小雨|观察水瓶琴/);
+ assert.match(paper,/观察水瓶琴/);
+ assert.doesNotMatch(paper,/蒋雨欣|王晨/);
  const directBank=new URL(page.url());
  directBank.searchParams.delete('scoreWorkspace');
  directBank.searchParams.delete('scoreBatch');

@@ -1247,6 +1247,7 @@ async function exportWord(){
    if(!response)return; // 主动取消导出，不显示错误或改动历史
    const studentMode=response.mode==='student';
    const student=response.student||null;
+   const group=response.mode==='group'?response.group:null;
    if(studentMode&&!student)throw Error('请选择一个有效的学生姓名');
    // 使用预览确定的实际单/双栏，避免“预览双栏但下载单栏”。
    // 仅在题目、答案、学生或设置发生变化时重新评估；自动模式不会因初选单栏误判过期。
@@ -1273,6 +1274,7 @@ async function exportWord(){
      title:'物理精准练习',
      date:today(),
      student,
+     group,
      layout:p.layout,
      compactFigures:p.compactFigures,
      answerMode:$('answerMode').value,
@@ -1287,6 +1289,7 @@ async function exportWord(){
    if(modeNow!==studentMode||(student&&(selectedNow?.key!==student.key)))throw Error('生成过程中选择的学生发生变化，请重新导出，避免误记到其他学生名下。');
    const filename=student
      ?safeFilePart(student.className||'班级')+'_'+safeFilePart(student.name)+'_物理精准练习_'+today()+'.docx'
+     :group?safeFilePart(group.className)+'_'+safeFilePart(group.subject)+'_'+safeFilePart(group.grade)+'_物理精准练习_'+today()+'.docx'
      :'physics_practice_'+today()+(p.layout==='double'?'_2col':'_1col')+'.docx';
    if(wordDownloadUrl)URL.revokeObjectURL(wordDownloadUrl);
    wordDownloadUrl=URL.createObjectURL(blob);

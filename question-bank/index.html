@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>题库 · 学情可视化</title>
 <link rel="stylesheet" href="./teacher-editor.css?v=remove-picture">
-<link rel="stylesheet" href="./style.css?v=outside-paper-actions">
+<link rel="stylesheet" href="./style.css?v=exam-group-cover">
 <link rel="stylesheet" href="./quality-review.css?v=duplicate-layout">
 <script src="../jszip.min.js"></script>
 <script src="./workspace.js?v=shared-practice"></script>
@@ -25,8 +25,8 @@
 <script src="../pinyin-pro.js"></script>
 <script src="../student-name-search.js?v=20261011alias2"></script>
 <script src="../app-core.js?v=score-workspaces"></script>
-<script src="./student-export.js?v=all-student-rosters"></script>
-<script src="./word-export.js?v=balanced-pages"></script>
+<script src="./student-export.js?v=exam-group-cover"></script>
+<script src="./word-export.js?v=exam-group-cover"></script>
 <link rel="stylesheet" href="./exam-trends.css?v=20261018-score3">
 </head>
 <body>
@@ -190,6 +190,17 @@
 <dialog id="studentNameDialog" class="student-name-dialog" aria-labelledby="studentNameTitle">
   <h2 id="studentNameTitle">选择学生后导出 Word</h2>
   <p class="hint">输入中文姓名、完整拼音或首字母，从已有学生名单选择。若学生不在名单中，可填写姓名与班级手动登记。</p>
+  <details id="exportGroupPanel" class="export-group">
+    <summary class="button muted">按班级和等级导出</summary>
+    <div class="export-group-fields">
+      <label for="exportGroupExam">考试</label><select id="exportGroupExam"></select>
+      <label for="exportGroupClass">班级</label><select id="exportGroupClass"></select>
+      <label for="exportGroupSubject">等级科目</label><select id="exportGroupSubject"></select>
+      <label for="exportGroupLevel">等级</label><select id="exportGroupLevel"></select>
+    </div>
+    <div id="exportGroupNames" class="export-student-history" aria-live="polite"></div>
+    <button id="exportConfirmGroup" class="primary" type="button" disabled>附名单封面并导出</button>
+  </details>
   <label for="exportStudentName">学生姓名 / 拼音 / 首字母</label>
   <div class="export-student-search">
     <input id="exportStudentName" type="text" autocomplete="off" placeholder="输入或选择姓名" aria-describedby="exportStudentHint">
@@ -261,7 +272,7 @@
 <script src="./teacher-editor.js?v=remove-picture"></script>
 <script src="../wrong-question-recommendations.js?v=1"></script>
 <script src="./wrong-practice.js?v=2"></script>
-<script src="./app.js?v=balanced-pages"></script>
+<script src="./app.js?v=exam-group-cover"></script>
 </body>
 </html>
 
