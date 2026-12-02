@@ -44,7 +44,7 @@ const root = path.resolve(__dirname, '..');
             const students = [
                 {name:'同名样本',class:'01班',subjects:{
                     总分:{score:100,gradeRank:1},物理:{score:40,gradeRank:2,subScores:questionScores},
-                    数学:{score:60,gradeRank:2,subScores:{1:{score:3,maxScore:3}}},英语:{score:50,gradeRank:1}
+                    数学:{score:0,gradeRank:2,subScores:{1:{score:3,maxScore:3}}},英语:{score:50,gradeRank:1}
                 }},
                 {name:'同名样本',class:'02班',subjects:{
                     总分:{score:90,gradeRank:2},物理:{score:60,gradeRank:1,subScores:{
@@ -59,6 +59,7 @@ const root = path.resolve(__dirname, '..');
             DataPool.currentBatchId = batch.id;
             combinedStudentData = students;
             allSubjectHeaders = headers;
+            document.getElementById('fullMark_数学').value = '120';
             applyDuplicateDisplayNames(students);
             window.copiedPersonalInk=[];
             const fillText=CanvasRenderingContext2D.prototype.fillText;
@@ -81,6 +82,8 @@ const root = path.resolve(__dirname, '..');
         const subjects=details.getByRole('group',{name:'选择科目'});
         assert.deepEqual(await subjects.getByRole('button').allTextContents(),['物理','数学']);
         await subjects.getByRole('button',{name:'物理',exact:true}).click();
+        assert.match(await details.locator('#personalItemTitle').textContent(), /物理 40 \/ 70$/);
+        assert.match(await details.locator('[data-report-image-caption]').getAttribute('data-report-image-caption'), /物理 40 \/ 70$/);
         const detailRows=details.locator('tbody tr');
         assert.deepEqual((await detailRows.nth(0).locator('td').allTextContents()).map(v=>v.trim()),
             ['1','0 / 2','B','A','0%','50% · 2人','-50 个百分点']);
@@ -104,9 +107,11 @@ const root = path.resolve(__dirname, '..');
         assert.ok(inks.some(([text,color])=>text==='A'&&color==='#15803d'),'correct choice stays green in the copied image');
         await subjects.getByRole('button',{name:'数学',exact:true}).click();
         assert.match(await details.locator('table').innerText(),/3 \/ 3/);
+        assert.match(await details.locator('#personalItemTitle').textContent(), /数学 0 \/ 120$/);
         await details.getByRole('button',{name:'关闭小题对比'}).click();
         await table.locator('tbody tr').first().locator('[data-item-subject="物理"]').click();
         const otherDetails=page.getByRole('dialog',{name:/同名样本.*02班/});
+        assert.match(await otherDetails.locator('#personalItemTitle').textContent(), /物理 60 \/ 70$/);
         assert.equal(await otherDetails.locator('tbody tr').first().locator('td').nth(4).textContent(),'100%');
         await otherDetails.press('Escape');
         console.log('PASS personal items: exact ranked student, valid subjects, answers, current-exam rates, zero/missing data and PNG clipboard');
