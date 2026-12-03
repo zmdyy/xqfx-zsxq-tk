@@ -2,10 +2,14 @@
 .practice-bar,.practice-settings{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .practice-panel .practice-bar>strong{margin-right:auto}
 .practice-panel .practice-bar>[data-empty="true"]{color:#b91c1c}
-.practice-status[data-busy]{display:inline-flex;align-items:center;gap:8px;padding:5px 10px;border:1px solid #bcd9ed;border-radius:6px;background:#e7f2fb;color:#164c73;font-weight:600;font-size:13px;line-height:1.4}
-.practice-status[data-busy]::before{content:"";width:13px;height:13px;box-sizing:border-box;flex:none;border:2px solid #a8c7dd;border-top-color:#216693;border-radius:50%;animation:practice-search-spin .75s linear infinite}
+.practice-loading{margin:8px 0;padding:12px 14px;border:1px solid #a9cce4;border-left:4px solid #216693;border-radius:6px;background:#e7f2fb;color:#164c73;text-align:left;white-space:normal}
+.practice-loading-heading{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700;line-height:1.45}
+.practice-loading-heading>span:last-child{margin-left:auto;font-variant-numeric:tabular-nums}
+.practice-loading progress{display:block;width:100%;height:7px;margin-top:8px;accent-color:#216693}
+.practice-loading-heading::before,[data-heat-practice][aria-busy="true"]::after,.practice-item-link[aria-busy="true"]::after{content:"";display:inline-block;width:14px;height:14px;box-sizing:border-box;flex:none;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-2px;animation:practice-search-spin .75s linear infinite}
+[data-heat-practice][aria-busy="true"]::after,.practice-item-link[aria-busy="true"]::after{margin-left:7px}
 @keyframes practice-search-spin{to{transform:rotate(360deg)}}
-@media(prefers-reduced-motion:reduce){.practice-status[data-busy]::before{animation:none}}
+@media(prefers-reduced-motion:reduce){.practice-loading-heading::before,[data-heat-practice][aria-busy="true"]::after,.practice-item-link[aria-busy="true"]::after{animation:none}}
 .practice-panel article{padding:10px 0;border-top:1px solid #d5e0e8;margin-top:8px}
 .practice-panel img{max-width:min(100%,360px);max-height:200px;object-fit:contain;display:inline-block}
 .practice-panel article>div:not(.practice-bar){white-space:pre-wrap}

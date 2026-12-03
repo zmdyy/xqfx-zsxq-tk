@@ -56,31 +56,42 @@ const server=http.createServer((req,res)=>{
         },rows);
         await score.click('[data-tab="tab-personal"]');
         await score.locator('[data-item-subject="物理"]').first().click();
-        await score.evaluate(()=>{
+        const holdBankRead=()=>score.evaluate(()=>{
+            delete window.resumePracticeRead;
             const bank=window.PhysicsBankWorkspace, read=bank.readForPractice;
             bank.readForPractice=async(...args)=>{
                 bank.readForPractice=read;
                 await new Promise(resolve=>{window.resumePracticeRead=resolve;});
                 return read(...args);
             };
+        });
+        await holdBankRead();
+        await score.evaluate(()=>{
             window.practiceProgress=[];
             const rank=PracticeMatch.rankAsync;
             PracticeMatch.rankAsync=(workspace,questions,query,options,signal,progress)=>rank(
-                workspace,questions,query,options,signal,info=>{progress(info);window.practiceProgress.push(info);}
+                workspace,questions,query,options,signal,info=>{
+                    progress(info);
+                    const meter=document.querySelector('#personalItemDialog .practice-loading progress');
+                    window.practiceProgress.push({...info,progressMax:meter?.max});
+                }
             );
         });
-        await score.locator('[data-person-practice]').first().click();
-        const pending=score.locator('#personalItemDialog .practice-status[data-busy]');
-        await pending.waitFor();
-        assert.equal(await pending.innerText(),'正在读取题库…');
-        assert.equal(await pending.evaluate(el=>getComputedStyle(el,'::before').animationName),'practice-search-spin');
+        const itemLink=score.locator('[data-person-practice]').first();
+        await itemLink.click();
+        const pending=score.locator('#personalItemDialog .practice-loading');
+        await pending.getByRole('status').getByText('正在读取题库…',{exact:true}).waitFor();
+        assert.equal(await pending.getByRole('progressbar').getAttribute('value'),null);
+        assert.equal(await itemLink.getAttribute('aria-busy'),'true');
+        assert.equal(await itemLink.evaluate(el=>getComputedStyle(el,'::after').animationName),'practice-search-spin');
         await score.waitForFunction(()=>typeof window.resumePracticeRead==='function');
         await score.evaluate(()=>window.resumePracticeRead());
         const personal=score.locator('#personalItemDialog .practice-panel');
         await personal.locator('article').first().waitFor();
         assert.equal(await pending.count(),0);
+        assert.equal(await itemLink.getAttribute('aria-busy'),null);
         assert.deepEqual(await score.evaluate(()=>window.practiceProgress),[
-            {stage:'prepare',done:0,total:5},{stage:'match',done:0,total:5}
+            {stage:'prepare',done:0,total:5,progressMax:5},{stage:'match',done:0,total:5,progressMax:5}
         ]);
         assert.match(await score.locator('#personalItemDialog .practice-original').innerText(),/原题.*\n[\s\S]*两个电阻串联/);
         assert.equal(await score.locator('#personalItemDialog .practice-original + div > .practice-panel').count(),1);
@@ -88,7 +99,6 @@ const server=http.createServer((req,res)=>{
         assert.match(await personal.locator('article').first().innerText(),/两根电热丝/);
         assert.equal(await personal.locator('article').getByText(/已知电路总电阻/).count(),0);
         await personal.locator('article').first().getByRole('button',{name:'＋加入试题篮'}).click();
-        const itemLink=score.locator('[data-person-practice]').first();
         await itemLink.click();
         await score.evaluate(()=>{
             const bank=window.PhysicsBankWorkspace;
@@ -116,8 +126,19 @@ const server=http.createServer((req,res)=>{
         });
         const practiceActions=score.locator('#studentListModal .collective-detail-roster .collective-practice-actions');
         assert.deepEqual(await practiceActions.getByRole('button').allTextContents(),['推荐练习','按人生成AI练习（需api）']);
-        await practiceActions.getByRole('button',{name:'推荐练习',exact:true}).click();
+        await holdBankRead();
+        const recommend=practiceActions.getByRole('button',{name:'推荐练习',exact:true});
+        await recommend.click();
+        const heatProgress=score.locator('[data-heat-results] .practice-loading');
+        await heatProgress.getByRole('status').getByText('正在读取题库…',{exact:true}).waitFor();
+        assert.equal(await recommend.getAttribute('aria-busy'),'true');
+        assert.equal(await recommend.evaluate(el=>getComputedStyle(el,'::after').animationName),'practice-search-spin');
+        assert.equal(await heatProgress.getByRole('progressbar').isVisible(),true);
+        await score.waitForFunction(()=>typeof window.resumePracticeRead==='function');
+        await score.evaluate(()=>window.resumePracticeRead());
         await score.locator('[data-heat-results] article').first().getByRole('button',{name:'＋加入试题篮'}).click();
+        assert.equal(await heatProgress.count(),0);
+        assert.equal(await recommend.getAttribute('aria-busy'),null);
         const heatStatus=score.locator('[data-heat-results] > .practice-panel > .practice-bar > [role="status"]');
         assert.equal(await heatStatus.innerText(),'本地推荐');
         assert.equal(await heatStatus.getAttribute('data-empty'),null);

@@ -4,8 +4,28 @@ const match=root.PracticeMatch,api=root.PracticeAPI,core=root.AiPracticeCore,ind
 const modeKey='physics-practice:mode';
 const el=(tag,text,cls)=>{const node=document.createElement(tag);if(text)node.textContent=text;if(cls)node.className=cls;return node;};
 function button(text,action){const node=el('button',text);node.type='button';node.onclick=action;return node;}
-function pending(text){
-    const status=el('div',text,'practice-status');status.role='status';status.dataset.busy='true';return status;
+function searchFeedback(text){
+    const node=el('div',null,'practice-loading');
+    const header=el('div',null,'practice-loading-heading'),label=el('span'),count=el('span');
+    const bar=el('progress');
+    label.role='status';count.setAttribute('aria-hidden','true');bar.setAttribute('aria-label','推荐练习进度');
+    header.append(label,count);node.append(header,bar);
+    function update(message,done,total){
+        if(label.textContent!==message)label.textContent=message;
+        if(total>0){
+            count.textContent=done.toLocaleString()+' / '+total.toLocaleString()+' 道';
+            bar.max=total;bar.value=done;
+        }else{
+            count.textContent='';bar.removeAttribute('value');
+        }
+    }
+    update(text);return {node,update};
+}
+function afterPaint(){
+    return new Promise(resolve=>{
+        if(document.hidden)setTimeout(resolve,0);
+        else requestAnimationFrame(()=>setTimeout(resolve,0));
+    });
 }
 function label(form,text,input){const node=el('label',text+' ');node.append(input);form.append(node);return node;}
 function option(select,value,text){const node=el('option',text);node.value=value;select.append(node);}
@@ -77,8 +97,10 @@ function recentIds(events,scope){
     return ids;
 }
 async function show(host,query,bank,scope={}){
-    host._practice?.abort();const life=new AbortController();host._practice=life;
-    const panel=el('section',null,'practice-panel'),head=el('div',null,'practice-bar'),status=el('span',null,'practice-status'),list=el('div');
+    if(!scope.life)host._practice?.abort();
+    const life=scope.life||new AbortController();host._practice=life;
+    const feedback=scope.feedback||searchFeedback('正在读取题库信息…');
+    const panel=el('section',null,'practice-panel'),head=el('div',null,'practice-bar'),status=el('span'),list=el('div');
     status.role='status';head.append(el('strong',scope.label||'推荐练习'),status);panel.append(head,list);host.replaceChildren(panel);
     if(!scope.originalShown&&(query.stem||query.loadImages||query.images?.length)){
         const original=el('details');original.append(el('summary','原题对照'));panel.append(original);
@@ -113,13 +135,13 @@ async function show(host,query,bank,scope={}){
     async function refresh(){
         request?.abort();request=new AbortController();const signal=request.signal;
         const alive=()=>!signal.aborted&&!life.signal.aborted&&host.isConnected;
-        const phase=text=>{status.textContent=text;};
         const rank=(target,options)=>match.rankAsync(bank.id,bank.questions,target,options,signal,({stage,done,total})=>{
             const label=stage==='prepare'?'正在整理候选题':'正在匹配相似题';
-            phase(label+' · '+done.toLocaleString()+' / '+total.toLocaleString()+' 道');
+            feedback.update(label,done,total);
         });
         list.replaceChildren();shown=[];more.disabled=true;delete status.dataset.empty;
-        status.dataset.busy='true';list.setAttribute('aria-busy','true');phase('正在读取题库信息…');
+        status.textContent='';list.setAttribute('aria-busy','true');
+        feedback.update('正在读取题库信息…');list.before(feedback.node);
         try{
             const mode=localStorage.getItem(modeKey)||'local',notes=await api.profiles(bank).catch(()=>new Map());
             if(!alive())return;
@@ -131,14 +153,14 @@ async function show(host,query,bank,scope={}){
             }
             let rows,selected,caption='本地推荐';
             if(mode!=='local')try{
-                phase('AI 正在分析原题…');
+                feedback.update('AI 正在分析原题…');
                 const cfg=await api.sessionConfig();
                 if(query.loadImages&&!query.images)query.images=await query.loadImages();
                 if(!query.stem&&!query.images?.length&&!query.units?.some(u=>u.stem||u.task))throw Error('缺少原题文字或已确认题图');
                 const input={...target,images:query.images};
                 const units=await api.targetUnits(bank,input,notes,cfg,signal),enriched={...input,units};
                 rows=await rank(enriched,{...options,broad:true});
-                phase('AI 正在从候选中筛选练习…');
+                feedback.update('AI 正在从候选中筛选练习…');
                 selected=await api.select(bank,enriched,rows,cfg,signal);caption='AI 推荐';
             }catch(e){if(!alive())return;caption='本地推荐 · '+e.message;}
             if(!selected){rows=await rank(target,options);selected=rows.slice(0,3);}
@@ -148,11 +170,11 @@ async function show(host,query,bank,scope={}){
             more.disabled=!shown.length||rows.length<=shown.length;
             if(excluded.size&&more.disabled)list.append(button('查看首批',()=>{excluded.clear();void refresh();}));
         }catch(e){if(alive())status.textContent='推荐失败 · '+e.message;}
-        finally{if(alive()){delete status.dataset.busy;list.removeAttribute('aria-busy');}}
+        finally{if(alive()){feedback.node.remove();list.removeAttribute('aria-busy');}}
     }
     await refresh();
 }
-function showExamOriginal(host,item,query){
+function showExamOriginal(host,item,query,feedback){
     const original=el('section',null,'practice-original');
     original.setAttribute('aria-label','原题');
     const body=el('div'),text=el('div',null,'practice-original-text');
@@ -160,7 +182,7 @@ function showExamOriginal(host,item,query){
     else text.textContent='正在读取原卷切题…';
     body.append(text);
     original.append(el('h4','原题 · '+item.itemName),body);
-    const results=el('div');results.append(pending('正在读取题库…'));host.replaceChildren(original,results);
+    const results=el('div');results.append(feedback.node);host.replaceChildren(original,results);
 
     async function load(){
         try{
@@ -178,13 +200,18 @@ function showExamOriginal(host,item,query){
     void load();
     return results;
 }
-async function fromExam(host,item,people=[],group='',{originalFirst=false}={}){
-    host._practice?.abort();const token={};host._load=token;host.replaceChildren(pending('正在读取题库…'));
+async function fromExam(host,item,people=[],group='',{originalFirst=false,trigger}={}){
+    host._practice?.abort();
+    const life=new AbortController();host._practice=life;
+    const alive=()=>!life.signal.aborted&&host.isConnected;
+    const release=()=>trigger?.removeAttribute('aria-busy');
+    trigger?.setAttribute('aria-busy','true');
+    life.signal.addEventListener('abort',release,{once:true});
+    const feedback=searchFeedback('正在准备原题…');host.replaceChildren(feedback.node);
     let results=host;
     try{
-        // Let the browser paint the feedback before extracting the original paper.
-        await new Promise(resolve=>setTimeout(resolve,0));
-        if(host._load!==token||!host.isConnected)return;
+        await afterPaint();
+        if(!alive())return;
         const batch=DataPool.batches.find(b=>b.id===item.batchId);
         if(!batch)throw Error('请先保存当前考试');
         const context=root.NotebookPractice.contextFor(item),key=item.lookupItemName||item.itemName;
@@ -211,14 +238,17 @@ async function fromExam(host,item,people=[],group='',{originalFirst=false}={}){
             query.units=(tags.length?tags:[{}]).map(tag=>({label:tag.part||'',stem:focus||tag.taskContext?.task||'',context:exact?stem:'',
                 task:tag.taskContext?.task||'',tags:[tag.conceptId,...conceptIds].filter(Boolean)}));
         }
-        if(originalFirst)results=showExamOriginal(host,item,query);
+        feedback.update('正在读取题库…');
+        if(originalFirst)results=showExamOriginal(host,item,query,feedback);
         const bank=await root.PhysicsBankWorkspace.readForPractice();
-        if(host._load!==token||!host.isConnected)return;
-        const rendering=show(results,query,bank,{people,workspace:root.AppCore?.storage.workspaceId?.(),batchId:item.batchId,originalShown:originalFirst,
+        if(!alive())return;
+        await show(results,query,bank,{people,workspace:root.AppCore?.storage.workspaceId?.(),batchId:item.batchId,originalShown:originalFirst,life,feedback,
             label:[originalFirst?'推荐练习':'',batch.label,item.itemName,group,people.length===1?people[0].name:people.length?people.length+'人':''].filter(Boolean).join(' · ')});
-        if(originalFirst)host._practice=results._practice;
-        await rendering;
-    }catch(e){if(host._load===token)results.textContent=e.message;}
+    }catch(e){if(alive())results.textContent=e.message;}
+    finally{
+        if(!life.signal.aborted)release();
+        life.signal.removeEventListener('abort',release);
+    }
 }
 function configure(host,bank){host.replaceChildren();setup(host,bank,async()=>{},'AI 考点识别').open=true;}
 root.PracticePanel={show,fromExam,configure};

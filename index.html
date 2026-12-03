@@ -799,7 +799,7 @@
 </style>
     <link rel="stylesheet" href="seating.css">
     <link rel="stylesheet" href="analysis-leaderboards.css?v=incorrect-options">
-<link rel="stylesheet" href="practice-panel.css?v=practice-loading">
+<link rel="stylesheet" href="practice-panel.css?v=practice-progress">
 </head>
 <body>
 <div class="container">
@@ -7655,7 +7655,7 @@ function showCollectiveHeatmapCellDetail(questionIndex, rowIndex) {
             const people=[...body.querySelectorAll('[data-ai-student]:checked')].map(box=>students[Number(box.dataset.aiStudent)]).filter(Boolean);
             void PracticePanel.fromExam(body.querySelector('[data-heat-results]'),{
                 batchId:model.batchId,subjectName:model.subjectName,itemName,lookupItemName:itemName
-            },people,rowInfo.label);
+            },people,rowInfo.label,{trigger:practice});
         };
         void showCollectiveReviewedPaper(host, {batchId:model.batchId,subjectName:model.subjectName,itemName:itemName});
         setTimeout(function(){ try { qkBindButtons(); } catch(e) {} }, 0);
@@ -18886,7 +18886,7 @@ const dataStartupPromise = new Promise(resolve => document.addEventListener('DOM
 <script src="app-core.js?v=workspace-removal"></script>
 <script src="workspace-manager.js?v=workspace-removal-confirmation"></script>
 <script src="analysis-leaderboards.js?v=incorrect-options"></script>
-<script src="personal-item-detail.js?v=practice-detail-layout"></script>
+<script src="personal-item-detail.js?v=practice-progress"></script>
 <script src="seating-data.js"></script>
 <script src="seating-engine.js"></script>
 <script src="seating.js?v=score-workspaces"></script>
@@ -19016,7 +19016,7 @@ function closeStudentListModal() {
 <script src="practice-match.js?v=practice-loading"></script>
 <script src="practice-basket.js?v=practice-recommendation"></script>
 <script src="practice-api.js?v=practice-recommendation"></script>
-<script src="practice-panel.js?v=practice-loading"></script>
+<script src="practice-panel.js?v=practice-progress"></script>
 <script src="ai-practice-ui.js?v=practice-recommendation"></script>
 </body>
 </html>
