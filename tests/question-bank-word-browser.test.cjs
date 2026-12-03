@@ -20,6 +20,7 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
   return canvas.toDataURL('image/webp');
  });
  assert.match(webp,/^data:image\/webp;base64,/);
+ const grayscale='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAAAwCAAAAADLfSATAAAAf0lEQVR4nO3VOw7AIAwDULvq/a+cLggJKUQdnKHFHhg68FQ+hoHeXM3zGzDwMmQvQGAvCADOoQmoIwBiDk0AopgfdNkdCRT3XgNohXSJlEK+B1U9SgDhT2xPkUq488+6AskAaT0lS6Stv19WhYE145hqG3QkAL/JBgwYMPAR4AHB5gtnYsX+mAAAAABJRU5ErkJggg==';
  const tablePictures=await page.evaluate(()=>Array.from({length:12},(_,i)=>{
   const canvas=document.createElement('canvas');canvas.width=320;canvas.height=430;
   const ctx=canvas.getContext('2d');ctx.fillStyle='hsl('+(i*27)+' 80% 57%)';ctx.fillRect(0,0,320,430);
@@ -40,6 +41,7 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
  }),
  q('MANY',Array.from({length:75},(_,i)=>'续页题干'+String(i).padStart(3,'0')+'：根据实验装置分析物理过程，写出物理量之间的关系并说明实验现象。').join('\n'),Array.from({length:65},(_,i)=>'续页答案'+String(i).padStart(3,'0')+'：列出表达式并说明所用的物理规律，核对单位后计算。').join('\n')),
  q('HUGE','不可拆分答题表。\n项目 | 数值\n'+Array.from({length:65},(_,i)=>'实验'+i+' | 待填写').join('\n')),
+ q('REFLECTION','在图中画出观察水面反射光的光路。','【解答】标出入射点并画出光线。',{type:'作图题',images:[{data:grayscale}],answerImages:[{data:grayscale}]}),
  q('TABLE-PICTURES','观察下表。\n'+tableText,'【答案】实验结果甲\n【解答】实验步骤乙\n【分析】额外说明丙',{
   images:tablePictures.map(data=>({data,displayWidth:350,placement:{kind:'table',tableKey,occurrence:0,row:0,column:0}}))
  })];
@@ -133,6 +135,17 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
  }
  assert.equal(await page.locator('#answerText').isChecked(),true);
  assert.equal(await page.locator('#answerSolution').isChecked(),true);
+ const reflection=await exportCase(['REFLECTION'],'single','grayscale-reflection');
+ const drawingRefs=[...reflection.xml.matchAll(/<a:blip r:embed="([^"]+)"/g)].map(match=>match[1]);
+ const fallbackRefs=[...reflection.xml.matchAll(/<v:imagedata r:id="([^"]+)"/g)].map(match=>match[1]);
+ assert.deepEqual(fallbackRefs,drawingRefs);assert.equal(drawingRefs.length,2);
+ assert.equal((reflection.xml.match(/<wp:cNvGraphicFramePr>/g)||[]).length,2);
+ for(const name of ['image1.png','image2.png']){
+  const bytes=await reflection.zip.file('word/media/'+name).async('nodebuffer');
+  assert.equal(bytes.readUInt32BE(16),96);assert.equal(bytes.readUInt32BE(20),48);
+  assert.ok([2,6].includes(bytes[25]),'gray source becomes a standard 8-bit RGB or RGBA picture');
+  assert.equal(bytes[24],8);
+ }
  const imageTable=await exportCase(['TABLE-PICTURES'],'single','cross-page-picture-header');
  assert.match(imageTable.xml,/实验结果甲/);assert.match(imageTable.xml,/实验步骤乙/);assert.doesNotMatch(imageTable.xml,/额外说明丙/);
  const imageRow=imageTable.xml.slice(imageTable.xml.indexOf('<w:tr>'),imageTable.xml.indexOf('</w:tr>'));

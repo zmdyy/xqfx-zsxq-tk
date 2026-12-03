@@ -8,6 +8,11 @@ const REL='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PICREL=REL+'/image';
 const DRAW='http://schemas.openxmlformats.org/drawingml/2006/main';
 const W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+const WP='http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing';
+const PIC='http://schemas.openxmlformats.org/drawingml/2006/picture';
+const MC='http://schemas.openxmlformats.org/markup-compatibility/2006';
+const VML='urn:schemas-microsoft-com:vml';
+const OFFICE='urn:schemas-microsoft-com:office:office';
 const escapeXml=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 const uncode=v=>v.replace(/[^\x09\x0A\x0D\x20-\uD7FF\uE000-\uFFFD]/g,'');
 function textRun(s,bold=false,size=21,vertical=''){
@@ -89,8 +94,10 @@ async function preparePicture(src){
  const extension=nativePictureExtension(bytes);
  const img=await decodePicture(src);
  const size={w:img?.naturalWidth||800,h:img?.naturalHeight||400};
- // Older imports sometimes label WebP or BMP as PNG. Use the actual bytes for native formats.
- if(extension)return {extension,bytes,size};
+ // Older imports sometimes label WebP or BMP as PNG. Normalize grayscale,
+ // indexed and non-8-bit PNG images, as well as browser-only formats, to RGB(A).
+ const needsPngConversion=extension==='png'&&(bytes[24]!==8||![2,6].includes(bytes[25])||bytes[28]!==0);
+ if(extension&&(!needsPngConversion||!img))return {extension,bytes,size};
  if(!img||typeof document==='undefined')throw Error('当前环境无法把图片转换成 Word 支持的格式。');
  const canvas=document.createElement('canvas'),svg=mime==='image/svg+xml';
  const scale=Math.min(2400/size.w,1800/size.h,svg?Math.max(2,800/size.w,400/size.h):1);
@@ -103,8 +110,18 @@ async function preparePicture(src){
  return {extension:'png',bytes:bytesFromData(canvas.toDataURL('image/png')).bytes,size};
 }
 function pictureXml(relId,idx,cx,cy){
+ const name='题图 '+idx;
  const xfrm='<a:xfrm><a:off x="0" y="0"/><a:ext cx="'+cx+'" cy="'+cy+'"/></a:xfrm>';
- return '<w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0"><wp:extent cx="'+cx+'" cy="'+cy+'"/><wp:docPr id="'+idx+'" name="题图 '+idx+'"/><a:graphic xmlns:a="'+DRAW+'"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="'+idx+'" name="题图 '+idx+'"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="'+relId+'"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr>'+xfrm+'<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
+ const drawing='<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="'+cx+'" cy="'+cy+'"/>'+
+   '<wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="'+idx+'" name="'+name+'"/>'+
+   '<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>'+
+   '<a:graphic><a:graphicData uri="'+PIC+'"><pic:pic><pic:nvPicPr><pic:cNvPr id="'+idx+'" name="'+name+'"/>'+
+   '<pic:cNvPicPr><a:picLocks noChangeAspect="1"/></pic:cNvPicPr></pic:nvPicPr>'+
+   '<pic:blipFill><a:blip r:embed="'+relId+'"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>'+
+   '<pic:spPr>'+xfrm+'<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>';
+ const fallback='<w:pict><v:rect id="_x0000_i'+(1024+idx)+'" style="width:'+(cx/12700).toFixed(4)+'pt;height:'+(cy/12700).toFixed(4)+'pt" filled="f" stroked="f">'+
+   '<v:imagedata r:id="'+relId+'" o:title="'+name+'"/></v:rect></w:pict>';
+ return '<w:r><mc:AlternateContent><mc:Choice Requires="pic">'+drawing+'</mc:Choice><mc:Fallback>'+fallback+'</mc:Fallback></mc:AlternateContent></w:r>';
 }
 function assertXml(text,part){
  if(typeof DOMParser==='undefined')return; // Node regression tests validate with a strict XML parser separately.
@@ -358,11 +375,13 @@ async function createDocx(options){
  body+=sectionEnd(columns,'continuous');
  body+=smallTable([['核对后：□ 能独立重做　□ 看懂但有困难　□ 需要教师讲解']],fullWidth);
  }
- const doc='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="'+W+'" xmlns:r="'+REL+'"><w:body>'+body+
+ const doc='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="'+W+'" xmlns:r="'+REL+'" xmlns:wp="'+WP+
+ '" xmlns:a="'+DRAW+'" xmlns:pic="'+PIC+'" xmlns:mc="'+MC+'" xmlns:v="'+VML+'" xmlns:o="'+OFFICE+'"><w:body>'+body+
  sectionProperties(1,options.plans?'nextPage':'continuous')+'</w:body></w:document>';
  const imageRefs=[...doc.matchAll(/<a:blip r:embed="([^"]+)"/g)].map(match=>match[1]);
+ const fallbackRefs=[...doc.matchAll(/<v:imagedata r:id="([^"]+)"/g)].map(match=>match[1]);
  const imageRels=rels.filter(rel=>rel.type===PICREL),usedRefs=new Set(imageRefs);
- if(imageRefs.length!==imageRels.length||usedRefs.size!==imageRels.length||imageRels.some(rel=>!usedRefs.has(rel.id)||!zip.file('word/'+rel.target)))throw Error('Word 题图引用校验失败，请重新生成。');
+ if(imageRefs.length!==imageRels.length||usedRefs.size!==imageRels.length||imageRels.some(rel=>!usedRefs.has(rel.id)||!zip.file('word/'+rel.target))||fallbackRefs.length!==imageRefs.length||fallbackRefs.some((id,i)=>id!==imageRefs[i]))throw Error('Word 题图引用校验失败，请重新生成。');
  const footer='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr xmlns:w="'+W+'"><w:p><w:pPr><w:jc w:val="right"/></w:pPr>'+textRun('第 ',false,18)+'<w:fldSimple w:instr="PAGE">'+textRun('1',false,18)+'</w:fldSimple>'+textRun(' / ',false,18)+'<w:fldSimple w:instr="NUMPAGES">'+textRun('1',false,18)+'</w:fldSimple>'+textRun(' 页',false,18)+'</w:p></w:ftr>';
  rels.push({id:'rIdFooter',target:'footer1.xml',type:REL+'/footer'});zip.file('word/footer1.xml',footer);
  const contentTypes='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'+
