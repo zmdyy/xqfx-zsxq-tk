@@ -1,6 +1,6 @@
 /* Local file-backed snapshots keep question images out of aggregate worker memory. */
 'use strict';
-importScripts('./vendor/zip-core-2.25.1.min.js','bank-package.js?v=stream-backup');
+importScripts('./vendor/zip-core-2.25.1.min.js','bank-package.js?v=chunk-backup');
 const stores=['questions','events','settings'];
 const internal=new Set(['bankLastBackupV1','bankBackupSnapshotV1']);
 const encoder=new TextEncoder(),decoder=new TextDecoder();
@@ -103,7 +103,7 @@ async function backup(db,folder,request){
   const add=(ref,bytes,level)=>archive.add(ref,new zip.Uint8ArrayReader(bytes),{level});
   const codec=PhysicsBankPackage;
   const packer=codec.resourcePacker((ref,bytes)=>add(ref,bytes,0));
-  const baseline=emptyBaseline(),bank={format:codec.FORMAT,exportedAt:snapshotAt,questions:[],events:[],settings:[],meta:{}};
+  const baseline=emptyBaseline(),chunks=codec.chunkWriter(add,snapshotAt);
 
   for(const name of stores){
    for(let i=0;i<counts[name];i++){
@@ -114,24 +114,19 @@ async function backup(db,folder,request){
     codec.validate({questions:[],[name]:[row]},'backup');
     codec.validateImages(row);
     const fingerprint=await codec.sha(encoder.encode(canonical(row)));
-    // Detach short strings from the input JSON. A sliced image prefix can
-    // otherwise keep the entire original base64 row alive until ZIP closes.
-    const packed=JSON.parse(JSON.stringify(await packer.pack(row)));
-    baseline[name].push([packed.id,fingerprint]);
-    bank[name].push(packed);
-    if(name==='settings'&&row.id==='meta')bank.meta=packed.value||{};
+    if(name==='settings'&&row.id==='meta')codec.validate({questions:[],meta:row.value},'backup');
+    // Keep only the short ID, even if V8 parsed it as a slice of the source JSON.
+    baseline[name].push([JSON.parse(JSON.stringify(row.id)),fingerprint]);
+    await chunks.append(name,await packer.pack(row));
     report({stage:'prepare',visited:++visited,total,resources:packer.resourceCount});
    }
   }
-  bank.settings.push({id:'bankBackupSnapshotV1',value:{snapshotAt,baseline}});
-  if(request.extra)bank.diagramRepairBatch=await packer.pack(request.extra);
-  if(request.workspaceInfo)bank.workspaceInfo=await packer.pack(request.workspaceInfo);
-  codec.validate(bank,'backup');
+  await chunks.append('settings',{id:'bankBackupSnapshotV1',value:{snapshotAt,baseline}});
+  const metadata={};
+  if(request.extra)metadata.diagramRepairBatch=await packer.pack(request.extra);
+  if(request.workspaceInfo)metadata.workspaceInfo=await packer.pack(request.workspaceInfo);
   report({stage:'compress',percent:0},true);
-  const bytes=encoder.encode(JSON.stringify(bank));
-  const manifest=await codec.makeManifest(bytes,packer.resources,'backup',snapshotAt);
-  await add('bank.json',bytes,1);
-  await add('manifest.json',encoder.encode(JSON.stringify(manifest)),1);
+  await chunks.finish(metadata,packer.resources);
   await archive.close();
   archiveAccess.flush();
   report({stage:'compress',percent:100},true);

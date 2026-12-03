@@ -31,9 +31,38 @@ const fixture={format:'physics-training-bank-v1',exportedAt:'2026-10-14T00:00:00
  const oldBackup=new JSZip();oldBackup.file('teacher-bank-backup.json',JSON.stringify(fixture));assert.deepEqual((await codec.read(file(await oldBackup.generateAsync({type:'nodebuffer'})))).bank,fixture);assert.deepEqual((await codec.read(file(Buffer.from(JSON.stringify(fixture)),'backup.json'))).bank,fixture);
  const ambiguous=new JSZip();ambiguous.file('bank.json',JSON.stringify(fixture));ambiguous.file('teacher-bank-backup.json',JSON.stringify(fixture));await assert.rejects(codec.read(file(await ambiguous.generateAsync({type:'nodebuffer'}))),/多个题库入口/);
  const imageOnly=codec.clone(fixture);imageOnly.questions[0].stem='';assert.equal((await codec.read(file((await codec.create(imageOnly,{type:'nodebuffer'})).blob))).bank.questions[0].stem,'');
+ const chunkZip=new JSZip(),write=(ref,bytes)=>chunkZip.file(ref,bytes),chunker=codec.chunkWriter(write,fixture.exportedAt),media=codec.resourcePacker(write);
+ const questions=[fixture.questions[0],...Array.from({length:256},(_,i)=>({id:'split-'+i,stem:'分块试题 '+i,images:[{data:png}]}))];
+ const settings=[...fixture.settings,{id:'meta',value:fixture.meta}];
+ for(const [store,rows] of Object.entries({questions,events:fixture.events,settings}))for(const row of rows)await chunker.append(store,await media.pack(row));
+ await chunker.finish({workspaceInfo:{name:'原题库'}},media.resources);
+ const chunkBytes=await chunkZip.generateAsync({type:'nodebuffer'}),chunked=await codec.read(file(chunkBytes),{previewChunks:true});
+ const manifest=chunked.manifest,paths=manifest.sections.questions.chunks.map(chunk=>chunk.path);
+ assert.deepEqual(manifest.sections.questions.chunks.map(chunk=>chunk.count),[256,1]);
+ assert.equal(chunked.resourceCount,2);
+ assert.equal(chunked.bank.workspaceInfo.name,'原题库');
+ assert.deepEqual(chunked.questionIds,questions.map(q=>q.id));
+ const restored=(await codec.read(file(chunkBytes))).bank;
+ assert.deepEqual(restored.questions,questions);assert.deepEqual(restored.events,fixture.events);assert.deepEqual(restored.settings,settings);
+ assert.deepEqual(restored.meta,fixture.meta);
+ async function corruptChunks(change,expected){
+  const zip=await JSZip.loadAsync(chunkBytes),index=JSON.parse(await zip.file('manifest.json').async('text'));
+  await change(zip,index);
+  zip.file('manifest.json',JSON.stringify(index));
+  await assert.rejects(codec.read(file(await zip.generateAsync({type:'nodebuffer'})),{previewChunks:true}),expected);
+ }
+ await corruptChunks(zip=>zip.remove(paths[1]),/缺少分块/);
+ await corruptChunks(zip=>zip.file(paths[1],'[]'),/分块校验失败/);
+ await corruptChunks((zip,index)=>{index.sections.questions.chunks.reverse()},/分块清单无效/);
+ await corruptChunks((zip,index)=>{index.sections.questions.count++},/总记录数不符/);
+ await corruptChunks(async(zip,index)=>{
+  const rows=JSON.parse(await zip.file(paths[1]).async('text'));rows[0].id=questions[0].id;
+  const bytes=Buffer.from(JSON.stringify(rows));zip.file(paths[1],bytes);
+  Object.assign(index.sections.questions.chunks[1],{size:bytes.length,sha256:hash(bytes)});
+ },/重复ID/);
  const literal=codec.clone(fixture);literal.questions[0].stem=png;assert.equal((await codec.read(file((await codec.create(literal,{type:'nodebuffer'})).blob))).bank.questions[0].stem,png);
  require('../question-bank/bank-version-update.js');const legacyEdited={id:'legacy-edit',stem:'教师在旧审核界面修改过的题干。',answer:'原答案',images:[],qualityEditHistory:[{label:'教师修改',before:{answer:'旧答案'},changes:{answer:'原答案'}}],revision:2};const comparison=globalThis.PhysicsBankVersionUpdate.compare([legacyEdited],[{...legacyEdited,stem:'包里的不同题干',revision:99}]);assert.equal(comparison.conflicts.length,1,'legacy teacher history is protected even without teacherEditedAt');
  const empty={format:'physics-training-bank-v1',questions:[],events:[],settings:[],meta:{}};assert.equal((await codec.read(file((await codec.create(empty,{type:'nodebuffer'})).blob))).bank.questions.length,0);await assert.rejects(codec.create(empty,{kind:'update'}),/没有题目/);
  const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),child=require('node:child_process'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'bank-convert-'));try{const source=path.join(dir,'legacy.json'),target=path.join(dir,'v2.zip');fs.writeFileSync(source,JSON.stringify(fixture));child.execFileSync(process.execPath,[path.resolve(__dirname,'../tools/convert-question-bank-package.cjs'),source,target],{stdio:'pipe'});assert.deepEqual((await codec.read(file(fs.readFileSync(target)))).bank,fixture);assert.equal(fs.readFileSync(source,'utf8'),JSON.stringify(fixture));assert.throws(()=>child.execFileSync(process.execPath,[path.resolve(__dirname,'../tools/convert-question-bank-package.cjs'),source,target],{stdio:'pipe'}));}finally{fs.rmSync(dir,{recursive:true,force:true})}
- console.log('PASS: V2 backup/update schema, recursive resource dedup, exact full roundtrip, legacy ZIP/JSON, missing/corrupt resources, content hash, malformed IDs/paths/version and empty backup');
+ console.log('PASS: V3 chunk order, counts, checksum, missing and duplicate records; V2 and legacy roundtrip, dedup and corrupt resources');
 })().catch(e=>{console.error(e);process.exitCode=1});

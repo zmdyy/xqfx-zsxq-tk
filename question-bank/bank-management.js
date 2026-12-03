@@ -9,8 +9,8 @@ function lock(value){busy=value;$('bankImportDialog').querySelectorAll('button,i
 function summary(){
  const ids=new Set(api.questions().map(q=>q.id));
  $('bmPreview').innerHTML=prepared.map((p,index)=>{
-  const counts=p.questions?'<p data-merge-plan>识别 '+p.questions.length+' 道题；预计新增 '+p.plan.added+' 道，合并或更新 '+p.plan.existing+' 道'+(p.plan.conflicts?'，冲突保留 '+p.plan.conflicts+' 道':'')+'。</p>':'';
-  const restore=p.kind==='backup'?'<label>处理方式 <select data-backup-mode><option value="merge">只添加题目，保留现有修改和使用记录</option><option value="restore">恢复完整备份，同ID记录将覆盖</option></select></label><p data-restore-plan hidden>恢复将写入 '+p.questions.length+' 道题，其中 '+p.questions.filter(q=>ids.has(q.id)).length+' 道与当前ID相同，将使用备份内容覆盖；含 '+(p.data.events||[]).length+' 条使用记录。</p><p class="hint">恢复会读取审核、草稿、修改历史和使用记录；当前其他题目仍保留。</p>':'';
+  const counts=p.questions?'<p data-merge-plan>识别 '+p.questions.length+' 道题；'+(p.plan.byId?'按题目 ID 预计新增 '+p.plan.added+' 道，导入时还会检查内容重复':'预计新增 '+p.plan.added+' 道，合并或更新 '+p.plan.existing+' 道'+(p.plan.conflicts?'，冲突保留 '+p.plan.conflicts+' 道':''))+'。</p>':'';
+  const restore=p.kind==='backup'?'<label>处理方式 <select data-backup-mode><option value="merge">只添加题目，保留现有修改和使用记录</option><option value="restore">恢复完整备份，同ID记录将覆盖</option></select></label><p data-restore-plan hidden>恢复将写入 '+p.questions.length+' 道题，其中 '+p.questions.filter(q=>ids.has(q.id)).length+' 道与当前ID相同，将使用备份内容覆盖；含 '+(p.eventCount??p.data.events?.length??0)+' 条使用记录。</p><p class="hint">恢复会读取审核、草稿、修改历史和使用记录；当前其他题目仍保留。</p>':'';
   const remove='<button type="button" class="bm-remove-file" data-bm-remove-file="'+index+'" aria-label="'+E('移除此文件：'+p.file.name)+'">移除此文件</button>';
   return '<section class="bm-summary"><div class="bm-summary-heading"><h3>'+E(p.file.name)+'</h3>'+remove+'</div><p>'+E(p.description)+'</p>'+counts+restore+'</section>';
  }).join('');

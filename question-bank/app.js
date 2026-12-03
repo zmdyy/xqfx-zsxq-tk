@@ -808,7 +808,7 @@ async function prepareImportFile(file){
  if(/\.docx$/i.test(file.name)){const questions=await prepareDocx(file);await window.PhysicsBankPackage.read({format:'physics-training-bank-v1',questions});return {file,kind:'docx',questions,plan:estimateMerge(questions),description:'Word试卷：识别 '+questions.length+' 题，匹配答案 '+questions.filter(q=>q.answer.trim()||q.answerImages.length).length+' 题。'+(questions.importWarnings?.length?' 预检提示：'+questions.importWarnings.join('；')+'。':' 题号预检无异常。')+' 导入后请核对公式与图片。'}}
  if(/\.doc$/i.test(file.name)){const text=new TextDecoder().decode(await file.arrayBuffer());if(!/<table/i.test(text))throw Error('旧版二进制 DOC 请先另存为 DOCX。');return {file,kind:'index',description:'配套题目目录：补充现有题目的知识点、难度和题型，不作为完整试卷导入。'}}
  let j;
- if(/\.zip$/i.test(file.name))return preparePackage(file,await window.PhysicsBankPackage.read(file));
+ if(/\.zip$/i.test(file.name))return preparePackage(file,await window.PhysicsBankPackage.read(file,{previewChunks:true}));
  if(/\.json$/i.test(file.name))j=JSON.parse(await file.text());else throw Error('请选择 DOCX、配套DOC目录、ZIP或旧JSON文件。');
  if(j?.format===TEXT_PATCH_FORMAT){
   const patches=validateTextPatch(j),plan=textPatchPlan(patches,state.questions);
@@ -824,6 +824,13 @@ async function prepareImportFile(file){
 }
 function preparePackage(file,pkg){
  const j=pkg.bank,description=pkg.legacy?'（兼容旧文件）':'（统一格式V2；正文和资源已通过校验）';
+ if(pkg.questionIds){
+  const known=new Set(state.questions.map(q=>q.id)),questions=pkg.questionIds.map(id=>({id}));
+  const existing=questions.filter(q=>known.has(q.id)).length;
+  const source=j.workspaceInfo?.name||[j.workspaceInfo?.academicYear,j.workspaceInfo?.grade].filter(Boolean).join(' · ')||'未标注';
+  return {file,kind:'backup',data:j,questions,package:pkg,eventCount:pkg.eventCount,plan:{added:questions.length-existing,existing,byId:true},
+   description:'个人备份（分块格式；题目和资源已通过校验）：来源工作区 '+source+'；可仅添加题目，或恢复完整个人记录。'};
+ }
  if(pkg.kind==='backup')return {file,kind:'backup',data:j,questions:j.questions,package:pkg,plan:estimateMerge(j.questions),description:'个人备份'+description+'：来源工作区 '+(j.workspaceInfo?.name||[j.workspaceInfo?.academicYear,j.workspaceInfo?.grade].filter(Boolean).join(' · ')||'未标注')+'；可仅添加题目，或恢复完整个人记录。'};
  const diff=window.PhysicsBankVersionUpdate.compare(state.questions,j.questions);
  return {file,kind:'update',questions:j.questions,package:pkg,plan:{added:diff.added.length,existing:j.questions.length-diff.added.length-diff.conflicts.length,conflicts:diff.conflicts.length},description:'题库更新包'+description+'：添加新题，按修订规则更新旧题；教师修改受保护。'};
@@ -849,10 +856,18 @@ async function applyPreparedImport(p,mode){
   const r=await window.PhysicsBankVersionUpdate.update(p.file,{db,getQuestions:()=>working,expectedQuestions:original,setQuestions:items=>{state.questions=items},getSetting:bankSetting,package:p.package,onChange:()=>{invalidateWordDownload();render()}});
   return {...r,summary:'新增 '+r.added+' 道，更新 '+r.updated+' 道，同步审核信息 '+r.metadataSynced+' 道，冲突保留 '+r.conflicts+' 道。'};
  }
- if(p.kind==='backup'&&mode==='restore'){await restoreObject(p.data);return {summary:'已恢复 '+(p.questions.length)+' 道备份题目及个人记录；当前其他题目保留。'}}
- window.PhysicsBankPackage.validate({questions:p.questions},p.kind==='backup'?'backup':'update');
+ if(p.kind==='backup'&&mode==='restore'){
+  if(p.package?.questionIds)await restoreChunked(p.package.records());else await restoreObject(p.data);
+  return {summary:'已恢复 '+p.questions.length+' 道备份题目及个人记录；当前其他题目保留。'};
+ }
+ let questions=p.questions;
+ if(p.package?.questionIds){
+  questions=[];
+  for await(const {row} of p.package.records(['questions']))questions.push(row);
+ }
+ window.PhysicsBankPackage.validate({questions},p.kind==='backup'?'backup':'update');
  const original=await getAll('questions'),working=window.PhysicsBankPackage.clone(original),changes=new Map();
- const r=await window.QuestionBankMerge.mergeQuestions(window.PhysicsBankPackage.clone(p.questions),{questions:working,save:async q=>{changes.set(q.id,q)},updateConcepts:applyConcepts,now,hash});
+ const r=await window.QuestionBankMerge.mergeQuestions(window.PhysicsBankPackage.clone(questions),{questions:working,save:async q=>{changes.set(q.id,q)},updateConcepts:applyConcepts,now,hash});
  await commitImportedQuestions([...changes.values()],original);state.questions=working;
 
  return {...r,updated:r.qualityUpdated,summary:'新增 '+r.added+' 道，合并重复 '+r.merged+' 道，质量修订 '+r.qualityUpdated+' 道，疑似变式保留 '+r.suspected+' 道。'+(p.kind==='docx'?'请核对答案、公式和图片。':'')};
@@ -1077,6 +1092,53 @@ async function restoreObject(j){
  const merged=new Map(state.questions.map(q=>[q.id,q]));for(const q of qs)merged.set(q.id,q);state.questions=[...merged.values()];const ev=new Map(state.events.map(e=>[e.id,e]));for(const e of events)ev.set(e.id,e);state.events=[...ev.values()];state.meta=meta;
  const restoredShelf=settings.find(s=>s.id===SAVED_FOR_LATER_KEY);
  if(restoredShelf)state.savedForLater=readShelf(restoredShelf.value);
+ invalidateWordDownload();window.StudentPracticeExport?.renderHistory?.();
+}
+async function restoreChunked(records){
+ let meta,shelf;
+ await new Promise((resolve,reject)=>{
+  const tx=db.transaction(['questions','events','settings'],'readwrite'),settings=tx.objectStore('settings');
+  let failure;
+  function abort(error){failure=error;try{tx.abort()}catch(e){}}
+  tx.oncomplete=resolve;
+  tx.onabort=()=>{void records.return().catch(()=>{});reject(failure||tx.error||Error('备份恢复失败，已完整回滚。'))};
+  const stored=settings.get('meta');
+  stored.onsuccess=()=>{meta=stored.result?.value||{};next()};
+  function next(){
+   let result;
+   records.next().then(value=>{result=value},abort);
+   writeWhenReady();
+   function writeWhenReady(){
+    if(failure)return;
+    try{
+     // Keep the transaction active while ZIP slices and checksums are read.
+     if(!result){settings.getKey('meta').onsuccess=writeWhenReady;return}
+     if(result.done){settings.put({id:'meta',value:meta});return}
+     const {name,row}=result.value;
+     if(name==='settings'&&row.id==='meta')meta={...meta,...row.value};
+     if(name==='settings'&&row.id===SAVED_FOR_LATER_KEY)shelf=row;
+     tx.objectStore(name).put(row).onsuccess=next;
+    }catch(error){abort(error)}
+   }
+  }
+ });
+ // Reload the display copy after the whole restore commits, one record at a time.
+ state.questions=[];state.events=[];
+ await new Promise((resolve,reject)=>{
+  const tx=db.transaction(['questions','events'],'readonly');
+  tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);
+  for(const name of ['questions','events']){
+   const result=tx.objectStore(name).openCursor();
+   result.onsuccess=()=>{
+    const cursor=result.result;if(!cursor)return;
+    const row=cursor.value;
+    if(name==='questions')applyConcepts(row);
+    state[name].push(row);cursor.continue();
+   };
+  }
+ });
+ state.meta=meta;
+ if(shelf)state.savedForLater=readShelf(shelf.value);
  invalidateWordDownload();window.StudentPracticeExport?.renderHistory?.();
 }
 async function assignBasket(){if(!state.basket.length)return tell('试题篮为空',true);let cl=prompt('实际布置给哪个班级？',$('classFilter').value||'801');if(!cl||!cl.trim())return;let day=prompt('实际布置日期（YYYY-MM-DD）',today());if(!day)return;if(!/^\d{4}-\d{2}-\d{2}$/.test(day))return tell('日期格式错误',true);let title=prompt('练习名称','物理精准练习')||'物理精准练习';let items=state.basket.map(id=>({id,revision:findQuestion(id)?.revision||1})),scoreWorkspaceId=scoreAssignmentScope(),fingerprint=hash(cl.trim()+'|'+day+'|'+items.map(x=>x.id).sort().join('|'));if(state.events.some(e=>e.status==='assigned'&&(e.scoreWorkspaceId??null)===scoreWorkspaceId&&e.fingerprint===fingerprint))return tell('同班同日同一套题已记录，避免重复计次。',true);if(!confirm('已经实际布置或印发给学生？只有确认后才计入使用次数。'))return;let ev={id:uid(),fingerprint,scoreWorkspaceId,className:cl.trim(),date:day+'T12:00:00',title,items,status:'assigned',createdAt:now()};state.events.push(ev);await put('events',ev);$('classFilter').value=cl.trim();render();tell('已记录 '+cl+' 班实际布置 '+items.length+'题。')}

@@ -1,7 +1,7 @@
 /* Shared background job and local ZIP download lifecycle. */
 (function(root){
 'use strict';
-const workerURL=new URL('bank-backup-worker.js?v=stream-backup',document.currentScript.src).href;
+const workerURL=new URL('bank-backup-worker.js?v=chunk-backup',document.currentScript.src).href;
 const folderName='physics-bank-backups',lockName=id=>folderName+'/'+id;
 let api,job=null,download=null,statusWorker=null;
 async function backupFolder(){return (await navigator.storage.getDirectory()).getDirectoryHandle(folderName)}

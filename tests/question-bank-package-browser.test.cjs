@@ -14,11 +14,43 @@ const q=(id,stem)=>({id,stem,answer:'原答案',source:'资源校验样例.docx'
  const a=q('PACK-A','教师修改并已确认的声学实验题。'),b=q('PACK-B','只修改图像的电学实验题。');Object.assign(a,{review:'approved',teacherEditedAt:'2026-10-14T01:00:00Z',images:[{data:png,repair:{status:'pending',originalData:png,candidateData:png}}],answerImages:[{data:png}],teacherHistoryV1:[{before:{images:[{data:png}],answer:'历史答案'}}]});b.images=[{data:png}];
  await page.evaluate(({a,b,png})=>new Promise(resolve=>{const r=indexedDB.open(PhysicsBankWorkspace.current().dbName);r.onsuccess=()=>{const tx=r.result.transaction(['questions','settings','events'],'readwrite');[a,b].forEach(q=>tx.objectStore('questions').put(q));const original=PhysicsTeacherEditor.content(a),content={...original,answer:'仍未正式保存的草稿答案'};tx.objectStore('settings').put({id:'teacher-draft:PACK-A',value:{baseFingerprint:JSON.stringify(original),content,at:'2026-10-14T01:00:00Z'}});tx.objectStore('settings').put({id:'bankRollbackV2',value:{updated:[{id:'PACK-A',fields:{images:[{data:png}]}}]}});tx.objectStore('events').put({id:'PACK-EVENT',status:'assigned',date:'2026-10-14',className:'801',items:[{id:'PACK-A',revision:1}],feedback:{note:'反馈保留'}});tx.oncomplete=()=>{r.result.close();resolve()}}}),{a,b,png});await page.reload();await page.waitForSelector('[data-edit="PACK-A"]');await page.locator('[data-edit="PACK-A"]').click();assert.match(await page.locator('#teStatus').innerText(),/已恢复未正式保存的草稿/);await page.locator('[data-action="close"]').click();
  const read=table=>page.evaluate(table=>new Promise(resolve=>{const r=indexedDB.open(PhysicsBankWorkspace.current().dbName);r.onsuccess=()=>{const req=r.result.transaction(table).objectStore(table).getAll();req.onsuccess=()=>{r.result.close();resolve(req.result)}}}),table);
- const download=page.waitForEvent('download');await page.click('#bankManageBtn');await page.click('#backupZipBtn');const bytes=fs.readFileSync(await (await download).path()),z=await JSZip.loadAsync(bytes),manifest=JSON.parse(await z.file('manifest.json').async('text')),bank=JSON.parse(await z.file('bank.json').async('text'));assert.equal(Object.keys(manifest.resources).length,1);assert.ok(!JSON.stringify(bank).includes(png));assert.equal(manifest.kind,'backup');
- const repairDownload=page.waitForEvent('download');await page.evaluate(()=>PhysicsImageRepair.exportZip());const repairZip=await JSZip.loadAsync(fs.readFileSync(await (await repairDownload).path()));assert.equal(JSON.parse(await repairZip.file('manifest.json').async('text')).kind,'backup');assert.ok(JSON.parse(await repairZip.file('bank.json').async('text')).settings.some(s=>s.id==='teacher-draft:PACK-A'));
+ const download=page.waitForEvent('download');await page.click('#bankManageBtn');await page.click('#backupZipBtn');const bytes=fs.readFileSync(await (await download).path()),z=await JSZip.loadAsync(bytes),manifest=JSON.parse(await z.file('manifest.json').async('text'));assert.equal(manifest.sections.resources.count,1);assert.equal(manifest.schemaVersion,3);assert.equal(z.file('bank.json'),null);assert.ok(!(await z.file(manifest.sections.questions.chunks[0].path).async('text')).includes(png));assert.equal(manifest.kind,'backup');
+ const repairDownload=page.waitForEvent('download');await page.evaluate(()=>PhysicsImageRepair.exportZip());const repair=await codec.read(new File([fs.readFileSync(await (await repairDownload).path())],'repair.zip'));assert.equal(repair.manifest.kind,'backup');assert.ok(repair.bank.settings.some(s=>s.id==='teacher-draft:PACK-A'));assert.ok(repair.bank.diagramRepairBatch);
  await page.evaluate(()=>new Promise(resolve=>{const r=indexedDB.open(PhysicsBankWorkspace.current().dbName);r.onsuccess=()=>{const tx=r.result.transaction(['questions','settings','events'],'readwrite');['questions','settings','events'].forEach(s=>tx.objectStore(s).clear());tx.oncomplete=()=>{r.result.close();resolve()}}}));await page.reload();await page.waitForSelector('#restoreInput',{state:'attached'});
  await page.click('#bankManageBtn');await page.locator('#restoreInput').setInputFiles({name:'统一完整备份.zip',mimeType:'application/zip',buffer:bytes});await page.waitForFunction(()=>!document.querySelector('#bmApply').hidden&&!document.querySelector('#bmApply').disabled);await page.click('#bmApply');await page.waitForFunction(()=>document.querySelector('#bmImportStatus').textContent.startsWith('处理完成'));await page.click('[data-bm-close="bankImportDialog"]');
  const restored=await read('questions');assert.deepEqual(restored.find(q=>q.id==='PACK-A').images,a.images);assert.deepEqual(restored.find(q=>q.id==='PACK-A').teacherHistoryV1,a.teacherHistoryV1);assert.equal((await read('events'))[0].feedback.note,'反馈保留');assert.equal((await read('settings')).find(s=>s.id==='bankRollbackV2').value.updated[0].fields.images[0].data,png);
+ const withoutChunk=await JSZip.loadAsync(bytes);withoutChunk.remove(manifest.sections.questions.chunks[0].path);
+ await page.click('#bankManageBtn');
+ await page.locator('#restoreInput').setInputFiles({name:'缺块备份.zip',mimeType:'application/zip',buffer:await withoutChunk.generateAsync({type:'nodebuffer'})});
+ await page.locator('#bmImportStatus').filter({hasText:/缺少分块/}).waitFor();
+ assert.equal(await page.locator('#bmApply').isVisible(),false);assert.deepEqual(await read('questions'),restored);
+ await page.click('[data-bm-close="bankImportDialog"]');
+ await page.evaluate(()=>{
+  const original=IDBObjectStore.prototype.put;window.restorePut=original;
+  IDBObjectStore.prototype.put=function(row,...args){
+   if(this.name==='questions'&&row.id==='PACK-B')throw new DOMException('模拟分块恢复中途写入失败','QuotaExceededError');
+   return original.call(this,row,...args);
+  };
+ });
+ await page.evaluate(()=>new Promise((resolve,reject)=>{
+  const open=indexedDB.open(PhysicsBankWorkspace.current().dbName);
+  open.onsuccess=()=>{const tx=open.result.transaction('questions','readwrite'),store=tx.objectStore('questions');
+   const request=store.get('PACK-A');request.onsuccess=()=>store.put({...request.result,answer:'必须保留的原题答案'});
+   tx.oncomplete=()=>{open.result.close();resolve()};tx.onabort=()=>reject(tx.error);
+  };
+ }));
+ await page.click('#bankManageBtn');
+ await page.locator('#restoreInput').setInputFiles({name:'回滚分块备份.zip',mimeType:'application/zip',buffer:bytes});
+ await page.getByRole('button',{name:'开始恢复'}).click();
+ await page.locator('#bmResult').getByText(/模拟分块恢复中途写入失败/).waitFor();
+ assert.equal((await read('questions')).find(q=>q.id==='PACK-A').answer,'必须保留的原题答案');
+ await page.evaluate(()=>{IDBObjectStore.prototype.put=window.restorePut});
+ await page.click('[data-bm-close="bankImportDialog"]');
+ await page.click('#bankManageBtn');
+ await page.locator('#restoreInput').setInputFiles({name:'重新恢复分块备份.zip',mimeType:'application/zip',buffer:bytes});
+ await page.getByRole('button',{name:'开始恢复'}).click();
+ await page.locator('#bmResult').getByText(/已恢复 2 道备份题目/).waitFor();
+ await page.click('[data-bm-close="bankImportDialog"]');
  await page.locator('[data-edit="PACK-A"]').click();assert.match(await page.locator('#teStatus').innerText(),/已恢复未正式保存的草稿/);assert.match(await page.locator('[data-field="answer"]').innerText(),/草稿答案/);await page.locator('[data-action="close"]').click();
  async function preview(file){await page.click('#addQuestionsBtn');await page.locator('#fileInput').setInputFiles(file);await page.waitForFunction(()=>!document.querySelector('#bmApply').hidden&&!document.querySelector('#bmApply').disabled)}
  async function done(){await page.click('#bmApply');await page.waitForFunction(()=>document.querySelector('#bmImportStatus').textContent.startsWith('处理完成'))}
@@ -250,12 +282,11 @@ const q=(id,stem)=>({id,stem,answer:'原答案',source:'资源校验样例.docx'
  const afterDeleteDownload=page.waitForEvent('download');
  await page.click('#bankManageBtn');await page.click('#backupZipBtn');
  const afterDeleteFile=await afterDeleteDownload;
- const afterDeleteZip=await JSZip.loadAsync(fs.readFileSync(await afterDeleteFile.path()));
- const afterDeleteBank=await afterDeleteZip.file('bank.json').async('text');
- const backupQuestions=JSON.parse(afterDeleteBank).questions;
+ const afterDeleteBank=(await codec.read(new File([fs.readFileSync(await afterDeleteFile.path())],'after-delete.zip'))).bank;
+ const backupQuestions=afterDeleteBank.questions;
  assert.equal(backupQuestions.some(q=>q.id==='PACK-A'),false);
  assert.equal(backupQuestions.some(q=>q.id==='PACK-B'),true);
- assert.doesNotMatch(afterDeleteBank,/DELETE-.*-MARKER|teacher-draft:PACK-A/);
+ assert.doesNotMatch(JSON.stringify(afterDeleteBank),/DELETE-.*-MARKER|teacher-draft:PACK-A/);
  // A stale editor cannot recreate a record that vanished after it opened.
  await page.locator('[data-edit="PACK-B"]').click();
  await page.evaluate(()=>new Promise(resolve=>{
@@ -442,6 +473,6 @@ const q=(id,stem)=>({id,stem,answer:'原答案',source:'资源校验样例.docx'
  assert.match(savedPictures.answerImages[0].data,/^data:image\/png;base64,/);
  assert.equal(savedPictures.stem,repeatedStem);
  assert.equal(savedPictures.answer,'原答案');
- assert.deepEqual(errors,[]);console.log('PASS: real V2 download/dedup, diagram export, empty-bank restore of images/history/drafts/events, protected update, missing-resource rejection, image-only updates, atomic rollback, text patches, permanent deletion excluded from new backups, per-file removal from a pending DOCX batch, duplicate queue/layout, and clipboard images saved to the correct fields');
+ assert.deepEqual(errors,[]);console.log('PASS: V3 backup/dedup, missing chunks, atomic V3 rollback, diagram export, empty-bank restore of images/history/drafts/events, protected update, missing-resource rejection, image-only updates, atomic rollback, text patches, permanent deletion excluded from new backups, per-file removal from a pending DOCX batch, duplicate queue/layout, and clipboard images saved to the correct fields');
  }finally{await browser.close();server.close()}
 })().catch(e=>{console.error(e);process.exitCode=1;server.close()});
