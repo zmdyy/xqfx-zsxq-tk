@@ -8,7 +8,7 @@ assert.ok(root.PhysicsWordExport&&root.PhysicsWordExport.createDocx,'native OOXM
 let exported;
 class ZipFake{
   constructor(){this.files=new Map();exported=this}
-  file(name,value){this.files.set(name,value);return this}
+  file(name,value){if(arguments.length===1)return this.files.has(name)?{name}:null;this.files.set(name,value);return this}
   async generateAsync(opts){assert.equal(opts.type,'blob');return {size:2200,type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}}
 }
 const img='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL/nwAAAABJRU5ErkJggg==';
@@ -66,6 +66,9 @@ for(const extras of [[],['知识点','分析','解析']]){
 assert.equal(PL.selectAnswerSections('未分栏目答案'), '未分栏目答案');
 assert.ok(PL.selectAnswerSections('【分析】仅分析').includes('未勾选'));
 assert.equal(PL.selectAnswerSections('【分析】仅分析',['分析']),'【分析】仅分析');
+assert.equal(PL.selectAnswerSections('【答案】结果【解答】过程',[],['解答']),'【解答】过程');
+assert.equal(PL.selectAnswerSections('【答案】结果【解答】过程',[],['答案']),'【答案】结果');
+assert.equal(PL.selectAnswerSections(full,[],[]),'未勾选答案内容。');
 await assert.rejects(root.PhysicsWordExport.createDocx({JSZip:ZipFake,items:[]}),/试题篮为空/);
 await assert.rejects(root.PhysicsWordExport.createDocx({JSZip:ZipFake,items:[
  {stem:'配图题',answer:'答案',images:['data:image/png;base64,%%%']}

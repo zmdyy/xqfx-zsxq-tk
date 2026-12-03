@@ -48,11 +48,12 @@ function fillBlanks(text,render){
   });
  }).join('\n');
 }
-function selectAnswerSections(text,extras=[]){
+function selectAnswerSections(text,extras=[],core=['答案','解答']){
  text=String(text||'');const ranges=mathRanges(text),marks=[...text.matchAll(/【(答案|知识点|分析|解析|解答)】/g)].filter(m=>outside(ranges,m.index));
- if(!marks.length)return text; // Unlabelled legacy answers stay usable.
- const allowed=new Set(['答案','解答',...extras]);
- const pieces=[text.slice(0,marks[0].index)];
+ if(!core.length&&!extras.length)return '未勾选答案内容。';
+ if(!marks.length)return core.includes('答案')?text:text.trim()?'本题答案未分栏目，可勾选「答案」显示。':'';
+ const allowed=new Set([...core,...extras]);
+ const pieces=core.includes('答案')?[text.slice(0,marks[0].index)]:[];
  marks.forEach((m,i)=>{if(allowed.has(m[1]))pieces.push(text.slice(m.index,marks[i+1]?.index??text.length));});
  return pieces.join('').trim()||'本题仅有未勾选的答案栏目，请勾选对应栏目后导出。';
 }
@@ -132,8 +133,9 @@ function knownTableKeys(images){
  return new Set(images.flatMap(info=>[info?.placement?.tableKey,info?.sourcePlacement?.tableKey].filter(Boolean)));
 }
 function itemBlocks(item,num,answerSide=false,options={}){
- const raw=anchorText(answerSide?selectAnswerSections(item.answer,options.answerSections):item.stem);
- const sources=answerSide?item.answerImages||[]:item.images||[],details=answerSide?item.answerImageDetails||[]:item.imageDetails||[];
+ const raw=anchorText(answerSide?selectAnswerSections(item.answer,options.answerSections,options.answerCoreSections):item.stem);
+ const noAnswer=answerSide&&options.answerCoreSections?.length===0&&!options.answerSections?.length;
+ const sources=noAnswer?[]:answerSide?item.answerImages||[]:item.images||[],details=answerSide?item.answerImageDetails||[]:item.imageDetails||[];
  const parsed=paragraphs(raw,knownTableKeys(details));
  const blocks=answerSide?parsed:splitOptions(parsed,/选择/.test(item.q?.type||''));
  if(!blocks.length)blocks.push({kind:'paragraph',text:answerSide?'答案待核对':'题干缺失'});

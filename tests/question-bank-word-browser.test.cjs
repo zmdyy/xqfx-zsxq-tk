@@ -20,6 +20,13 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
   return canvas.toDataURL('image/webp');
  });
  assert.match(webp,/^data:image\/webp;base64,/);
+ const tablePictures=await page.evaluate(()=>Array.from({length:12},(_,i)=>{
+  const canvas=document.createElement('canvas');canvas.width=320;canvas.height=430;
+  const ctx=canvas.getContext('2d');ctx.fillStyle='hsl('+(i*27)+' 80% 57%)';ctx.fillRect(0,0,320,430);
+  ctx.fillStyle='black';ctx.font='56px Arial';ctx.fillText('IMG-'+(i+1),10,200);
+  return canvas.toDataURL('image/png');
+ }));
+ const tableText='首行题图 | 数值\n记录甲 | 2 N',tableKey=JSON.stringify([['首行题图','数值'],['记录甲','2N']]);
  const items=[q('FLOW',Array.from({length:10},(_,i)=>'题干段'+i+'：登月服由多层结构组成，包括舒适层、保暖层、水冷服、气密限制层和外保护层，请说明其作用。').join('\n'),Array.from({length:24},(_,i)=>'解析段'+i+'：根据已知条件分析物理量，写出关系式，再代入数据并说明计算结果。').join('\n')),
  q('OPTIONS','选择正确说法。\nA. 第一项的文字说明。\n这一段仍是A项的内容。\nB. 第二项的文字说明。 C. 第三项。 D. 第四项。','正确选项为A',{type:'选择题',images:[{data:image('B'),optionLabel:'B'},{data:image('A'),optionLabel:'A'}]}),
  q('COMPACT','观察下图的实验装置。','答案',{images:[
@@ -32,7 +39,10 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
   answerImages:[{data:webp}]
  }),
  q('MANY',Array.from({length:75},(_,i)=>'续页题干'+String(i).padStart(3,'0')+'：根据实验装置分析物理过程，写出物理量之间的关系并说明实验现象。').join('\n'),Array.from({length:65},(_,i)=>'续页答案'+String(i).padStart(3,'0')+'：列出表达式并说明所用的物理规律，核对单位后计算。').join('\n')),
- q('HUGE','不可拆分答题表。\n项目 | 数值\n'+Array.from({length:65},(_,i)=>'实验'+i+' | 待填写').join('\n'))];
+ q('HUGE','不可拆分答题表。\n项目 | 数值\n'+Array.from({length:65},(_,i)=>'实验'+i+' | 待填写').join('\n')),
+ q('TABLE-PICTURES','观察下表。\n'+tableText,'【答案】实验结果甲\n【解答】实验步骤乙\n【分析】额外说明丙',{
+  images:tablePictures.map(data=>({data,displayWidth:350,placement:{kind:'table',tableKey,occurrence:0,row:0,column:0}}))
+ })];
  await page.evaluate(qs=>new Promise(resolve=>{const r=indexedDB.open(PhysicsBankWorkspace.current().dbName);r.onsuccess=()=>{const tx=r.result.transaction('questions','readwrite');qs.forEach(q=>tx.objectStore('questions').put(q));tx.oncomplete=()=>{r.result.close();resolve();};};}),items);await page.reload();await page.waitForSelector('[data-add="FLOW"]');
  async function exportCase(ids,layout,name,named=false){
   if(await page.locator('#previewDialog').isVisible())await page.click('#previewCloseBtn');await page.click('#clearBasketBtn');for(const id of ids)await page.locator('[data-add="'+id+'"]').click();
@@ -43,6 +53,7 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
    assert.equal(await figure.evaluate(img=>img.naturalWidth),480,'browser decodes legacy media with the wrong MIME label');
   }
   const overflow=await page.locator('#previewStatus').getAttribute('data-overflow');
+  const previewCount=await page.locator('#printPreview .paper-block img').count();
   await page.click('#previewExportBtn');await page.waitForSelector('#studentNameDialog[open]');
   if(named){
    await page.evaluate(async()=>{
@@ -116,9 +127,25 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
   }
   const message=await page.locator('#previewStatus').innerText();if(overflow==='yes')assert.match(message,/超出 A4.*仍已导出/);
   const zip=await JSZip.loadAsync(fs.readFileSync(path.join(output,name+'.docx'))),xml=await zip.file('word/document.xml').async('string');
+  assert.equal((xml.match(/<a:blip r:embed="/g)||[]).length,previewCount,'every preview drawing is embedded');
   assert.equal((xml.match(/<w:cols w:num="2"/g)||[]).length,layout==='double'?2:0);assert.ok(zip.file('word/footer1.xml'));assert.ok(!xml.includes('altChunk'));assert.ok(!xml.includes('w:trHeight'));
   return {xml,zip,overflow};
  }
+ assert.equal(await page.locator('#answerText').isChecked(),true);
+ assert.equal(await page.locator('#answerSolution').isChecked(),true);
+ const imageTable=await exportCase(['TABLE-PICTURES'],'single','cross-page-picture-header');
+ assert.match(imageTable.xml,/实验结果甲/);assert.match(imageTable.xml,/实验步骤乙/);assert.doesNotMatch(imageTable.xml,/额外说明丙/);
+ const imageRow=imageTable.xml.slice(imageTable.xml.indexOf('<w:tr>'),imageTable.xml.indexOf('</w:tr>'));
+ assert.doesNotMatch(imageRow,/<w:tblHeader\/>|<w:cantSplit\/>/,'oversized first row can continue without repeating as a header');
+ assert.equal((imageRow.match(/<a:blip r:embed="/g)||[]).length,tablePictures.length);
+ for(const [i,src] of tablePictures.entries())assert.deepEqual(await imageTable.zip.file('word/media/image'+(i+1)+'.png').async('nodebuffer'),Buffer.from(src.split(',')[1],'base64'));
+ await page.click('#previewCloseBtn');await page.uncheck('#answerText');
+ const solutionOnly=await exportCase(['TABLE-PICTURES'],'single','solution-only');
+ assert.doesNotMatch(solutionOnly.xml,/实验结果甲/);assert.match(solutionOnly.xml,/实验步骤乙/);
+ await page.click('#previewCloseBtn');await page.check('#answerText');await page.uncheck('#answerSolution');
+ const answerOnly=await exportCase(['TABLE-PICTURES'],'single','answer-only');
+ assert.match(answerOnly.xml,/实验结果甲/);assert.doesNotMatch(answerOnly.xml,/实验步骤乙/);
+ await page.click('#previewCloseBtn');await page.check('#answerSolution');
  const flow=await exportCase(['FLOW','OPTIONS','TABLE'],'double','continuous-double');
  assert.equal((flow.xml.match(/<w:tbl>/g)||[]).length,6,'experimental and feedback tables with single-cell keep containers only');assert.ok(flow.xml.indexOf('题干段9')<flow.xml.indexOf('A. 第一项'));assert.ok(flow.xml.indexOf('A. 第一项')<flow.xml.indexOf('B. 第二项'));
  assert.equal((flow.xml.match(/<w:drawing>/g)||[]).length,2);const optionWidths=[...flow.xml.matchAll(/<wp:extent cx="(\d+)" cy="(\d+)"\/>/g)].map(m=>Number(m[1]));assert.deepEqual(optionWidths,[1728000,1728000],'automatic option images use the compact width');assert.ok(flow.xml.includes('<m:sSubSup>'),'prime remains superscript in native equation');

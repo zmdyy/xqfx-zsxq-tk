@@ -29,12 +29,22 @@ function paragraph(text,opts={}){
 }
 function smallTable(rows,width,keepAfter=false,figures={}){
  const count=Math.max(...rows.map(r=>r.length),1),widths=Array.from({length:count},()=>Math.floor(width/count));
- const cellPoints=Math.max(20,width/count/20-9),estimated=rows.reduce((height,row,r)=>height+Math.max(...row.map((t,c)=>String(t).split('\n').reduce((n,line)=>n+Math.max(1,Math.ceil([...line].reduce((w,c)=>w+(c.charCodeAt(0)>255?9.5:5.5),0)/cellPoints)),0)*17.4+(figures[r+':'+c]?.height||0)),17.4)+9,0);
- const cells=rows.map((row,ri)=>'<w:tr><w:trPr><w:cantSplit/>'+(ri===0?'<w:tblHeader/>':'')+'</w:trPr>'+Array.from({length:count},(_,i)=>{
- const figure=figures[ri+':'+i];
- const cell=(row[i]||!figure?paragraph(row[i]||'',{size:19,after:35,keep:!!figure||keepAfter||(estimated<=680&&(ri<rows.length-1||i<count-1))}):'')+(figure?.xml||'');
- return '<w:tc><w:tcPr><w:tcW w:w="'+widths[i]+'" w:type="dxa"/><w:tcBorders><w:top w:val="single" w:sz="4" w:color="AAAAAA"/><w:left w:val="single" w:sz="4" w:color="AAAAAA"/><w:bottom w:val="single" w:sz="4" w:color="AAAAAA"/><w:right w:val="single" w:sz="4" w:color="AAAAAA"/></w:tcBorders><w:tcMar><w:top w:w="70" w:type="dxa"/><w:left w:w="90" w:type="dxa"/><w:bottom w:w="70" w:type="dxa"/><w:right w:w="90" w:type="dxa"/></w:tcMar><w:vAlign w:val="center"/></w:tcPr>'+cell+'</w:tc>'
- }).join('')+'</w:tr>').join('');
+ const cellPoints=Math.max(20,width/count/20-9);
+ const rowHeights=rows.map((row,r)=>Math.max(...row.map((t,c)=>String(t).split('\n').reduce((n,line)=>n+Math.max(1,Math.ceil([...line].reduce((w,c)=>w+(c.charCodeAt(0)>255?9.5:5.5),0)/cellPoints)),0)*17.4+(figures[r+':'+c]?.height||0)),17.4)+9);
+ const estimated=rowHeights.reduce((sum,height)=>sum+height,0);
+ const cells=rows.map((row,ri)=>{
+   const fits=rowHeights[ri]<=680;
+   // An oversized repeating header can replay its first images on the next
+   // page instead of displaying the remaining ones.
+   const textHeader=ri===0&&!row.some((_,i)=>figures['0:'+i]);
+   const rowProps=fits?'<w:trPr><w:cantSplit/>'+(textHeader?'<w:tblHeader/>':'')+'</w:trPr>':'';
+   return '<w:tr>'+rowProps+Array.from({length:count},(_,i)=>{
+     const figure=figures[ri+':'+i];
+     const keep=fits&&(!!figure||keepAfter||(estimated<=680&&(ri<rows.length-1||i<count-1)));
+     const cell=(row[i]||!figure?paragraph(row[i]||'',{size:19,after:35,keep}):'')+(figure?.xml||'');
+     return '<w:tc><w:tcPr><w:tcW w:w="'+widths[i]+'" w:type="dxa"/><w:tcBorders><w:top w:val="single" w:sz="4" w:color="AAAAAA"/><w:left w:val="single" w:sz="4" w:color="AAAAAA"/><w:bottom w:val="single" w:sz="4" w:color="AAAAAA"/><w:right w:val="single" w:sz="4" w:color="AAAAAA"/></w:tcBorders><w:tcMar><w:top w:w="70" w:type="dxa"/><w:left w:w="90" w:type="dxa"/><w:bottom w:w="70" w:type="dxa"/><w:right w:w="90" w:type="dxa"/></w:tcMar><w:vAlign w:val="center"/></w:tcPr>'+cell+'</w:tc>';
+   }).join('')+'</w:tr>';
+ }).join('');
  const table='<w:tbl><w:tblPr><w:tblW w:w="'+width+'" w:type="dxa"/><w:tblBorders><w:insideH w:val="single" w:sz="4" w:color="AAAAAA"/><w:insideV w:val="single" w:sz="4" w:color="AAAAAA"/></w:tblBorders><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>'+widths.map(w=>'<w:gridCol w:w="'+w+'"/>').join('')+'</w:tblGrid>'+cells+'</w:tbl>';
  // A single non-splitting container row also protects the whole table during
  // column balancing. Oversized tables must remain pageable to avoid clipping.
@@ -94,7 +104,7 @@ async function preparePicture(src){
 }
 function pictureXml(relId,idx,cx,cy){
  const xfrm='<a:xfrm><a:off x="0" y="0"/><a:ext cx="'+cx+'" cy="'+cy+'"/></a:xfrm>';
- return '<w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0"><wp:extent cx="'+cx+'" cy="'+cy+'"/><wp:docPr id="'+idx+'" name="题图 '+idx+'"/><a:graphic xmlns:a="'+DRAW+'"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="0" name="题图"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="'+relId+'"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr>'+xfrm+'<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
+ return '<w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0"><wp:extent cx="'+cx+'" cy="'+cy+'"/><wp:docPr id="'+idx+'" name="题图 '+idx+'"/><a:graphic xmlns:a="'+DRAW+'"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="'+idx+'" name="题图 '+idx+'"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="'+relId+'"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr>'+xfrm+'<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
 }
 function assertXml(text,part){
  if(typeof DOMParser==='undefined')return; // Node regression tests validate with a strict XML parser separately.
@@ -110,7 +120,7 @@ async function createDocx(options){
  const PL=root.PhysicsPaperLayout;
  if(!PL)throw Error('打印排版模块未加载，请刷新页面');
  const double=options.layout==='double',columns=double?2:1,fullWidth=10206,columnWidth=double?4848:fullWidth;
- const pictures=new Map();
+ const pictures=new Map(),embeddedSources=[];
  function preparedPicture(src){
    if(!pictures.has(src))pictures.set(src,preparePicture(src));
    return pictures.get(src);
@@ -121,6 +131,7 @@ async function createDocx(options){
      zip.file('word/media/'+name,bytes);types.add(ext);
      const rid='rId'+(imageId+1);rels.push({id:rid,target:'media/'+name,type:PICREL});
      const {w,h}=PL.fitPicture(image,size,limitWidth/20,limitHeight*72,compact,options.compactFigures);
+     embeddedSources.push(image.src);
      return pictureXml(rid,++docPr,Math.round(w*12700),Math.round(h*12700));
  }
  async function renderPictureOptions(block, prefix, keep, after) {
@@ -146,16 +157,24 @@ async function createDocx(options){
  async function tableFigures(block){
    const figures={},count=Math.max(...block.rows.map(row=>row.length)),width=Math.floor(columnWidth/count)-180;
    for(const [key,images] of Object.entries(block.cellImages||{})){
-     let xml='',height=0;
+     let xml='';
+     const heights=await Promise.all(images.map(image=>fitImageHeight(image,width/20,1.65*72,true)));
+     const height=heights.reduce((sum,h)=>sum+h+4,0);
      for(const [i,image] of images.entries()){
-       xml+=await figureLine(image,width,1.65,i<images.length-1||Boolean(block.keepWithNext),true);
-       height+=await fitImageHeight(image,width/20,1.65*72,true)+4;
+       xml+=await figureLine(image,width,1.65,height<600&&(i<images.length-1||Boolean(block.keepWithNext)),true);
      }
      figures[key]={xml,height};
    }
    return figures;
  }
  async function renderBlocks(blocks,num){
+   const start=embeddedSources.length;
+   const planned=new Map();
+   for(const block of blocks){
+     const figures=[...(block.images||[]),...(block.beforeImages||[]),...(block.inlineImages||[]),
+       ...Object.values(block.cellImages||{}).flat(),...(block.choices?.flatMap(choice=>choice.images||[])||[])];
+     for(const {src} of figures)planned.set(src,(planned.get(src)||0)+1);
+   }
    let xml='';
    for(const block of blocks){
      num=block.questionNumber||num;
@@ -206,11 +225,13 @@ async function createDocx(options){
        else xml+='<w:tbl><w:tblPr><w:tblW w:w="'+columnWidth+'" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="'+width+'"/><w:gridCol w:w="'+width+'"/></w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr>'+cells.map(line=>'<w:tc><w:tcPr><w:tcW w:w="'+width+'" w:type="dxa"/><w:tcMar><w:left w:w="65" w:type="dxa"/><w:right w:w="65" w:type="dxa"/></w:tcMar><w:vAlign w:val="center"/></w:tcPr>'+line+'</w:tc>').join('')+'</w:tr></w:tbl>';
      }
    }
+   for(const src of embeddedSources.slice(start))planned.set(src,(planned.get(src)||0)-1);
+   if([...planned.values()].some(count=>count!==0))throw Error('题图写入校验未通过，请检查预览后重试。');
    return xml;
  }
  async function renderItem(item,num,isAnswer){
    try{
-     const blocks=PL.itemBlocks(item,num,isAnswer,options);
+     const blocks=options.paperBlocks?.[isAnswer?'back':'front']?.[num-1]?.map(block=>({...block}))||PL.itemBlocks(item,num,isAnswer,options);
      if(blocks.some(block=>block.images?.length||block.beforeImages?.length||block.inlineImages?.length||block.cellImages||['picture-options','text-options'].includes(block.kind))&&blocks.length>1){
        const heights=await Promise.all(blocks.map(block=>measureBlock(block,columnWidth/20)));
        if(heights.reduce((sum,height)=>sum+height,0)<=535)blocks.slice(0,-1).forEach(block=>{block.keepWithNext=true;});
@@ -339,6 +360,9 @@ async function createDocx(options){
  }
  const doc='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="'+W+'" xmlns:r="'+REL+'"><w:body>'+body+
  sectionProperties(1,options.plans?'nextPage':'continuous')+'</w:body></w:document>';
+ const imageRefs=[...doc.matchAll(/<a:blip r:embed="([^"]+)"/g)].map(match=>match[1]);
+ const imageRels=rels.filter(rel=>rel.type===PICREL),usedRefs=new Set(imageRefs);
+ if(imageRefs.length!==imageRels.length||usedRefs.size!==imageRels.length||imageRels.some(rel=>!usedRefs.has(rel.id)||!zip.file('word/'+rel.target)))throw Error('Word 题图引用校验失败，请重新生成。');
  const footer='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr xmlns:w="'+W+'"><w:p><w:pPr><w:jc w:val="right"/></w:pPr>'+textRun('第 ',false,18)+'<w:fldSimple w:instr="PAGE">'+textRun('1',false,18)+'</w:fldSimple>'+textRun(' / ',false,18)+'<w:fldSimple w:instr="NUMPAGES">'+textRun('1',false,18)+'</w:fldSimple>'+textRun(' 页',false,18)+'</w:p></w:ftr>';
  rels.push({id:'rIdFooter',target:'footer1.xml',type:REL+'/footer'});zip.file('word/footer1.xml',footer);
  const contentTypes='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'+

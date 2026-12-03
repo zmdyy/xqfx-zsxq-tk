@@ -16,7 +16,7 @@
 <script src="../data/knowledge/concept-assessment-data.js?v=20261012v5"></script>
 <script src="../data/knowledge/concept-assessment.js?v=20261012v5"></script>
 <script src="./math-content.js?v=docx-boundaries"></script>
-<script src="./paper-layout.js?v=balanced-pages"></script>
+<script src="./paper-layout.js?v=word-picture-parity"></script>
 <script src="./physics-distribution.js?v=20261014export7"></script>
 <script src="./bank-classify.js?v=20261014export7"></script>
 <script src="./question-sources.js?v=20261014manage2"></script>
@@ -29,7 +29,7 @@
 <script src="./export-history.js?v=export-counts"></script>
 <script src="./export-history-view.js?v=detail-tabs"></script>
 <script src="./student-export.js?v=export-history"></script>
-<script src="./word-export.js?v=exam-group-cover"></script>
+<script src="./word-export.js?v=word-picture-parity"></script>
 <link rel="stylesheet" href="./exam-trends.css?v=detail-tabs">
 <link rel="stylesheet" href="../practice-panel.css?v=practice-empty-state">
 </head>
@@ -183,7 +183,9 @@
     <label for="layout">版面布局<select id="layout"><option value="auto">自动选择</option><option value="single">单栏</option><option value="double">双栏</option></select></label>
     <label for="answerMode">答案位置<select id="answerMode"><option value="back">背面答案（推荐）</option><option value="separate">答案另页</option></select></label>
   </div>
-  <fieldset><legend>答案内容</legend><p class="print-setting-hint">默认包含【答案】和【解答】；完整解析仍保留在题库中。</p>
+  <fieldset><legend>答案内容</legend>
+    <label><input type="checkbox" id="answerText" checked> 答案</label>
+    <label><input type="checkbox" id="answerSolution" checked> 解答</label>
     <label><input type="checkbox" id="answerKnowledge"> 知识点</label>
     <label><input type="checkbox" id="answerAnalysis"> 分析</label>
     <label><input type="checkbox" id="answerExplanation"> 解析</label>
@@ -296,7 +298,7 @@
 <script src="../practice-basket.js?v=practice-recommendation"></script>
 <script src="../practice-api.js?v=practice-recommendation"></script>
 <script src="../practice-panel.js?v=practice-empty-state"></script>
-<script src="./app.js?v=chunk-backup"></script>
+<script src="./app.js?v=word-picture-parity"></script>
 </body>
 </html>
 
