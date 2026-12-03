@@ -27,8 +27,14 @@ function teacherEdited(q){return !!q.teacherEditedAt||[q.teacherHistoryV1,q.qual
 function clone(value){if(Array.isArray(value))return value.map(clone);if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,clone(v)]));return value}
 function equal(a,b){if(a===b)return true;if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;const keys=Object.keys(a);return keys.length===Object.keys(b).length&&keys.every(k=>Object.prototype.hasOwnProperty.call(b,k)&&equal(a[k],b[k]))}
 async function sha(bytes){if(!root.crypto?.subtle)throw Error('浏览器不支持题库校验，请使用HTTPS页面或新版浏览器。');return Array.from(new Uint8Array(await root.crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('')}
-function base64(bytes){let str='';for(let i=0;i<bytes.length;i+=16384)str+=String.fromCharCode(...bytes.subarray(i,i+16384));return btoa(str)}
-function bytes64(text){const s=atob(text.replace(/\s/g,''));return Uint8Array.from(s,c=>c.charCodeAt(0))}
+function base64(bytes){if(bytes.toBase64)return bytes.toBase64();let str='';for(let i=0;i<bytes.length;i+=16384)str+=String.fromCharCode(...bytes.subarray(i,i+16384));return btoa(str)}
+function bytes64(text){
+ const clean=text.replace(/\s/g,'');
+ if(Uint8Array.fromBase64)return Uint8Array.fromBase64(clean);
+ const decoded=atob(clean),bytes=new Uint8Array(decoded.length);
+ for(let i=0;i<bytes.length;i++)bytes[i]=decoded.charCodeAt(i);
+ return bytes;
+}
 function safePath(path){if(typeof path!=='string'||!path||path.startsWith('/')||path.includes('\\')||path.split('/').some(x=>x==='..'||x==='.')||/^\w+:/.test(path))throw Error('资源路径无效：'+path);return path}
 function ids(rows,label){const seen=new Set();for(const row of rows){if(!row||typeof row.id!=='string'||!row.id.trim()||seen.has(row.id))throw Error(label+'存在空或重复ID：'+(row?.id||'空'));seen.add(row.id)}}
 function validate(bank,kind){
@@ -84,19 +90,20 @@ function validateImages(node,path='题库'){
   validateImages(value,path+'.'+key);
  }
 }
-async function create(data,options={}){
- if(!root.JSZip)throw Error('JSZip未加载。');
- const kind=options.kind||'backup';if(!['backup','update'].includes(kind))throw Error('未知题库包用途。');
- validate(data,kind);validateImages(data);
- const zip=new root.JSZip(),resources={},memo=new Map();let visited=0,resourceCount=0;
- async function addResource(bytes){const hash=await sha(bytes),ref='media/'+hash+'.bin';if(!resources[ref]){zip.file(ref,bytes,{compression:'STORE'});resources[ref]={sha256:hash,size:bytes.length};resourceCount++}return ref}
- const bank=await walk({...data,format:FORMAT},async(value,path)=>{
-  options.onPrepare?.({visited:++visited,resources:resourceCount});
+function resourcePacker(write,onPrepare){
+ const resources={};let visited=0,resourceCount=0,lastURL,lastMarker;
+ async function addResource(bytes){
+  const hash=await sha(bytes),ref='media/'+hash+'.bin';
+  if(!resources[ref]){await write(ref,bytes);resources[ref]={sha256:hash,size:bytes.length};resourceCount++}
+  return ref;
+ }
+ function pack(data){return walk(data,async(value,path)=>{
+  onPrepare?.({visited:++visited,resources:resourceCount});
   if(marker(value))throw Error('尚未还原的资源标记：'+path);
   if(typeof value==='string'&&path.endsWith('.baseFingerprint'))return normalizeFingerprint(value);
   if(/\.(id|stem)$/.test(path))return;
   if(typeof value!=='string'||!/^data:/i.test(value))return;
-  if(memo.has(value))return {...memo.get(value)};
+  if(value===lastURL)return lastMarker;
   const comma=value.indexOf(',');if(comma<0)throw Error('资源编码无效：'+path);
   const prefix=value.slice(0,comma+1),encoding=/;base64,$/i.test(prefix)?'base64':'uri';let bytes;
   try{bytes=encoding==='base64'?bytes64(value.slice(comma+1)):encoder.encode(decodeURIComponent(value.slice(comma+1)))}catch(e){throw Error('资源编码无效：'+path)}
@@ -105,18 +112,42 @@ async function create(data,options={}){
   // Preserve unusual URI escaping/base64 whitespace too: draft fingerprints
   // must survive a complete backup/restore without textual changes.
   if(suffix!==canonical)result.sourceRef=await addResource(encoder.encode(suffix));
-  memo.set(value,result);return {...result};
- });
- const text=JSON.stringify(bank),bankBytes=encoder.encode(text);
- const manifest={format:'physics-training-bank-package',schemaVersion:2,kind,createdAt:data.exportedAt||new Date().toISOString(),bank:{path:'bank.json',sha256:await sha(bankBytes),size:bankBytes.length},resources};
- zip.file('bank.json',text,{compression:'DEFLATE'});zip.file('manifest.json',JSON.stringify(manifest),{compression:'DEFLATE'});
+  lastURL=value;lastMarker=result;return result;
+ });}
+ return {pack,resources,get resourceCount(){return resourceCount}};
+}
+async function makeManifest(bankBytes,resources,kind,createdAt){
+ return {format:'physics-training-bank-package',schemaVersion:2,kind,createdAt:createdAt||new Date().toISOString(),bank:{path:'bank.json',sha256:await sha(bankBytes),size:bankBytes.length},resources};
+}
+async function create(data,options={}){
+ if(!root.JSZip)throw Error('JSZip未加载。');
+ const kind=options.kind||'backup';if(!['backup','update'].includes(kind))throw Error('未知题库包用途。');
+ validate(data,kind);validateImages(data);
+ const zip=new root.JSZip(),packer=resourcePacker((ref,bytes)=>zip.file(ref,bytes,{compression:'STORE'}),options.onPrepare);
+ const bank=await packer.pack({...data,format:FORMAT}),bankBytes=encoder.encode(JSON.stringify(bank));
+ const manifest=await makeManifest(bankBytes,packer.resources,kind,data.exportedAt);
+ zip.file('bank.json',bankBytes,{compression:'DEFLATE'});zip.file('manifest.json',JSON.stringify(manifest),{compression:'DEFLATE'});
  const blob=await zip.generateAsync({type:options.type||'blob',compression:'DEFLATE',streamFiles:true},options.onProgress);
- return {blob,manifest,resourceCount:Object.keys(resources).length};
+ return {blob,manifest,resourceCount:packer.resourceCount};
+}
+async function openArchive(input){
+ if(!root.zip||!(input instanceof Blob))return root.JSZip.loadAsync(await input.arrayBuffer(),{checkCRC32:true});
+ const reader=new root.zip.ZipReader(new root.zip.BlobReader(input),{useWebWorkers:false});
+ const entries=new Map((await reader.getEntries()).filter(entry=>!entry.directory).map(entry=>[entry.filename,entry]));
+ return {file(ref){
+  const entry=entries.get(ref);
+  return entry&&{async:async type=>{
+   const bytes=await entry.getData(new root.zip.Uint8ArrayWriter(),{checkSignature:true});
+   if(type==='text')return decoder.decode(bytes);
+   if(type==='base64')return base64(bytes);
+   return bytes;
+  }};
+ }};
 }
 async function read(input){
  let zip=null,raw,kind,legacy=true,manifest=null;
  if(input.name&&typeof input.arrayBuffer==='function'&&/\.zip$/i.test(input.name)){
-  zip=await root.JSZip.loadAsync(await input.arrayBuffer(),{checkCRC32:true});
+  zip=await openArchive(input);
   const m=zip.file('manifest.json'),b=zip.file('bank.json'),old=zip.file('teacher-bank-backup.json');
   if(b&&old)throw Error('ZIP有多个题库入口，无法确定用途。');
   if(m){
@@ -130,22 +161,37 @@ async function read(input){
  validate(raw,kind);
  let bank;
  if(!legacy){
-  const cached=new Map();
+  const cached=new Map(),verified=new Set();let cacheSize=0;
   for(const [ref,info] of Object.entries(manifest.resources)){
    safePath(ref);if(!/^media\/[0-9a-f]{64}\.bin$/.test(ref)||!info||info.sha256!==ref.slice(6,-4)||!Number.isInteger(info.size)||info.size<0)throw Error('资源清单无效：'+ref);
-   const entry=zip.file(ref);if(!entry)throw Error('题图或历史资源缺失：'+ref);const bytes=await entry.async('uint8array');if(bytes.length!==info.size||await sha(bytes)!==info.sha256)throw Error('图片资源校验失败：'+ref);cached.set(ref,base64(bytes));
+   if(!zip.file(ref))throw Error('题图或历史资源缺失：'+ref);
   }
-  bank=await walk(raw,(value,path)=>{
+  async function resource(ref){
+   if(cached.has(ref))return cached.get(ref);
+   const bytes=await zip.file(ref).async('uint8array'),info=manifest.resources[ref];
+   if(bytes.length!==info.size||(!verified.has(ref)&&await sha(bytes)!==info.sha256))throw Error('图片资源校验失败：'+ref);
+   verified.add(ref);
+   const encoded=base64(bytes),capacity=4*1024*1024;
+   if(encoded.length<=capacity){
+    while(cacheSize+encoded.length>capacity){const [key,value]=cached.entries().next().value;cacheSize-=value.length;cached.delete(key)}
+    cached.set(ref,encoded);cacheSize+=encoded.length;
+   }
+   return encoded;
+  }
+  const listed=ref=>Object.prototype.hasOwnProperty.call(manifest.resources,ref);
+  bank=await walk(raw,async(value,path)=>{
    if(!marker(value))return;
-   const ref=value[MARK];safePath(ref);if(!cached.has(ref)||typeof value.prefix!=='string'||!/^data:[^,]*,$/i.test(value.prefix)||!['base64','uri'].includes(value.encoding)||(/;base64,$/i.test(value.prefix)!==(value.encoding==='base64')))throw Error('资源引用无效：'+path);
-   let suffix=value.encoding==='base64'?cached.get(ref):encodeURIComponent(decoder.decode(bytes64(cached.get(ref))));
-   if(value.sourceRef!==undefined){safePath(value.sourceRef);if(!cached.has(value.sourceRef))throw Error('资源原始编码缺失：'+path);suffix=decoder.decode(bytes64(cached.get(value.sourceRef)));let bytes;try{bytes=value.encoding==='base64'?bytes64(suffix):encoder.encode(decodeURIComponent(suffix))}catch(e){throw Error('资源原始编码无效：'+path)}if(base64(bytes)!==cached.get(ref))throw Error('资源原始编码与内容不一致：'+path)}
+   const ref=value[MARK];safePath(ref);if(!listed(ref)||typeof value.prefix!=='string'||!/^data:[^,]*,$/i.test(value.prefix)||!['base64','uri'].includes(value.encoding)||(/;base64,$/i.test(value.prefix)!==(value.encoding==='base64')))throw Error('资源引用无效：'+path);
+   const encoded=await resource(ref);
+   let suffix=value.encoding==='base64'?encoded:encodeURIComponent(decoder.decode(bytes64(encoded)));
+   if(value.sourceRef!==undefined){safePath(value.sourceRef);if(!listed(value.sourceRef))throw Error('资源原始编码缺失：'+path);suffix=decoder.decode(bytes64(await resource(value.sourceRef)));let bytes;try{bytes=value.encoding==='base64'?bytes64(suffix):encoder.encode(decodeURIComponent(suffix))}catch(e){throw Error('资源原始编码无效：'+path)}if(base64(bytes)!==encoded)throw Error('资源原始编码与内容不一致：'+path)}
    return value.prefix+suffix;
   });
+  for(const ref of Object.keys(manifest.resources))if(!verified.has(ref))await resource(ref);
  }else bank=await legacyImages(clone(raw),zip);
  validateImages(bank);bank.format=LEGACY;
  return {bank,zip,kind,legacy,manifest,resourceCount:manifest?Object.keys(manifest.resources).length:0};
 }
-const api={create,read,validate,clone,equal,fingerprint,normalizeFingerprint,digestText,editorFields,teacherEdited,FORMAT};root.PhysicsBankPackage=api;
+const api={create,read,validate,validateImages,clone,equal,fingerprint,normalizeFingerprint,digestText,resourcePacker,makeManifest,sha,editorFields,teacherEdited,FORMAT};root.PhysicsBankPackage=api;
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);

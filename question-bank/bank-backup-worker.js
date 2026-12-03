@@ -1,43 +1,165 @@
-/* Dedicated worker: snapshot, fingerprints, resource packing and ZIP never run on the UI thread. */
+/* Local file-backed snapshots keep question images out of aggregate worker memory. */
 'use strict';
-importScripts('../jszip.min.js','bank-package.js?v=20261014backup3');
+importScripts('./vendor/zip-core-2.25.1.min.js','bank-package.js?v=stream-backup');
+const stores=['questions','events','settings'];
 const internal=new Set(['bankLastBackupV1','bankBackupSnapshotV1']);
-function open(name){return new Promise((resolve,reject)=>{const r=indexedDB.open(name);r.onupgradeneeded=()=>{r.transaction.abort();reject(Error('题库尚未建立，请刷新页面后重试。'))};r.onerror=()=>reject(r.error);r.onsuccess=()=>resolve(r.result)})}
-async function snapshot(name,progress){
- const db=await open(name);
- try{return await new Promise((resolve,reject)=>{
-  const names=['questions','events','settings'],tx=db.transaction(names,'readonly'),out={format:'physics-training-bank-v1',exportedAt:new Date().toISOString()},totals={};let read=0,last=0;
-  for(const name of names){out[name]=[];const store=tx.objectStore(name),count=store.count();count.onsuccess=()=>{totals[name]=count.result};const cursor=store.openCursor();cursor.onsuccess=()=>{const c=cursor.result;if(!c)return;out[name].push(c.value);read++;if(Date.now()-last>80){last=Date.now();progress?.({stage:'read',read,total:Object.keys(totals).length===3?Object.values(totals).reduce((a,b)=>a+b,0):null})}c.continue()}}
-  tx.oncomplete=()=>{out.meta=out.settings.find(s=>s.id==='meta')?.value||{};progress?.({stage:'read',read,total:read});resolve(out)};
-  tx.onabort=()=>reject(tx.error||Error('读取题库快照失败'));tx.onerror=()=>{};
- })}finally{db.close()}
+const encoder=new TextEncoder(),decoder=new TextDecoder();
+const progress=detail=>postMessage({type:'progress',...detail});
+function open(name){
+ return new Promise((resolve,reject)=>{
+  const request=indexedDB.open(name);
+  request.onupgradeneeded=()=>{request.transaction.abort();reject(Error('题库尚未建立，请刷新页面后重试。'))};
+  request.onerror=()=>reject(request.error);
+  request.onsuccess=()=>resolve(request.result);
+ });
 }
-async function signatures(data,progress){
- const out={};let n=0,total=data.questions.length+data.events.length+data.settings.filter(s=>!internal.has(s.id)).length,last=0;
- for(const name of ['questions','events','settings']){out[name]=[];for(const row of data[name]){if(name==='settings'&&internal.has(row.id))continue;const bytes=new TextEncoder().encode(JSON.stringify(row,(key,value)=>{
+function scan(db,visit){
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction(stores,'readonly'),counts={};let failure,index=0;
+  tx.oncomplete=()=>resolve(counts);
+  tx.onabort=()=>reject(failure||tx.error||Error('读取题库快照失败。'));
+  function next(){
+   if(index===stores.length)return;
+   const name=stores[index++],request=tx.objectStore(name).openCursor();
+   counts[name]=0;
+   request.onsuccess=()=>{
+    const cursor=request.result;
+    if(!cursor){next();return}
+    try{
+     if(visit(name,cursor.value)!==false)counts[name]++;
+     cursor.continue();
+    }catch(error){failure=error;tx.abort()}
+   };
+  }
+  next();
+ });
+}
+function canonical(row){
+ return JSON.stringify(row,(key,value)=>{
   if(key==='baseFingerprint')return PhysicsBankPackage.normalizeFingerprint(value);
   if(value&&typeof value==='object'&&!Array.isArray(value))return Object.fromEntries(Object.keys(value).sort().map(k=>[k,value[k]]));
   return value;
- })),hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');out[name].push([row.id,hash]);n++;if(Date.now()-last>80){last=Date.now();progress?.({stage:'check',read:n,total})}}}
- progress?.({stage:'check',read:n,total});return out;
+ });
 }
-function diff(before=[],after=[]){const old=new Map(before),current=new Map(after);return {added:after.filter(([id])=>!old.has(id)).length,modified:after.filter(([id,h])=>old.has(id)&&old.get(id)!==h).length,deleted:before.filter(([id])=>!current.has(id)).length}}
+function emptyBaseline(){return Object.fromEntries(stores.map(name=>[name,[]]))}
+function diff(before=[],after=[]){
+ const old=new Map(before),current=new Map(after);
+ return {added:after.filter(([id])=>!old.has(id)).length,modified:after.filter(([id,h])=>old.has(id)&&old.get(id)!==h).length,deleted:before.filter(([id])=>!current.has(id)).length};
+}
+async function status(db){
+ const details=await new Promise((resolve,reject)=>{
+  const tx=db.transaction(stores,'readonly'),settings=tx.objectStore('settings');
+  const questions=tx.objectStore('questions').count(),events=tx.objectStore('events').count();
+  const last=settings.get('bankLastBackupV1'),restored=settings.get('bankBackupSnapshotV1');
+  tx.oncomplete=()=>resolve({questionCount:questions.result,eventCount:events.result,saved:last.result?.value||restored.result?.value});
+  tx.onabort=()=>reject(tx.error);
+ });
+ const {saved}=details;let changes=null;
+ if(saved?.baseline){
+  const current=emptyBaseline();
+  const counts=await scan(db,(name,row)=>{
+   if(name==='settings'&&internal.has(row.id))return false;
+   current[name].push([row.id,PhysicsBankPackage.digestText(canonical(row))]);
+  });
+  details.questionCount=counts.questions;details.eventCount=counts.events;
+  changes=Object.fromEntries(stores.map(name=>[name,diff(saved.baseline[name],current[name])]));
+ }
+ return {...details,saved:saved?{generatedAt:saved.generatedAt,snapshotAt:saved.snapshotAt}:null,changes};
+}
+function write(file,bytes,at){
+ if(file.write(bytes,{at})!==bytes.length)throw Error('备份临时文件未能完整写入，请检查剩余存储空间。');
+ return at+bytes.length;
+}
+function read(file,bytes,at){
+ if(file.read(bytes,{at})!==bytes.length)throw Error('备份临时文件读取不完整。');
+ return at+bytes.length;
+}
+async function backup(db,folder,request){
+ const capture=await folder.getFileHandle('snapshot',{create:true});
+ if(!capture.createSyncAccessHandle)throw new DOMException('浏览器不支持临时文件。','NotSupportedError');
+ const snapshot=await capture.createSyncAccessHandle();
+ const snapshotAt=new Date().toISOString(),frame=new Uint8Array(4),size=new DataView(frame.buffer);
+ let offset=0,last=0,visited=0,archiveFile,archiveAccess;
+ function report(detail,force=false){
+  const now=Date.now();
+  if(force||now-last>80){last=now;progress(detail)}
+ }
+ try{
+  const counts=await scan(db,(name,row)=>{
+   if(name==='settings'&&internal.has(row.id))return false;
+   const bytes=encoder.encode(JSON.stringify(row));
+   size.setUint32(0,bytes.length,true);
+   offset=write(snapshot,frame,offset);offset=write(snapshot,bytes,offset);
+   report({stage:'read',read:++visited,total:null});
+  });
+  report({stage:'read',read:visited,total:visited},true);
+  const total=visited;
+  offset=0;visited=0;
+  report({stage:'check',read:0,total},true);
+  archiveFile=await folder.getFileHandle('backup.zip',{create:true});
+  archiveAccess=await archiveFile.createSyncAccessHandle();
+  let archiveOffset=0;
+  const archive=new zip.ZipWriter(new WritableStream({write(bytes){archiveOffset=write(archiveAccess,bytes,archiveOffset)}}),{useWebWorkers:false});
+  const add=(ref,bytes,level)=>archive.add(ref,new zip.Uint8ArrayReader(bytes),{level});
+  const codec=PhysicsBankPackage;
+  const packer=codec.resourcePacker((ref,bytes)=>add(ref,bytes,0));
+  const baseline=emptyBaseline(),bank={format:codec.FORMAT,exportedAt:snapshotAt,questions:[],events:[],settings:[],meta:{}};
+
+  for(const name of stores){
+   for(let i=0;i<counts[name];i++){
+    offset=read(snapshot,frame,offset);
+    const bytes=new Uint8Array(size.getUint32(0,true));
+    offset=read(snapshot,bytes,offset);
+    const row=JSON.parse(decoder.decode(bytes));
+    codec.validate({questions:[],[name]:[row]},'backup');
+    codec.validateImages(row);
+    const fingerprint=await codec.sha(encoder.encode(canonical(row)));
+    // Detach short strings from the input JSON. A sliced image prefix can
+    // otherwise keep the entire original base64 row alive until ZIP closes.
+    const packed=JSON.parse(JSON.stringify(await packer.pack(row)));
+    baseline[name].push([packed.id,fingerprint]);
+    bank[name].push(packed);
+    if(name==='settings'&&row.id==='meta')bank.meta=packed.value||{};
+    report({stage:'prepare',visited:++visited,total,resources:packer.resourceCount});
+   }
+  }
+  bank.settings.push({id:'bankBackupSnapshotV1',value:{snapshotAt,baseline}});
+  if(request.extra)bank.diagramRepairBatch=await packer.pack(request.extra);
+  if(request.workspaceInfo)bank.workspaceInfo=await packer.pack(request.workspaceInfo);
+  codec.validate(bank,'backup');
+  report({stage:'compress',percent:0},true);
+  const bytes=encoder.encode(JSON.stringify(bank));
+  const manifest=await codec.makeManifest(bytes,packer.resources,'backup',snapshotAt);
+  await add('bank.json',bytes,1);
+  await add('manifest.json',encoder.encode(JSON.stringify(manifest)),1);
+  await archive.close();
+  archiveAccess.flush();
+  report({stage:'compress',percent:100},true);
+  return {resourceCount:packer.resourceCount,questionCount:counts.questions,record:{snapshotAt,generatedAt:new Date().toISOString(),baseline}};
+ }finally{
+  archiveAccess?.close();
+  snapshot.close();
+  await folder.removeEntry('snapshot').catch(()=>{});
+ }
+}
 onmessage=async({data:request})=>{
  try{
-  const progress=p=>postMessage({type:'progress',...p}),bank=await snapshot(request.dbName,request.action==='backup'?progress:null);
-  if(request.action==='status'){
-   const saved=bank.settings.find(s=>s.id==='bankLastBackupV1')?.value||bank.settings.find(s=>s.id==='bankBackupSnapshotV1')?.value;
-   const current=saved?.baseline?await signatures(bank):null;
-   postMessage({type:'done',result:{questionCount:bank.questions.length,eventCount:bank.events.length,saved:saved?{generatedAt:saved.generatedAt,snapshotAt:saved.snapshotAt}:null,changes:current?Object.fromEntries(['questions','events','settings'].map(k=>[k,diff(saved.baseline[k],current[k])])):null}});return;
-  }
-  if(request.action!=='backup')throw Error('未知后台操作');
-  const baseline=await signatures(bank,progress),snapshotAt=bank.exportedAt;
-  bank.settings=bank.settings.filter(s=>!internal.has(s.id));
-  bank.settings.push({id:'bankBackupSnapshotV1',value:{snapshotAt,baseline}});
-  if(request.extra)bank.diagramRepairBatch=request.extra;
-  if(request.workspaceInfo)bank.workspaceInfo=request.workspaceInfo;
-  let last=0;
-  const result=await PhysicsBankPackage.create(bank,{kind:'backup',onPrepare:p=>{if(Date.now()-last>80){last=Date.now();progress({stage:'prepare',...p})}},onProgress:p=>{if(Date.now()-last>80||p.percent===100){last=Date.now();progress({stage:'compress',percent:p.percent})}}});
-  postMessage({type:'done',result:{blob:result.blob,resourceCount:result.resourceCount,questionCount:bank.questions.length,record:{snapshotAt,generatedAt:new Date().toISOString(),baseline}}});
- }catch(e){postMessage({type:'error',message:e.message||String(e)})}
+  const db=await open(request.dbName);let result;
+  try{
+   if(request.action==='status')result=await status(db);
+   else if(request.action==='backup'){
+    if(!navigator.storage?.getDirectory)throw Error('当前浏览器不支持低内存备份，请用新版 Chrome 或 Edge。');
+    const root=await navigator.storage.getDirectory(),cache=await root.getDirectoryHandle('physics-bank-backups',{create:true});
+    const folder=await cache.getDirectoryHandle(request.tempName,{create:true});
+    result=await backup(db,folder,request);
+    const output=await folder.getFileHandle('backup.zip');
+    result.blob=await output.getFile();
+   }else throw Error('未知后台操作');
+  }finally{db.close()}
+  postMessage({type:'done',result});
+ }catch(error){
+  const message=error.name==='QuotaExceededError'?'浏览器可用的临时存储不足，请释放空间后重试。':
+    error.name==='NotSupportedError'?'当前浏览器无法创建备份临时文件，请用新版 Chrome 或 Edge。':error.message||String(error);
+  postMessage({type:'error',message});
+ }
 };

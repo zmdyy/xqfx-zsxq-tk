@@ -96,8 +96,11 @@ function backupProgress(p){
  let text={starting:'正在启动后台备份…',finishing:'备份文件已生成，正在记录本次快照…'}[p.stage];
  if(p.stage==='read')text='读取同一份题库快照：'+p.read+(p.total!==null?' / '+p.total:'')+' 条记录';
  if(p.stage==='check')text='核对备份基线：'+p.read+' / '+p.total+' 条记录';
- if(p.stage==='prepare')text='整理题目、草稿和历史图片：已检查 '+p.visited+' 项，已归集 '+p.resources+' 份独立资源';
- if(p.stage==='compress'){bar.value=p.percent;text='压缩完整 ZIP：'+p.percent.toFixed(1)+'%'}
+ if(p.stage==='prepare'){
+  if(p.total)bar.value=p.visited/p.total*100;
+  text='整理题目、草稿和历史图片：'+p.visited+' / '+p.total+' 条记录，已写入 '+p.resources+' 份独立资源';
+ }
+ if(p.stage==='compress'){text=p.percent===100?'ZIP 文件写入完成，正在准备下载…':'正在写入目录、校验信息并封装 ZIP…'}
  $('bmBackupText').textContent=text;$('bmBackupCancel').disabled=p.stage==='finishing';
 }
 async function startBackup(options={}){

@@ -1054,11 +1054,23 @@ function download(blob,name){let url=URL.createObjectURL(blob),a=document.create
 async function backup(onlyHistory){let j={settings:onlyHistory?[]:await getAll('settings'),format:'physics-training-bank-v1',exportedAt:now(),questions:onlyHistory?[]:state.questions,events:state.events,meta:onlyHistory?{}:state.meta};download(new Blob([JSON.stringify(j)],{type:'application/json'}),(onlyHistory?'题目使用历史_':'私人题库完整备份_')+today()+'.json');tell('本地备份已导出，请避免公开传播第三方题目。')}
 
 async function restoreObject(j){
- window.PhysicsBankPackage.validate(j,'backup');const qs=window.PhysicsBankPackage.clone(j.questions||[]),events=window.PhysicsBankPackage.clone(j.events||[]),settings=j.settings||[];const meta={...state.meta,...(j.meta||settings.find(s=>s.id==='meta')?.value||{})};
+ window.PhysicsBankPackage.validate(j,'backup');const qs=j.questions,events=j.events||[],settings=j.settings||[];const meta={...state.meta,...(j.meta||settings.find(s=>s.id==='meta')?.value||{})};
  await new Promise((yes,no)=>{
   const tx=db.transaction(['questions','events','settings'],'readwrite');let failure;
   tx.oncomplete=yes;tx.onabort=()=>no(failure||tx.error||Error('备份恢复失败，已完整回滚。'));tx.onerror=()=>{};
-  try{for(const q of qs)tx.objectStore('questions').put(q);for(const e of events)tx.objectStore('events').put(e);for(const setting of settings)tx.objectStore('settings').put(setting);tx.objectStore('settings').put({id:'meta',value:meta})}catch(e){failure=e;tx.abort()}
+  function* rows(){
+   for(const [name,items] of [['questions',qs],['events',events],['settings',settings]]){
+    const store=tx.objectStore(name);
+    for(const item of items)yield [store,item];
+   }
+   yield [tx.objectStore('settings'),{id:'meta',value:meta}];
+  }
+  const pending=rows();
+  function writeNext(){
+   try{const next=pending.next();if(!next.done){const [store,row]=next.value;store.put(row).onsuccess=writeNext}}
+   catch(e){failure=e;tx.abort()}
+  }
+  writeNext();
  });
  // Restore stored question records exactly; derived annotations belong to the display copy.
  for(const q of qs)applyConcepts(q);
