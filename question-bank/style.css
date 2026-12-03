@@ -498,3 +498,9 @@ button[data-notebook-practice]:disabled{opacity:.65;cursor:default}
 
 .te-image-placement{width:100%;min-width:0}
 .te-image-placement select{width:100%;min-width:0;max-width:100%}
+
+#practiceDiagnosticDialog{width:min(620px,96vw);max-height:90vh}
+#practiceDiagnosticDialog .buttons{display:flex;flex-wrap:wrap;gap:8px}
+#practiceDiagnosticProgress,#practiceDiagnosticReport{width:100%}
+#practiceDiagnosticProgress{accent-color:#20618a}
+#practiceDiagnosticReport{box-sizing:border-box;resize:vertical;font:inherit;line-height:1.6}

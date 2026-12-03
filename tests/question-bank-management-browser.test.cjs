@@ -12,7 +12,55 @@ async function word(){const z=new JSZip();z.file('word/document.xml','<w:documen
  await page.getByRole('button',{name:'创建并进入'}).click();
  await page.waitForSelector('#fileInput',{state:'attached'});
  if(process.env.MANAGEMENT_SCREENSHOT_DIR){const font=fs.readFileSync(path.resolve(root,'../browser-qa/NotoSansSC.ttf'));await page.addStyleTag({content:'@font-face{font-family:ManagementQA;src:url(data:font/ttf;base64,'+font.toString('base64')+')}body,button,input,select{font-family:ManagementQA,sans-serif!important}'});await page.evaluate(()=>document.fonts.ready);}
- assert.equal(await page.locator('.top-actions>button').count(),4);assert.equal(await page.locator('.bank-query-main input[type=file]').count(),0);assert.equal(await page.locator('#backupBtn').count(),0);
+ assert.equal(await page.locator('.top-actions>button').count(),5);assert.equal(await page.locator('.bank-query-main input[type=file]').count(),0);assert.equal(await page.locator('#backupBtn').count(),0);
+ await page.waitForFunction(()=>document.getElementById('count').textContent==='共 0 道');
+ await page.evaluate(()=>new Promise((resolve,reject)=>{
+  const open=indexedDB.open(PhysicsBankWorkspace.current().dbName);
+  open.onsuccess=()=>{
+   const connection=open.result,tx=connection.transaction('questions','readwrite'),store=tx.objectStore('questions');
+   const privateStem='只保留在浏览器的原题文本，用来检验复制的汇总不会包含题干。';
+   const image={data:'data:image/png;base64,PRIVATEIMAGE'};
+   store.put({id:'1',type:'选择题',stem:privateStem,assessment_ids:['task:辨析做功改变内能']});
+   store.put({id:'2',type:'实验题',stem:privateStem,parts:[{id:'a',stem:'如图',images:[image]},{id:'b',stem:'写出结论'}],
+    knowledgeMappingV1:{parts:[{part_id:'b',task_context:{task:'写出私有具体考法'}}]}});
+   store.put({id:'3',type:'作图题',stem:'3. （2分） <img src="data:image/png;base64,SECRET">'});
+   store.put({id:'4',type:'实验题',stem:'如图所示',images:[image],assessment_ids:['experiment']});
+   store.put({id:'5',type:'选择题',stem:privateStem,answerImages:[image]});
+   store.put({id:'archive',archivedAsDuplicate:true,stem:privateStem,images:[image]});
+   for(let i=5;i<5700;i++)store.put({id:'bulk-'+i,type:'填空题',stem:privateStem});
+   tx.oncomplete=()=>{connection.close();resolve();};tx.onabort=()=>reject(tx.error);
+  };
+  open.onerror=()=>reject(open.error);
+ }));
+ await context.grantPermissions(['clipboard-read','clipboard-write']);
+ await page.click('#practiceDiagnosticButton');
+ await page.click('#practiceDiagnosticRun');
+ await page.waitForFunction(()=>document.getElementById('practiceDiagnosticStatus').textContent.startsWith('已扫描'));
+ await page.keyboard.press('Escape');
+ await page.click('#practiceDiagnosticButton');
+ await page.click('#practiceDiagnosticRun');
+ await page.waitForSelector('#practiceDiagnosticReport',{state:'visible'});
+ const diagnostic=await page.locator('#practiceDiagnosticReport').inputValue();
+ assert.match(diagnostic,/有效题目　5,700 道（另跳过 1 条/);
+ assert.match(diagnostic,/已标具体考法　2 道，其中整题或全部小问已标 1 道/);
+ assert.match(diagnostic,/未标具体考法，但有题干文字　5,697 道/);
+ assert.match(diagnostic,/未标具体考法，且无题干文字　1 道/);
+ assert.match(diagnostic,/整题或小问已标具体考法　2 \/ 5,701 项/);
+ assert.match(diagnostic,/含题图　3 道\n  无题干文字　1 道\n  题干文字很少.*　1 道/);
+ assert.match(diagnostic,/实验题 \| 2 \| 1 \| 1/);
+ assert.doesNotMatch(diagnostic,/只保留在浏览器|PRIVATEIMAGE|SECRET|写出私有具体考法/);
+ await page.click('#practiceDiagnosticCopy');
+ await page.waitForFunction(()=>document.getElementById('practiceDiagnosticStatus').textContent==='已复制统计汇总。');
+ assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),diagnostic);
+ await page.keyboard.press('Escape');
+ await page.evaluate(()=>new Promise((resolve,reject)=>{
+  const open=indexedDB.open(PhysicsBankWorkspace.current().dbName);
+  open.onsuccess=()=>{
+   const connection=open.result,tx=connection.transaction('questions','readwrite'),store=tx.objectStore('questions');
+   store.clear();tx.oncomplete=()=>{connection.close();resolve();};tx.onabort=()=>reject(tx.error);
+  };
+  open.onerror=()=>reject(open.error);
+ }));
  const readAll=table=>page.evaluate(table=>new Promise(resolve=>{const r=indexedDB.open(PhysicsBankWorkspace.current().dbName);r.onsuccess=()=>{const req=r.result.transaction(table).objectStore(table).getAll();req.onsuccess=()=>{r.result.close();resolve(req.result)}}}),table);
  async function preview(file){await page.click('#addQuestionsBtn');await page.locator('#fileInput').setInputFiles(file);await page.waitForFunction(()=>!document.querySelector('#bmApply').hidden&&!document.querySelector('#bmApply').disabled)}
  async function apply(){await page.click('#bmApply');await page.waitForFunction(()=>document.querySelector('#bmImportStatus').textContent.startsWith('处理完成'));}

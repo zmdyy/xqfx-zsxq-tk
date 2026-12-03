@@ -1430,6 +1430,7 @@ $('drawReset').onclick=()=>{if(confirm('清空重绘草稿？')){svg.querySelect
 $('drawSave').onclick=async()=>{if(!svg.querySelector('[data-shape]'))return alert('请先绘制至少一个对象');let content='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500"><defs><marker id="qbArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 L10 5 L0 10Z" fill="#111"/></marker></defs><rect width="800" height="500" fill="white"/>'+Array.from(svg.querySelectorAll('[data-shape]')).map(x=>x.outerHTML).join('')+'</svg>';let url=URL.createObjectURL(new Blob([content],{type:'image/svg+xml'}));try{let img=new Image();img.src=url;await img.decode();let c=document.createElement('canvas');c.width=1600;c.height=1000;let ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(img,0,0,c.width,c.height);m.redrawSvg=content;m.redrawPng=c.toDataURL('image/png');m.useRedraw=true;await put('questions',q);$('drawDialog').close();openEditor(q.id);tell('已保存教师重绘的 SVG 和打印PNG，原图仍在，需核验所有物理细节。')}catch(e){alert('保存重绘图失败：'+e.message)}finally{URL.revokeObjectURL(url)}}
 }
 window.PhysicsQuestionBank={splitParts,hash,norm,sourceBase,uniqueTags,buildPages};
+window.PhysicsPracticeDiagnostics?.bind(()=>db);
 init();
 })();
 

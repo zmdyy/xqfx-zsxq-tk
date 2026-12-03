@@ -249,6 +249,6 @@ async function rankAsync(workspace,questions,query,options={},signal,onProgress)
     }
     return step.value;
 }
-root.PracticeMatch={rank,rankAsync,units,split,contentKey,clean};
+root.PracticeMatch={rank,rankAsync,units,split,contentKey,clean,assessmentsFor};
 if(typeof module!=='undefined')module.exports=root.PracticeMatch;
 })(typeof window==='undefined'?globalThis:window);
