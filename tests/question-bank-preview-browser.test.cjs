@@ -255,7 +255,7 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'打印预览验收样例
 
  const mixed=[
   q('DENSE1','水循环中蕴含着丰富的物态变化过程。下列现象中属于液化的是（　　）\nA. (1)(3)\nB. (1)(4)\nC. (2)(3)\nD. (2)(4)','A',{type:'选择题',images:[{data:image('条形组合图',960,260)}]}),
-  q('DENSE2','关于自然风景中涉及的几种物态变化，下列说法正确的是（　　）\nA. 云雾的形成需要吸热\nB. 冰雪消融需要放热\nC. 霜的形成是凝华现象\nD. 露的形成是液化放热','C',{type:'选择题'}),
+  q('DENSE2','在清晨观测天气时，同学们记录了云、霜和露的变化。关于记录中的物态变化，下列说法正确的是（　　）\nA. 云雾的形成需要从周围环境吸热\nB. 冰雪在阳光下逐渐消融时需要向外放热\nC. 水蒸气在低温下直接形成霜是凝华现象\nD. 草叶上的露形成时需要不断从外界吸热','C',{type:'选择题'}),
   q('DENSE3','下列物态变化的实例中，由于液化形成的是（　　）\nA. 初春，湖面冰化成的水\nB. 盛夏，草叶上的露珠\nC. 深秋，树枝上的霜\nD. 严冬，树枝上的雾凇','B',{type:'选择题',images:['A','B','C','D'].map(label=>({optionLabel:label,data:image(label,580,500)}))}),
   q('DENSE4','吹箫时，发出的声音是空气柱振动产生的。改变手指按压的气孔，可以改变声音的哪一特性？','音调',{images:[{data:image('人物',520,640)}]}),
   q('DENSE5','水瓶琴的七个玻璃瓶装有不同高度的水，比较各瓶的音调。','空气柱振动',{images:[{data:image('七个瓶子',920,320)}]})
@@ -270,19 +270,24 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'打印预览验收样例
  await page.fill('#search','五题组合版式测试');
  await page.waitForSelector('[data-add="DENSE5"]');
  await basket(mixed.map(q=>q.id));await preview('double');
+ const shortOptionPairs=()=>page.locator('#previewFront [data-question="1"] .paper-text-options')
+  .evaluateAll(rows=>rows.map(row=>[...row.children].map(option=>option.dataset.option)));
+ assert.deepEqual(await shortOptionPairs(),[['A','B'],['C','D']]);
  const widthOf=number=>page.locator('.sheet[data-side="front"] [data-question="'+number+'"] img').evaluate(img=>img.getBoundingClientRect().width);
  const originalPortrait=await widthOf(4),originalBottles=await widthOf(5);
  await page.click('#previewCloseBtn');await preview('auto');
  assert.match(await page.locator('#previewStatus').innerText(),/已适度调整部分题图尺寸/);
  const mixedFront=page.locator('.sheet[data-side="front"]');
  assert.equal(await mixedFront.count(),1);
- assert.deepEqual(await mixedFront.locator('[data-question="1"] .paper-text-options [data-option]').evaluateAll(options=>options.map(option=>option.dataset.option)),['A','B','C','D']);
+ assert.deepEqual(await shortOptionPairs(),[['A','B'],['C','D']]);
  assert.deepEqual(await mixedFront.locator('[data-question="3"] .paper-picture-options').evaluateAll(rows=>rows.map(row=>row.children.length)),[2,2]);
  assert.ok(await widthOf(4)<originalPortrait);
  assert.ok(await widthOf(5)>=originalBottles-1);
  assert.ok((await checkBounds()).every(x=>x.contained));
  const mixedXml=await exportXml();
  assert.match(mixedXml,/w:cols w:num="2"/);
+ assert.deepEqual((await wordCells(mixedXml,'A. (1)(3)')).map(cell=>cell.text),['A. (1)(3)','B. (1)(4)']);
+ assert.deepEqual((await wordCells(mixedXml,'C. (2)(3)')).map(cell=>cell.text),['C. (2)(3)','D. (2)(4)']);
  assert.deepEqual((await wordCells(mixedXml,'初春')).map(cell=>cell.pictures.length),[1,1]);
  assert.deepEqual((await wordCells(mixedXml,'深秋')).map(cell=>cell.pictures.length),[1,1]);
  const portraitExtent=Number(mixedXml.slice(mixedXml.indexOf('吹箫时')).match(/<wp:extent cx="(\d+)"/)[1]);

@@ -28,6 +28,11 @@ assert.deepEqual(illustrated.filter(b=>b.kind==='image').map(b=>b.images.map(im=
 const combined={...choice,stem:'如图所示，判断对应的杠杆类型。\nA. 撬石头\nB. 船桨\nC. 小推车\nD. 修树剪刀',images:['combined'],imageDetails:[]};
 const unplaced=P.itemBlocks(combined,4).at(-1).images;
 assert.deepEqual(unplaced.map(im=>[im.src,im.unplaced]),[['combined',true]]);
+const composite={id:'G',q:{type:'综合题'},stem:'选择能源。\nA.化石能源；\nB.核能；\nC.电能；\nD.太阳能。'};
+const choiceRows=stem=>P.itemBlocks({...composite,stem},1,false,{layout:'double'}).slice(1);
+assert.deepEqual(choiceRows(composite.stem).map(row=>row.choices.map(choice=>choice.label)),[['A','B'],['C','D']]);
+assert.deepEqual(choiceRows(composite.stem.replace('D.太阳能。','D.太阳能的利用方式和使用条件都应结合题干给出的实验现象进行分析。'))
+ .map(row=>row.choices?.map(choice=>choice.label)||row.label),[['A','B'],'C','D']);
 const conservative=P.itemBlocks({...combined,images:['one','two','three','four']},4);
 assert.equal(conservative.filter(b=>b.kind==='picture-options').length,0,'a stem figure prevents guessing by picture count');
 const manual=P.placementChoices(pictured.stem).find(choice=>choice.value.kind==='table'&&choice.value.row===1&&choice.value.column===2).value;

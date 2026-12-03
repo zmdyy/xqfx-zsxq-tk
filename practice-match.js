@@ -109,11 +109,12 @@ function sameText(original,candidate){
     const prefix=original.slice(0,48),suffix=original.slice(-38);
     return candidate.includes(prefix)&&candidate.includes(suffix);
 }
-function rank(workspace,questions,query,options={}){
+function* ranking(workspace,questions,query,options){
     const cache=indexes.get(workspace)||new Map();indexes.set(workspace,cache);
     const targets=(query.units||units(query)).map(unit=>({unit,p:profile(unit)}));
     const df=new Map(),rows=[];
-    for(const q of questions){
+    for(const [i,q] of questions.entries()){
+        if(i%48===0)yield {stage:'prepare',done:i,total:questions.length};
         if(q.archivedAsDuplicate||!q.id)continue;
         const notes=options.annotations?.get(q.id)||[],key=contentKey(q)+JSON.stringify(notes);
         let row=cache.get(q.id);
@@ -126,7 +127,8 @@ function rank(workspace,questions,query,options={}){
     }
     const weight=term=>1+Math.log((rows.length+1)/((df.get(term)||0)+1));
     const original=duplicateKey(query.stem),result=[],seen=new Set();
-    for(const {q,row} of rows){
+    for(const [i,{q,row}] of rows.entries()){
+        if(i%48===0)yield {stage:'match',done:i,total:rows.length};
         if(q.id===query.id||options.exclude?.has(q.id)||[query.sourceNo,...(query.sourceNos||[])].some(questionNo=>
             root.WrongQuestionRecommendations?.sameOriginal(q,{stem:query.stem,sourceFile:query.source,questionNo})))continue;
         if((original.length>=80||!q.images?.length)&&sameText(original,row.duplicate))continue;
@@ -153,6 +155,30 @@ function rank(workspace,questions,query,options={}){
         seen.add(key);return true;
     });
 }
-root.PracticeMatch={rank,units,split,contentKey,clean};
+function rank(workspace,questions,query,options={}){
+    const steps=ranking(workspace,questions,query,options);
+    let step=steps.next();
+    while(!step.done)step=steps.next();
+    return step.value;
+}
+async function rankAsync(workspace,questions,query,options={},signal,onProgress){
+    let lastStage,lastYield=0;
+    const steps=ranking(workspace,questions,query,options);
+    signal?.throwIfAborted();
+    let step=steps.next();
+    while(!step.done){
+        const progress=step.value,now=performance.now();
+        if(lastStage!==progress.stage||now-lastYield>=24){
+            onProgress?.(progress);
+            await new Promise(resolve=>setTimeout(resolve,0));
+            signal?.throwIfAborted();
+            lastStage=progress.stage;
+            lastYield=performance.now();
+        }
+        step=steps.next();
+    }
+    return step.value;
+}
+root.PracticeMatch={rank,rankAsync,units,split,contentKey,clean};
 if(typeof module!=='undefined')module.exports=root.PracticeMatch;
 })(typeof window==='undefined'?globalThis:window);

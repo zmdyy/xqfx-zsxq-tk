@@ -56,9 +56,32 @@ const server=http.createServer((req,res)=>{
         },rows);
         await score.click('[data-tab="tab-personal"]');
         await score.locator('[data-item-subject="物理"]').first().click();
+        await score.evaluate(()=>{
+            const bank=window.PhysicsBankWorkspace, read=bank.readForPractice;
+            bank.readForPractice=async(...args)=>{
+                bank.readForPractice=read;
+                await new Promise(resolve=>{window.resumePracticeRead=resolve;});
+                return read(...args);
+            };
+            window.practiceProgress=[];
+            const rank=PracticeMatch.rankAsync;
+            PracticeMatch.rankAsync=(workspace,questions,query,options,signal,progress)=>rank(
+                workspace,questions,query,options,signal,info=>{progress(info);window.practiceProgress.push(info);}
+            );
+        });
         await score.locator('[data-person-practice]').first().click();
+        const pending=score.locator('#personalItemDialog .practice-status[data-busy]');
+        await pending.waitFor();
+        assert.equal(await pending.innerText(),'正在读取题库…');
+        assert.equal(await pending.evaluate(el=>getComputedStyle(el,'::before').animationName),'practice-search-spin');
+        await score.waitForFunction(()=>typeof window.resumePracticeRead==='function');
+        await score.evaluate(()=>window.resumePracticeRead());
         const personal=score.locator('#personalItemDialog .practice-panel');
         await personal.locator('article').first().waitFor();
+        assert.equal(await pending.count(),0);
+        assert.deepEqual(await score.evaluate(()=>window.practiceProgress),[
+            {stage:'prepare',done:0,total:5},{stage:'match',done:0,total:5}
+        ]);
         assert.match(await score.locator('#personalItemDialog .practice-original').innerText(),/原题.*\n[\s\S]*两个电阻串联/);
         assert.equal(await score.locator('#personalItemDialog .practice-original + div > .practice-panel').count(),1);
         assert.match(await personal.locator(':scope > .practice-bar strong').innerText(),/^推荐练习/);

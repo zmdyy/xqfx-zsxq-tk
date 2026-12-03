@@ -89,17 +89,19 @@ function pictureOptionRows(blocks, {layout,compactFigures}) {
  return rows;
 }
 function shortOptionRows(blocks,layout){
- const start=blocks.findIndex(block=>block.kind==='option');
- if(start<0)return blocks;
- const options=blocks.slice(start,start+4);
- if(options.map(block=>block.label).join('')!==optionLabels||options.some(block=>block.kind!=='option'||
-   block.images?.length||block.beforeImages?.length||block.inlineImages?.length||/[\n\\]/.test(block.text)))return blocks;
- const longest=Math.max(...options.map(block=>[...block.text].reduce((n,char)=>n+(char.charCodeAt(0)>255?2:1),0)));
- const size=layout==='double'?28:52;
- if(longest>size)return blocks;
- const count=longest<=size/2?4:2,rows=[];
- for(let i=0;i<4;i+=count)rows.push({kind:'text-options',choices:options.slice(i,i+count)});
- return [...blocks.slice(0,start),...rows,...blocks.slice(start+4)];
+ const width=layout==='double'?22:46;
+ const fits=block=>block?.kind==='option'&&!blankOption.test(block.text)&&
+  !block.images?.length&&!block.beforeImages?.length&&!block.inlineImages?.length&&!/[\n\\]/.test(block.text)&&
+  [...block.text].reduce((n,char)=>n+(char.charCodeAt(0)>255?2:1),0)<=width;
+ const rows=[];
+ for(let i=0;i<blocks.length;i++){
+  const first=blocks[i],next=blocks[i+1],pair=first.label+(next?.label||'');
+  if((pair==='AB'||pair==='CD')&&fits(first)&&fits(next)){
+   rows.push({kind:'text-options',choices:[first,next]});
+   i++;
+  }else rows.push(first);
+ }
+ return rows;
 }
 
 const optionLabels='ABCD', blankOption=/^[A-D][.．、:：)）]$/;
@@ -218,7 +220,7 @@ function itemBlocks(item,num,answerSide=false,options={}){
   if(block.text!==undefined&&!answerSide&&!block.inlineImages)block.text=fillBlanks(block.text);
   return afterTables.has(block)?[block,afterTables.get(block)]:[block];
  }),options);
- if(options.compactFigures&&!answerSide)rows=shortOptionRows(rows,options.layout);
+ if(!answerSide)rows=shortOptionRows(rows,options.layout);
  return rows.map((b,i)=>({...b,number:num,itemId:item.id,index:i,first:i===0,last:i===rows.length-1,id:'q'+num+'b'+i,answerSide}));
 }
 function paragraphSegments(block){

@@ -2,6 +2,10 @@
 .practice-bar,.practice-settings{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .practice-panel .practice-bar>strong{margin-right:auto}
 .practice-panel .practice-bar>[data-empty="true"]{color:#b91c1c}
+.practice-status[data-busy]{display:inline-flex;align-items:center;gap:8px;padding:5px 10px;border:1px solid #bcd9ed;border-radius:6px;background:#e7f2fb;color:#164c73;font-weight:600;font-size:13px;line-height:1.4}
+.practice-status[data-busy]::before{content:"";width:13px;height:13px;box-sizing:border-box;flex:none;border:2px solid #a8c7dd;border-top-color:#216693;border-radius:50%;animation:practice-search-spin .75s linear infinite}
+@keyframes practice-search-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.practice-status[data-busy]::before{animation:none}}
 .practice-panel article{padding:10px 0;border-top:1px solid #d5e0e8;margin-top:8px}
 .practice-panel img{max-width:min(100%,360px);max-height:200px;object-fit:contain;display:inline-block}
 .practice-panel article>div:not(.practice-bar){white-space:pre-wrap}

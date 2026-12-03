@@ -4,6 +4,9 @@ const match=root.PracticeMatch,api=root.PracticeAPI,core=root.AiPracticeCore,ind
 const modeKey='physics-practice:mode';
 const el=(tag,text,cls)=>{const node=document.createElement(tag);if(text)node.textContent=text;if(cls)node.className=cls;return node;};
 function button(text,action){const node=el('button',text);node.type='button';node.onclick=action;return node;}
+function pending(text){
+    const status=el('div',text,'practice-status');status.role='status';status.dataset.busy='true';return status;
+}
 function label(form,text,input){const node=el('label',text+' ');node.append(input);form.append(node);return node;}
 function option(select,value,text){const node=el('option',text);node.value=value;select.append(node);}
 function rich(host,text){
@@ -75,7 +78,7 @@ function recentIds(events,scope){
 }
 async function show(host,query,bank,scope={}){
     host._practice?.abort();const life=new AbortController();host._practice=life;
-    const panel=el('section',null,'practice-panel'),head=el('div',null,'practice-bar'),status=el('span'),list=el('div');
+    const panel=el('section',null,'practice-panel'),head=el('div',null,'practice-bar'),status=el('span',null,'practice-status'),list=el('div');
     status.role='status';head.append(el('strong',scope.label||'推荐练习'),status);panel.append(head,list);host.replaceChildren(panel);
     if(!scope.originalShown&&(query.stem||query.loadImages||query.images?.length)){
         const original=el('details');original.append(el('summary','原题对照'));panel.append(original);
@@ -110,9 +113,16 @@ async function show(host,query,bank,scope={}){
     async function refresh(){
         request?.abort();request=new AbortController();const signal=request.signal;
         const alive=()=>!signal.aborted&&!life.signal.aborted&&host.isConnected;
-        list.replaceChildren();shown=[];more.disabled=true;delete status.dataset.empty;status.textContent='查找中…';
+        const phase=text=>{status.textContent=text;};
+        const rank=(target,options)=>match.rankAsync(bank.id,bank.questions,target,options,signal,({stage,done,total})=>{
+            const label=stage==='prepare'?'正在整理候选题':'正在匹配相似题';
+            phase(label+' · '+done.toLocaleString()+' / '+total.toLocaleString()+' 道');
+        });
+        list.replaceChildren();shown=[];more.disabled=true;delete status.dataset.empty;
+        status.dataset.busy='true';list.setAttribute('aria-busy','true');phase('正在读取题库信息…');
         try{
             const mode=localStorage.getItem(modeKey)||'local',notes=await api.profiles(bank).catch(()=>new Map());
+            if(!alive())return;
             const options={annotations:notes,exclude:new Set([...basket().map(id=>id.split('::')[0]),...excluded]),recent:recentIds(bank.events,scope)};
             let target=query;
             if(notes.has(query.id)){
@@ -121,21 +131,24 @@ async function show(host,query,bank,scope={}){
             }
             let rows,selected,caption='本地推荐';
             if(mode!=='local')try{
+                phase('AI 正在分析原题…');
                 const cfg=await api.sessionConfig();
                 if(query.loadImages&&!query.images)query.images=await query.loadImages();
                 if(!query.stem&&!query.images?.length&&!query.units?.some(u=>u.stem||u.task))throw Error('缺少原题文字或已确认题图');
                 const input={...target,images:query.images};
                 const units=await api.targetUnits(bank,input,notes,cfg,signal),enriched={...input,units};
-                rows=match.rank(bank.id,bank.questions,enriched,{...options,broad:true});
+                rows=await rank(enriched,{...options,broad:true});
+                phase('AI 正在从候选中筛选练习…');
                 selected=await api.select(bank,enriched,rows,cfg,signal);caption='AI 推荐';
             }catch(e){if(!alive())return;caption='本地推荐 · '+e.message;}
-            if(!selected){rows=match.rank(bank.id,bank.questions,target,options);selected=rows.slice(0,3);}
+            if(!selected){rows=await rank(target,options);selected=rows.slice(0,3);}
             if(!alive())return;
             shown=selected;render(shown);status.textContent=caption+(shown.length?'':' · 暂无合适题');
             if(!shown.length)status.dataset.empty='true';
             more.disabled=!shown.length||rows.length<=shown.length;
             if(excluded.size&&more.disabled)list.append(button('查看首批',()=>{excluded.clear();void refresh();}));
         }catch(e){if(alive())status.textContent='推荐失败 · '+e.message;}
+        finally{if(alive()){delete status.dataset.busy;list.removeAttribute('aria-busy');}}
     }
     await refresh();
 }
@@ -147,8 +160,7 @@ function showExamOriginal(host,item,query){
     else text.textContent='正在读取原卷切题…';
     body.append(text);
     original.append(el('h4','原题 · '+item.itemName),body);
-    const results=el('div','正在读取题库…');
-    host.replaceChildren(original,results);
+    const results=el('div');results.append(pending('正在读取题库…'));host.replaceChildren(original,results);
 
     async function load(){
         try{
@@ -167,9 +179,12 @@ function showExamOriginal(host,item,query){
     return results;
 }
 async function fromExam(host,item,people=[],group='',{originalFirst=false}={}){
-    host._practice?.abort();const token={};host._load=token;host.textContent='正在读取题库…';
+    host._practice?.abort();const token={};host._load=token;host.replaceChildren(pending('正在读取题库…'));
     let results=host;
     try{
+        // Let the browser paint the feedback before extracting the original paper.
+        await new Promise(resolve=>setTimeout(resolve,0));
+        if(host._load!==token||!host.isConnected)return;
         const batch=DataPool.batches.find(b=>b.id===item.batchId);
         if(!batch)throw Error('请先保存当前考试');
         const context=root.NotebookPractice.contextFor(item),key=item.lookupItemName||item.itemName;

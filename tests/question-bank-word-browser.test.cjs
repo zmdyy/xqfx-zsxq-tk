@@ -193,7 +193,7 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
  assert.match(answerOnly.xml,/实验结果甲/);assert.doesNotMatch(answerOnly.xml,/实验步骤乙/);
  await page.click('#previewCloseBtn');await page.check('#answerSolution');
  const flow=await exportCase(['FLOW','OPTIONS','TABLE'],'double','continuous-double');
- assert.equal((flow.xml.match(/<w:tbl>/g)||[]).length,6,'experimental and feedback tables with single-cell keep containers only');assert.ok(flow.xml.indexOf('题干段9')<flow.xml.indexOf('A. 第一项'));assert.ok(flow.xml.indexOf('A. 第一项')<flow.xml.indexOf('B. 第二项'));
+ assert.equal((flow.xml.match(/<w:tbl>/g)||[]).length,7,'includes a native two-cell row for the short C and D options');assert.ok(flow.xml.indexOf('题干段9')<flow.xml.indexOf('A. 第一项'));assert.ok(flow.xml.indexOf('A. 第一项')<flow.xml.indexOf('B. 第二项'));
  assert.equal((flow.xml.match(/<w:drawing>/g)||[]).length,2);const optionWidths=[...flow.xml.matchAll(/<wp:extent cx="(\d+)" cy="(\d+)"\/>/g)].map(m=>Number(m[1]));assert.deepEqual(optionWidths,[1728000,1728000],'automatic option images use the compact width');assert.ok(flow.xml.includes('<m:sSubSup>'),'prime remains superscript in native equation');
  const optionParagraph=flow.xml.match(/<w:p>(?:(?!<w:p>)[\s\S])*?A\. 第一项(?:(?!<\/w:p>)[\s\S])*?<\/w:p>/)?.[0];assert.ok(optionParagraph.includes('<w:keepNext/>'));assert.ok(optionParagraph.includes('<w:keepLines/>'));assert.ok(optionParagraph.includes('这一段仍是A项'));
  const compact=await exportCase(['COMPACT'],'single','compact-figures',true);
