@@ -109,8 +109,11 @@ async function show(host,query,bank,scope={}){
             original.dataset.loaded='true';try{images(original,query.images||await query.loadImages?.());}catch(e){original.append(el('p',e.message));}});
     }
     const basket=()=>bank.basket?bank.basket():root.PracticeBasket.selected(bank.id);
-    let shown=[],request;
-    const excluded=new Set(),more=button('换一批',()=>{for(const row of shown)excluded.add(row.q.id);void refresh();});head.append(more);
+    let shown=[],request,related=false;
+    const excluded=new Set(),excludedRelated=new Set();
+    const more=button('换一批',()=>{const skipped=related?excludedRelated:excluded;for(const row of shown)skipped.add(row.q.id);void refresh();});
+    const relatedToggle=button('查看同知识点题',()=>{related=!related;void refresh();});
+    relatedToggle.hidden=true;head.append(more,relatedToggle);
     if(!bank.add){
         const link=el('a','试题篮'),url=new URL('question-bank/index.html',location.href);
         url.searchParams.set('workspace',bank.id||'legacy-archive');
@@ -118,7 +121,7 @@ async function show(host,query,bank,scope={}){
         if(scope.batchId)url.searchParams.set('scoreBatch',scope.batchId);
         link.href=url.href;link.target='_blank';link.rel='noopener';head.append(link);
     }
-    setup(head,bank,refresh);life.signal.addEventListener('abort',()=>request?.abort());
+    setup(head,bank,()=>{related=false;return refresh();});life.signal.addEventListener('abort',()=>request?.abort());
     function render(rows){
         for(const {q,target,matched,reason} of rows){
             const article=el('article'),top=el('div',null,'practice-bar'),stem=el('div');
@@ -139,20 +142,21 @@ async function show(host,query,bank,scope={}){
             const label=stage==='prepare'?'正在整理候选题':'正在匹配相似题';
             feedback.update(label,done,total);
         });
-        list.replaceChildren();shown=[];more.disabled=true;delete status.dataset.empty;
+        const skipped=related?excludedRelated:excluded;
+        list.replaceChildren();shown=[];more.disabled=true;relatedToggle.disabled=true;delete status.dataset.empty;
         status.textContent='';list.setAttribute('aria-busy','true');
         feedback.update('正在读取题库信息…');list.before(feedback.node);
         try{
             const mode=localStorage.getItem(modeKey)||'local',notes=await api.profiles(bank).catch(()=>new Map());
             if(!alive())return;
-            const options={annotations:notes,exclude:new Set([...basket().map(id=>id.split('::')[0]),...excluded]),recent:recentIds(bank.events,scope)};
+            const options={annotations:notes,exclude:new Set([...basket().map(id=>id.split('::')[0]),...skipped]),recent:recentIds(bank.events,scope)};
             let target=query;
             if(notes.has(query.id)){
                 const units=match.units(query,notes.get(query.id));
                 target={...query,units:query.units?query.units.map(unit=>units.find(entry=>entry.partId===unit.partId)||unit):units};
             }
-            let rows,selected,caption='本地推荐';
-            if(mode!=='local')try{
+            let rows,selected,caption='本地推荐',source='local';
+            if(!related&&mode!=='local')try{
                 feedback.update('AI 正在分析原题…');
                 const cfg=await api.sessionConfig();
                 if(query.loadImages&&!query.images)query.images=await query.loadImages();
@@ -161,16 +165,24 @@ async function show(host,query,bank,scope={}){
                 const units=await api.targetUnits(bank,input,notes,cfg,signal),enriched={...input,units};
                 rows=await rank(enriched,{...options,broad:true});
                 feedback.update('AI 正在从候选中筛选练习…');
-                selected=await api.select(bank,enriched,rows,cfg,signal);caption='AI 推荐';
+                selected=await api.select(bank,enriched,rows,cfg,signal);caption='AI 推荐';source='ai';
             }catch(e){if(!alive())return;caption='本地推荐 · '+e.message;}
-            if(!selected){rows=await rank(target,options);selected=rows.slice(0,3);}
+            const hasEvidence=match.hasTaskEvidence(target);
+            if(!selected){
+                rows=related||hasEvidence?await rank(target,{...options,related}):[];
+                selected=rows.slice(0,3);
+            }
             if(!alive())return;
-            shown=selected;render(shown);status.textContent=caption+(shown.length?'':' · 暂无合适题');
+            if(related)caption='同知识点题';
+            const empty=related?'暂无同知识点题':source==='ai'?'暂无合适题':hasEvidence?'暂无同考法题':'原题缺少可用文字或考法标注';
+            shown=selected;render(shown);status.textContent=shown.length?caption:related?empty:caption+' · '+empty;
             if(!shown.length)status.dataset.empty='true';
+            relatedToggle.textContent=related?'返回同考法推荐':'查看同知识点题';
+            relatedToggle.hidden=!related&&(source==='ai'||shown.length>0||!match.hasConcepts(target));
             more.disabled=!shown.length||rows.length<=shown.length;
-            if(excluded.size&&more.disabled)list.append(button('查看首批',()=>{excluded.clear();void refresh();}));
+            if(skipped.size&&more.disabled)list.append(button('查看首批',()=>{skipped.clear();void refresh();}));
         }catch(e){if(alive())status.textContent='推荐失败 · '+e.message;}
-        finally{if(alive()){feedback.node.remove();list.removeAttribute('aria-busy');}}
+        finally{if(alive()){relatedToggle.disabled=false;feedback.node.remove();list.removeAttribute('aria-busy');}}
     }
     await refresh();
 }
@@ -231,8 +243,10 @@ async function fromExam(host,item,people=[],group='',{originalFirst=false,trigge
             loadImages:()=>imageLoad??=Promise.resolve().then(async()=>root.notebookReviewStatus?.(item)?await root.notebookReviewedSnapshots(item)||[]:[])
                 .catch(error=>{imageLoad=null;throw error;})};
         const conceptIds=context.targets.map(t=>t.conceptId);
-        if(parts.length)query.units=parts.map(p=>({stem:p.stem,context:p.sharedContext,label:p.label,tags:conceptIds,
-            task:tags.find(tag=>tag.part===p.label)?.taskContext?.task||''}));
+        if(parts.length)query.units=parts.map(p=>{
+            const tag=tags.find(tag=>tag.part===p.label);
+            return {stem:p.stem,context:p.sharedContext,label:p.label,tags:tag?.conceptId?[tag.conceptId]:conceptIds,task:tag?.taskContext?.task||''};
+        });
         else{
             const focus=exact?selected.map(value=>extractQuestionTextFromPdf(batch,item.subjectName,value)).filter(Boolean).join('\n'):stem;
             query.units=(tags.length?tags:[{}]).map(tag=>({label:tag.part||'',stem:focus||tag.taskContext?.task||'',context:exact?stem:'',

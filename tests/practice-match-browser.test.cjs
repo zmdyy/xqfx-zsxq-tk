@@ -4,7 +4,9 @@ const http=require('node:http');
 const fs=require('node:fs');
 const path=require('node:path');
 const {chromium}=require('playwright');
-const {rank}=require('../practice-match.js');
+globalThis.CONCEPT_ASSESSMENT_CATALOG=require('../data/knowledge/concept-assessment-catalog.json');
+require('../data/knowledge/concept-assessment.js');
+const {rank,units,hasTaskEvidence}=require('../practice-match.js');
 const root=path.resolve(__dirname,'..');
 const heatConcept='therm_热传递';
 const heatOriginal={
@@ -38,6 +40,38 @@ const rows=[
     ['adjust','更换定值电阻后应该如何调节滑片？','保持电压不变。'],
     ['infer','探究电流与电阻的关系，根据实验数据归纳结论。','电流与电阻成反比。']
 ].map(([id,stem,answer],i)=>({id,stem,answer,type:'计算题',source:'模拟卷',sourceNo:String(i+1),images:[],answerImages:[],tags:[],parts:[],review:'approved'}));
+const density={id:'density',stem:'样品的质量为 120 g，体积为 50 cm³，求样品的密度。',concept_ids:['mech_density']};
+const densityVariants=[
+    {id:'chain',stem:'空杯质量为 80 g，盛水后总质量 120 g，水的体积为 40 cm³，求水的密度。',
+        explanation:'先求水的质量：m=120g−80g。再用 ρ=m/V 计算密度。',concept_ids:['mech_density']},
+    {id:'direct',stem:'小石块有 36 g 重，排开了 12 cm³ 的水。这块石头的密度是多少？',
+        explanation:'ρ=m/V=3g/cm³',concept_ids:['mech_density']},
+    {id:'wrong-quantity',stem:'已知ρ=2 g/cm³、体积 40 cm³，求样品的质量。',concept_ids:['mech_density']}
+];
+assert.deepEqual(rank('density',densityVariants,density).map(row=>row.q.id),['direct']);
+assert.match(rank('density',densityVariants,density)[0].reason,/求密度.*直接计算/);
+assert.deepEqual(rank('density',densityVariants,density,{related:true}).map(row=>row.q.id).sort(),['chain','direct','wrong-quantity']);
+const meters=[
+    {id:'voltage',stem:'图中电压表示数为____V。',concept_ids:['elec_voltage']},
+    {id:'current',stem:'根据图示指针位置，写出电流表示数。',concept_ids:['elec_current']}
+];
+assert.deepEqual(rank('meters',meters,{stem:'电流表接入电路。请读出图中仪器的示数。'}).map(row=>row.q.id),['current']);
+const experiment={stem:'探究电流与电阻的关系。更换电阻后，应保持哪个物理量不变？',concept_ids:['elec_ohm_law']};
+const experiments=[
+    {id:'infer',stem:'探究电流和电阻关系，根据表格数据归纳结论。',concept_ids:['elec_ohm_law']},
+    {id:'control',stem:'更换定值电阻后调节滑片，使电压表的示数保持相同。说出应保持不变的量。',concept_ids:['elec_ohm_law']}
+];
+assert.deepEqual(rank('experiments',experiments,experiment).map(row=>row.q.id),['control']);
+const reflection={stem:'如图，请根据光的反射定律画出反射光线。',concept_ids:['opt_reflection_law']};
+const paths=[
+    {id:'reflection-path',stem:'光束照射平面镜，画出镜面反射光线的传播方向。',concept_ids:['opt_reflection_law']},
+    {id:'refraction-path',stem:'如图，请根据光的折射定律画出折射光线。',concept_ids:['opt_refraction_law']}
+];
+assert.deepEqual(rank('paths',paths,reflection).map(row=>row.q.id),['reflection-path']);
+const multipart={stem:'有两份样品。\n（1）求第一份样品的密度。\n（2）求第二份样品的质量。',
+    explanation:'（1）ρ=m/V。\n（2）先求空瓶与满瓶的差值，再求质量。'};
+assert.deepEqual(units(multipart).map(unit=>unit.answer.trim()),['ρ=m/V。','先求空瓶与满瓶的差值，再求质量。']);
+assert.equal(hasTaskEvidence({stem:'![原卷切题](data:image/png;base64,AAAA)',concept_ids:['mech_density']}),false);
 const server=http.createServer((req,res)=>{
     const file=path.resolve(root,'.'+new URL(req.url,'http://localhost').pathname.replace(/\/$/,'/index.html'));
     if(!file.startsWith(root+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile())return res.writeHead(404).end();
@@ -135,7 +169,7 @@ const server=http.createServer((req,res)=>{
             };
         });
         await itemLink.click();
-        const emptyStatus=personal.getByText('本地推荐 · 暂无合适题',{exact:true});
+        const emptyStatus=personal.getByText('本地推荐 · 暂无同考法题',{exact:true});
         await emptyStatus.waitFor();
         assert.equal(await emptyStatus.evaluate(element=>getComputedStyle(element).color),'rgb(185, 28, 28)');
         const bank=await context.newPage();bank.on('pageerror',e=>errors.push(e.message));
@@ -168,6 +202,7 @@ const server=http.createServer((req,res)=>{
         const heatStatus=score.locator('[data-heat-results] > .practice-panel > .practice-bar > [role="status"]');
         assert.equal(await heatStatus.innerText(),'本地推荐');
         assert.equal(await heatStatus.getAttribute('data-empty'),null);
+        await score.evaluate(()=>closeStudentListModal());
         await score.evaluate(async({heatOriginal,heatCandidates})=>{
             const host=document.createElement('div');
             host.id='thermal-practice-test';
@@ -177,6 +212,20 @@ const server=http.createServer((req,res)=>{
         const thermalRows=score.locator('#thermal-practice-test article');
         assert.equal(await thermalRows.count(),1);
         assert.match(await thermalRows.first().innerText(),/南京中考试题.*同考法：判断改变内能的方式/);
+        await score.evaluate(async({density,densityVariants})=>{
+            const host=document.createElement('div');host.id='related-practice-test';document.body.append(host);
+            const questions=densityVariants.filter(q=>q.id!=='direct');
+            await PracticePanel.show(host,density,{id:'density-fixture',questions,basket:()=>[],add:()=>{}});
+        },{density,densityVariants});
+        const related=score.locator('#related-practice-test');
+        await related.getByText('本地推荐 · 暂无同考法题',{exact:true}).waitFor();
+        assert.equal(await related.locator('article').count(),0);
+        await related.getByRole('button',{name:'查看同知识点题'}).click();
+        await related.getByRole('status').getByText('同知识点题',{exact:true}).waitFor();
+        assert.equal(await related.locator('article').count(),2);
+        assert.equal(await related.locator('article').getByText(/同考法/).count(),0);
+        await related.getByRole('button',{name:'返回同考法推荐'}).click();
+        await related.getByText('本地推荐 · 暂无同考法题',{exact:true}).waitFor();
         await bank.waitForFunction(()=>document.querySelector('#basketCount').textContent==='1道');
         await bank.click('#clearBasketBtn');
         await bank.locator('[data-similar="origin"]').click();
