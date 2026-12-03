@@ -128,7 +128,21 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
    assert.ok(records.some(record=>record.recipients?.some(person=>person.name==='周小雨')&&record.scoreWorkspaceId==='word-eighth'));
   }
   const message=await page.locator('#previewStatus').innerText();if(overflow==='yes')assert.match(message,/超出 A4.*仍已导出/);
-  const zip=await JSZip.loadAsync(fs.readFileSync(path.join(output,name+'.docx'))),xml=await zip.file('word/document.xml').async('string');
+  const bytes=fs.readFileSync(path.join(output,name+'.docx'));
+  const zip=await JSZip.loadAsync(bytes),xml=await zip.file('word/document.xml').async('string');
+  assert.equal((xml.match(/<w:pgMar [^>]*w:gutter="0"/g)||[]).length,(xml.match(/<w:pgMar /g)||[]).length);
+  let offset=bytes.readUInt32LE(bytes.length-6);
+  assert.equal(bytes.readUInt32LE(bytes.length-22),0x06054b50);
+  let deflated=0;
+  while(bytes.readUInt32LE(offset)===0x02014b50){
+   if(bytes.readUInt16LE(offset+10)===8){
+    const local=bytes.readUInt32LE(offset+42);
+    assert.ok(bytes.readUInt16LE(offset+6)>=20&&bytes.readUInt16LE(local+4)>=20,'Deflate declares ZIP version 2.0 or newer');
+    deflated++;
+   }
+   offset+=46+bytes.readUInt16LE(offset+28)+bytes.readUInt16LE(offset+30)+bytes.readUInt16LE(offset+32);
+  }
+  assert.ok(deflated,'normal browser export uses the ZIP writer');
   assert.equal((xml.match(/<a:blip r:embed="/g)||[]).length,previewCount,'every preview drawing is embedded');
   assert.equal((xml.match(/<w:cols w:num="2"/g)||[]).length,layout==='double'?2:0);assert.ok(zip.file('word/footer1.xml'));assert.ok(!xml.includes('altChunk'));assert.ok(!xml.includes('w:trHeight'));
   return {xml,zip,overflow};
@@ -137,14 +151,33 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
  assert.equal(await page.locator('#answerSolution').isChecked(),true);
  const reflection=await exportCase(['REFLECTION'],'single','grayscale-reflection');
  const drawingRefs=[...reflection.xml.matchAll(/<a:blip r:embed="([^"]+)"/g)].map(match=>match[1]);
- const fallbackRefs=[...reflection.xml.matchAll(/<v:imagedata r:id="([^"]+)"/g)].map(match=>match[1]);
- assert.deepEqual(fallbackRefs,drawingRefs);assert.equal(drawingRefs.length,2);
+ assert.equal(drawingRefs.length,2);
+ assert.equal((reflection.xml.match(/<w:r><w:drawing><wp:inline/g)||[]).length,2);
+ assert.equal((reflection.xml.match(/<w:sectPr>/g)||[]).length,1);
+ assert.match(reflection.xml,/<w:pageBreakBefore\/>[^]*?参考答案 · 自我核对/);
+ assert.doesNotMatch(reflection.xml,/<mc:AlternateContent|<w:pict/);
  assert.equal((reflection.xml.match(/<wp:cNvGraphicFramePr>/g)||[]).length,2);
+ const pictureParagraphs=await page.evaluate(xml=>{
+  const doc=new DOMParser().parseFromString(xml,'application/xml');
+  const ns='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  return [...doc.getElementsByTagNameNS(ns,'drawing')].map(drawing=>{
+   const paragraph=drawing.parentElement.parentElement;
+   const property=name=>paragraph.firstElementChild.getElementsByTagNameNS(ns,name)[0];
+   return [paragraph.localName,property('pStyle')?.getAttributeNS(ns,'val'),property('spacing')?.getAttributeNS(ns,'lineRule')];
+  });
+ },reflection.xml);
+ assert.deepEqual(pictureParagraphs,[['p','Normal','auto'],['p','Normal','auto']]);
+ const mediaRels=await reflection.zip.file('word/_rels/document.xml.rels').async('string');
+ const types=await reflection.zip.file('[Content_Types].xml').async('string');
+ for(const part of ['styles','settings']){
+  assert.match(mediaRels,new RegExp('/relationships/'+part+'" Target="'+part+'\\.xml"'));
+  assert.match(types,new RegExp('PartName="/word/'+part+'\\.xml"[^>]+\\.'+part+'\\+xml"'));
+ }
+ assert.match(await reflection.zip.file('word/styles.xml').async('string'),/w:default="1" w:styleId="Normal"/);
+ assert.match(await reflection.zip.file('word/settings.xml').async('string'),/w:name="compatibilityMode"/);
  for(const name of ['image1.png','image2.png']){
   const bytes=await reflection.zip.file('word/media/'+name).async('nodebuffer');
-  assert.equal(bytes.readUInt32BE(16),96);assert.equal(bytes.readUInt32BE(20),48);
-  assert.ok([2,6].includes(bytes[25]),'gray source becomes a standard 8-bit RGB or RGBA picture');
-  assert.equal(bytes[24],8);
+  assert.deepEqual(bytes,Buffer.from(grayscale.split(',')[1],'base64'),'Word receives the original grayscale PNG data');
  }
  const imageTable=await exportCase(['TABLE-PICTURES'],'single','cross-page-picture-header');
  assert.match(imageTable.xml,/实验结果甲/);assert.match(imageTable.xml,/实验步骤乙/);assert.doesNotMatch(imageTable.xml,/额外说明丙/);

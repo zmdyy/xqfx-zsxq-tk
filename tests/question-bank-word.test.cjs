@@ -21,7 +21,8 @@ for(const layout of ['single','double']){
   assert.ok(blob.size>500);
   let x=String(exported.files.get('word/document.xml'));
   assert.ok(x.includes('力学练习'), 'document title present');
-  assert.ok(x.includes('w:val="nextPage"'),'page break before answers');
+  assert.ok(x.includes(layout==='double'?'w:val="nextPage"':'<w:pageBreakBefore/>'),'page break before answers');
+  if(layout==='single')assert.equal((x.match(/<w:sectPr>/g)||[]).length,1,'single-column export needs only one section');
   assert.ok(x.includes('参考答案'),'answers present');
   assert.ok(x.includes('完成后勾选'),'student feedback present');
   assert.ok(!x.includes('altChunk'),'no HTML-dependent Word rendering');

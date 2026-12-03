@@ -10,9 +10,7 @@ const DRAW='http://schemas.openxmlformats.org/drawingml/2006/main';
 const W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const WP='http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing';
 const PIC='http://schemas.openxmlformats.org/drawingml/2006/picture';
-const MC='http://schemas.openxmlformats.org/markup-compatibility/2006';
-const VML='urn:schemas-microsoft-com:vml';
-const OFFICE='urn:schemas-microsoft-com:office:office';
+const XML='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const escapeXml=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 const uncode=v=>v.replace(/[^\x09\x0A\x0D\x20-\uD7FF\uE000-\uFFFD]/g,'');
 function textRun(s,bold=false,size=21,vertical=''){
@@ -59,9 +57,12 @@ function smallTable(rows,width,keepAfter=false,figures={}){
 // Section properties describe the current section, including how it starts.
 // Body content uses genuine Word columns; headings and feedback use one column.
 function sectionProperties(columns,type){
- return '<w:sectPr><w:footerReference w:type="default" r:id="rIdFooter"/><w:type w:val="'+type+'"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="794" w:bottom="794" w:left="850" w:right="850" w:header="360" w:footer="360"/><w:cols w:num="'+columns+'" w:space="510" w:equalWidth="1"/></w:sectPr>';
+ const start=type?'<w:type w:val="'+type+'"/>':'';
+ const widths=columns>1?'<w:cols w:num="'+columns+'" w:space="510" w:equalWidth="1"/>':'';
+ return '<w:sectPr><w:footerReference w:type="default" r:id="rIdFooter"/>'+start+
+   '<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="794" w:bottom="794" w:left="850" w:right="850" w:header="360" w:footer="360" w:gutter="0"/>'+widths+'</w:sectPr>';
 }
-function sectionEnd(columns,type){return '<w:p><w:pPr><w:spacing w:after="0" w:line="20" w:lineRule="exact"/>'+sectionProperties(columns,type)+'</w:pPr></w:p>';}
+function sectionEnd(columns,type){return '<w:p><w:pPr>'+sectionProperties(columns,type)+'</w:pPr></w:p>';}
 function bytesFromData(src){
  const m=/^data:(image\/[^;,]+)((?:;[^;,]+)*),([\s\S]+)$/i.exec(src||'');
  if(!m)throw Error('图片未内嵌在题库中，请重新上传或粘贴图片。');
@@ -94,10 +95,8 @@ async function preparePicture(src){
  const extension=nativePictureExtension(bytes);
  const img=await decodePicture(src);
  const size={w:img?.naturalWidth||800,h:img?.naturalHeight||400};
- // Older imports sometimes label WebP or BMP as PNG. Normalize grayscale,
- // indexed and non-8-bit PNG images, as well as browser-only formats, to RGB(A).
- const needsPngConversion=extension==='png'&&(bytes[24]!==8||![2,6].includes(bytes[25])||bytes[28]!==0);
- if(extension&&(!needsPngConversion||!img))return {extension,bytes,size};
+ // Use the byte signature since some older imports mislabel WebP or BMP as PNG.
+ if(extension)return {extension,bytes,size};
  if(!img||typeof document==='undefined')throw Error('当前环境无法把图片转换成 Word 支持的格式。');
  const canvas=document.createElement('canvas'),svg=mime==='image/svg+xml';
  const scale=Math.min(2400/size.w,1800/size.h,svg?Math.max(2,800/size.w,400/size.h):1);
@@ -112,16 +111,19 @@ async function preparePicture(src){
 function pictureXml(relId,idx,cx,cy){
  const name='题图 '+idx;
  const xfrm='<a:xfrm><a:off x="0" y="0"/><a:ext cx="'+cx+'" cy="'+cy+'"/></a:xfrm>';
- const drawing='<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="'+cx+'" cy="'+cy+'"/>'+
+ return '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="'+cx+'" cy="'+cy+'"/>'+
    '<wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="'+idx+'" name="'+name+'"/>'+
    '<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>'+
    '<a:graphic><a:graphicData uri="'+PIC+'"><pic:pic><pic:nvPicPr><pic:cNvPr id="'+idx+'" name="'+name+'"/>'+
-   '<pic:cNvPicPr><a:picLocks noChangeAspect="1"/></pic:cNvPicPr></pic:nvPicPr>'+
+   '<pic:cNvPicPr><a:picLocks noChangeAspect="1" noChangeArrowheads="1"/></pic:cNvPicPr></pic:nvPicPr>'+
    '<pic:blipFill><a:blip r:embed="'+relId+'"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>'+
-   '<pic:spPr>'+xfrm+'<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>';
- const fallback='<w:pict><v:rect id="_x0000_i'+(1024+idx)+'" style="width:'+(cx/12700).toFixed(4)+'pt;height:'+(cy/12700).toFixed(4)+'pt" filled="f" stroked="f">'+
-   '<v:imagedata r:id="'+relId+'" o:title="'+name+'"/></v:rect></w:pict>';
- return '<w:r><mc:AlternateContent><mc:Choice Requires="pic">'+drawing+'</mc:Choice><mc:Fallback>'+fallback+'</mc:Fallback></mc:AlternateContent></w:r>';
+   '<pic:spPr bwMode="auto">'+xfrm+'<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
+}
+function pictureParagraph(picture,{keep,after,center=true}){
+ // An inline drawing needs an expandable line even when the document uses a text grid.
+ return '<w:p><w:pPr><w:pStyle w:val="Normal"/>'+(keep?'<w:keepNext/>':'')+
+   '<w:keepLines/><w:snapToGrid w:val="0"/><w:spacing w:before="0" w:after="'+after+'" w:line="240" w:lineRule="auto"/>'+
+   (center?'<w:jc w:val="center"/>':'')+'</w:pPr>'+picture+'</w:p>';
 }
 function assertXml(text,part){
  if(typeof DOMParser==='undefined')return; // Node regression tests validate with a strict XML parser separately.
@@ -130,8 +132,9 @@ function assertXml(text,part){
 }
 async function createDocx(options){
  const zipLib=options.JSZip||root.JSZip;
- if(!zipLib)throw Error('JSZip 未加载，请刷新页面后重试。');
- const zip=new zipLib(),rels=[],types=new Set();let items=options.plans?.[0]?.items||options.items||[];
+ const zipCore=options.JSZip?null:root.zip;
+ if(!zipCore?.ZipWriter&&!zipLib)throw Error('ZIP 模块未加载，请刷新页面后重试。');
+ const files=new Map(),rels=[],types=new Set();let items=options.plans?.[0]?.items||options.items||[];
  if(!items.length)throw Error('试题篮为空');
  let imageId=0,docPr=0;
  const PL=root.PhysicsPaperLayout;
@@ -145,7 +148,7 @@ async function createDocx(options){
  async function addPicture(image,limitWidth,limitHeight,compact=false){
      const {extension:ext,bytes,size}=await preparedPicture(image.src);
      const name='image'+(++imageId)+'.'+ext;
-     zip.file('word/media/'+name,bytes);types.add(ext);
+     files.set('word/media/'+name,bytes);types.add(ext);
      const rid='rId'+(imageId+1);rels.push({id:rid,target:'media/'+name,type:PICREL});
      const {w,h}=PL.fitPicture(image,size,limitWidth/20,limitHeight*72,compact,options.compactFigures);
      embeddedSources.push(image.src);
@@ -161,15 +164,14 @@ async function createDocx(options){
    for (const [i,choice] of block.choices.entries()) {
      const line=paragraph((i===0?prefix:'')+choice.text,{keep:true,after,size:22});
      const picture=await addPicture(choice.images[0],width-labelWidth-110,block.choices.length>1||double?1.81:2.13,true);
-     const figure='<w:p><w:pPr>'+(keep?'<w:keepNext/>':'')+'<w:keepLines/><w:spacing w:after="'+after+'"/></w:pPr>'+picture+'</w:p>';
+     const figure=pictureParagraph(picture,{keep,after,center:false});
      if(captioned&&block.choices.length===1)return line+figure;
      cells+=captioned?cell(width,line+figure):cell(labelWidth,line)+cell(width-labelWidth,figure);
    }
    return '<w:tbl><w:tblPr><w:tblW w:w="'+columnWidth+'" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>'+grid+'</w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr>'+cells+'</w:tr></w:tbl>';
  }
  async function figureLine(image,width,maxHeight,keep=false,compact=false){
-   return '<w:p><w:pPr>'+(keep?'<w:keepNext/>':'')+'<w:keepLines/><w:spacing w:after="55"/><w:jc w:val="center"/></w:pPr>'+
-     await addPicture(image,width,maxHeight,compact)+'</w:p>';
+   return pictureParagraph(await addPicture(image,width,maxHeight,compact),{keep,after:55});
  }
  async function tableFigures(block){
    const figures={},count=Math.max(...block.rows.map(row=>row.length)),width=Math.floor(columnWidth/count)-180;
@@ -230,13 +232,11 @@ async function createDocx(options){
      const rowSize=gallery?2:1;
      for(let i=0;i<images.length;i+=rowSize){
        const batch=images.slice(i,i+rowSize),following=i+rowSize<images.length;
-       const keepNext=following||keep?'<w:keepNext/>':'';
        const width=batch.length===2?Math.floor(columnWidth/2):columnWidth;
        const cells=[];
        for(const image of batch){
          const picture=await addPicture(image,width-130,batch.length===2?(double?1.65:1.89):(double?1.95:2.65),gallery);
-         const line='<w:p><w:pPr>'+keepNext+'<w:keepLines/><w:spacing w:after="'+(following?60:after)+'"/><w:jc w:val="center"/></w:pPr>'+picture+'</w:p>';
-         cells.push(line);
+         cells.push(pictureParagraph(picture,{keep:following||keep,after:following?60:after}));
        }
        if(cells.length===1)xml+=cells[0];
        else xml+='<w:tbl><w:tblPr><w:tblW w:w="'+columnWidth+'" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="'+width+'"/><w:gridCol w:w="'+width+'"/></w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr>'+cells.map(line=>'<w:tc><w:tcPr><w:tcW w:w="'+width+'" w:type="dxa"/><w:tcMar><w:left w:w="65" w:type="dxa"/><w:right w:w="65" w:type="dxa"/></w:tcMar><w:vAlign w:val="center"/></w:tcPr>'+line+'</w:tc>').join('')+'</w:tr></w:tbl>';
@@ -358,42 +358,71 @@ async function createDocx(options){
  const personal=options.student;
  const nameLine=personal?('班级：'+(personal.className||'________')+'　姓名：'+personal.name):'班级：________　姓名：________';
  body+=paragraph(nameLine,{align:'center',size:19,after:190});
- body+=sectionEnd(1,'nextPage');
+ // Single-column front and back can share the same section; only the answer
+ // heading needs a new page. Continuous sections are for column changes.
+ if(double)body+=sectionEnd(1,'nextPage');
  body+=await pageItems(false);
- body+=sectionEnd(columns,'continuous');
+ if(double)body+=sectionEnd(columns,'continuous');
  if(options.feedback!==false)body+=smallTable([
    ['完成后勾选（不影响评分）'],
    ['完成：□ 独立　□ 某一步卡住　□ 需要提示'],
    ['针对性：□ 正好练到　□ 部分相关　□ 不太适合'],
    ['困难：□ 题图　□ 规律　□ 步骤衔接　□ 作图表达　□ 其他：________']
  ],fullWidth);
- body+=sectionEnd(1,'continuous');
- body+=paragraph('参考答案 · 自我核对',{align:'center',bold:true,size:30,after:170});
+ if(double)body+=sectionEnd(1,'continuous');
+ body+=paragraph('参考答案 · 自我核对',{align:'center',bold:true,size:30,after:170,pageBreakBefore:!double});
  body+=paragraph('答案与题目页题号对应'+(personal?' · '+personal.name:''),{align:'center',size:19,after:170});
- body+=sectionEnd(1,'nextPage');
+ if(double)body+=sectionEnd(1,'nextPage');
  body+=await pageItems(true);
- body+=sectionEnd(columns,'continuous');
+ if(double)body+=sectionEnd(columns,'continuous');
  body+=smallTable([['核对后：□ 能独立重做　□ 看懂但有困难　□ 需要教师讲解']],fullWidth);
  }
- const doc='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="'+W+'" xmlns:r="'+REL+'" xmlns:wp="'+WP+
- '" xmlns:a="'+DRAW+'" xmlns:pic="'+PIC+'" xmlns:mc="'+MC+'" xmlns:v="'+VML+'" xmlns:o="'+OFFICE+'"><w:body>'+body+
- sectionProperties(1,options.plans?'nextPage':'continuous')+'</w:body></w:document>';
+ const doc='<w:document xmlns:w="'+W+'" xmlns:r="'+REL+'" xmlns:wp="'+WP+'" xmlns:a="'+DRAW+'" xmlns:pic="'+PIC+'"><w:body>'+body+
+ sectionProperties(1,options.plans?'nextPage':double?'continuous':null)+'</w:body></w:document>';
  const imageRefs=[...doc.matchAll(/<a:blip r:embed="([^"]+)"/g)].map(match=>match[1]);
- const fallbackRefs=[...doc.matchAll(/<v:imagedata r:id="([^"]+)"/g)].map(match=>match[1]);
  const imageRels=rels.filter(rel=>rel.type===PICREL),usedRefs=new Set(imageRefs);
- if(imageRefs.length!==imageRels.length||usedRefs.size!==imageRels.length||imageRels.some(rel=>!usedRefs.has(rel.id)||!zip.file('word/'+rel.target))||fallbackRefs.length!==imageRefs.length||fallbackRefs.some((id,i)=>id!==imageRefs[i]))throw Error('Word 题图引用校验失败，请重新生成。');
- const footer='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr xmlns:w="'+W+'"><w:p><w:pPr><w:jc w:val="right"/></w:pPr>'+textRun('第 ',false,18)+'<w:fldSimple w:instr="PAGE">'+textRun('1',false,18)+'</w:fldSimple>'+textRun(' / ',false,18)+'<w:fldSimple w:instr="NUMPAGES">'+textRun('1',false,18)+'</w:fldSimple>'+textRun(' 页',false,18)+'</w:p></w:ftr>';
- rels.push({id:'rIdFooter',target:'footer1.xml',type:REL+'/footer'});zip.file('word/footer1.xml',footer);
- const contentTypes='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'+
+ if(imageRefs.length!==imageRels.length||usedRefs.size!==imageRels.length||imageRels.some(rel=>!usedRefs.has(rel.id)||!files.has('word/'+rel.target)))throw Error('Word 题图引用校验失败，请重新生成。');
+ const footer='<w:ftr xmlns:w="'+W+'"><w:p><w:pPr><w:jc w:val="right"/></w:pPr>'+textRun('第 ',false,18)+'<w:fldSimple w:instr="PAGE">'+textRun('1',false,18)+'</w:fldSimple>'+textRun(' / ',false,18)+'<w:fldSimple w:instr="NUMPAGES">'+textRun('1',false,18)+'</w:fldSimple>'+textRun(' 页',false,18)+'</w:p></w:ftr>';
+ const styles='<w:styles xmlns:w="'+W+'"><w:style w:type="paragraph" w:default="1" w:styleId="Normal">'+
+   '<w:name w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>'+
+   '<w:rPr><w:rFonts w:ascii="Microsoft YaHei" w:hAnsi="Microsoft YaHei" w:eastAsia="Microsoft YaHei"/>'+
+   '<w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="en-US" w:eastAsia="zh-CN"/></w:rPr></w:style></w:styles>';
+ const settings='<w:settings xmlns:w="'+W+'"><w:compat>'+
+   '<w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="12"/>'+
+   '</w:compat></w:settings>';
+ const parts=[
+   {name:'document.xml',kind:'document.main',xml:doc},
+   {id:'rIdFooter',name:'footer1.xml',kind:'footer',xml:footer},
+   {id:'rIdStyles',name:'styles.xml',kind:'styles',xml:styles},
+   {id:'rIdSettings',name:'settings.xml',kind:'settings',xml:settings}
+ ];
+ for(const part of parts){
+   files.set('word/'+part.name,XML+part.xml);
+   if(part.id)rels.push({id:part.id,target:part.name,type:REL+'/'+part.kind});
+ }
+ const contentTypes='<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'+
  '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'+
  Array.from(types).map(x=>'<Default Extension="'+x+'" ContentType="image/'+(x==='jpg'?'jpeg':x)+'"/>').join('')+
- '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>';
- zip.file('[Content_Types].xml',contentTypes);
- zip.file('_rels/.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="'+REL+'/officeDocument" Target="word/document.xml"/></Relationships>');
- zip.file('word/document.xml',doc);
- zip.file('word/_rels/document.xml.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+rels.map(r=>'<Relationship Id="'+r.id+'" Type="'+r.type+'" Target="'+r.target+'"/>').join('')+'</Relationships>');
- for(const part of Object.keys(zip.files).filter(name=>/\.(xml|rels)$/.test(name)))assertXml(await zip.file(part).async('string'),part);
- const result=await zip.generateAsync({type:'blob',mimeType:MIME,compression:'DEFLATE',compressionOptions:{level:6}});
+ parts.map(part=>'<Override PartName="/word/'+part.name+'" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.'+part.kind+'+xml"/>').join('')+'</Types>';
+ files.set('[Content_Types].xml',XML+contentTypes);
+ files.set('_rels/.rels',XML+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="'+REL+'/officeDocument" Target="word/document.xml"/></Relationships>');
+ files.set('word/_rels/document.xml.rels',XML+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+rels.map(r=>'<Relationship Id="'+r.id+'" Type="'+r.type+'" Target="'+r.target+'"/>').join('')+'</Relationships>');
+ for(const [name,data] of files)if(typeof data==='string')assertXml(data,name);
+ let result;
+ if(zipCore?.ZipWriter){
+   const writer=new zipCore.ZipWriter(new zipCore.BlobWriter(MIME),{useWebWorkers:false});
+   for(const [name,data] of files){
+     const reader=typeof data==='string'?new zipCore.TextReader(data):new zipCore.Uint8ArrayReader(data);
+     await writer.add(name,reader);
+   }
+   result=await writer.close();
+ }else{
+   // JSZip declares the extraction version as 1.0 even for Deflate entries.
+   // Stored entries are valid at that version, including for callers that inject JSZip.
+   const zip=new zipLib();
+   for(const [name,data] of files)zip.file(name,data,{createFolders:false});
+   result=await zip.generateAsync({type:'blob',mimeType:MIME,compression:'STORE'});
+ }
  if(!result || result.size<500)throw Error('Word 文件生成结果异常');
  return result;
 }
