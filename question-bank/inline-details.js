@@ -19,7 +19,7 @@ async function ensureCharts(){
  await loadPromise;
 }
 function redraw(){
- if(!open||!initDone||!api)return;
+ if(!open||!initDone||!api||$('bankCoveragePanel')?.hidden)return;
  root.PhysicsBankDetails.update(api.getQuestions(),api);
 }
 function refreshIfOpen(){
@@ -42,6 +42,7 @@ function init(options){
    open=true;panel.hidden=false;
    button.setAttribute('aria-expanded','true');
    button.textContent='▤ 收起题库明细';
+   void api.refreshExportHistory?.();
    button.disabled=true;
    const tip=$('detailKpis');
    if(!initDone&&tip)tip.textContent='正在加载题库统计图表…';

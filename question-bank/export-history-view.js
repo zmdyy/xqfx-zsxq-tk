@@ -8,8 +8,10 @@ function row(...cells){const tr=node('tr');for(const value of cells){const cell=
 function init(read,workspaceId){
     const mount=document.querySelector('[data-export-history]');
     if(!mount)return;
-    mount.innerHTML=`<details id="exportCounts" class="bank-details" aria-labelledby="exportCountsTitle">
-      <summary id="exportCountsTitle">出题次数</summary>
+    const bankDetails=mount.closest('#bankDetailsPanel');
+    const panelTag=bankDetails?'section':'details',headingTag=bankDetails?'h2':'summary',panelStyle=bankDetails?' hidden':' class="bank-details"';
+    mount.innerHTML=`<${panelTag} id="exportCounts"${panelStyle} aria-labelledby="exportCountsTitle">
+      <${headingTag} id="exportCountsTitle">出题次数</${headingTag}>
       <p class="hint">按成功导出的 Word 统计。同一份 Word 包含一道题的多个小问，整题计一次。</p>
       <div class="detail-actions" style="flex-wrap:wrap;justify-content:flex-start;margin:12px 0">
         <label>题目 <input type="search" id="exportCountSearch" placeholder="题号、题干或来源"></label>
@@ -20,9 +22,9 @@ function init(read,workspaceId){
         <table class="detail-table"><thead><tr><th>题目 / 小问</th><th>出题次数</th><th>涉及人数</th></tr></thead><tbody id="exportHistoryItems"></tbody></table>
       </div>
       <button type="button" id="moreExportHistoryItems" class="muted" hidden>查看更多题目</button>
-    </details>
-    <details id="exportHistory" class="bank-details" aria-labelledby="exportHistoryTitle">
-      <summary id="exportHistoryTitle">导出记录</summary>
+    </${panelTag}>
+    <${panelTag} id="exportHistory"${panelStyle} aria-labelledby="exportHistoryTitle">
+      <${headingTag} id="exportHistoryTitle">导出记录</${headingTag}>
       <div class="detail-actions" style="flex-wrap:wrap;justify-content:flex-start;margin:12px 0">
         <label>题目 <input type="search" data-history-field="question" placeholder="题号、题干或来源"></label>
         <label>考试 <input type="search" data-history-field="exam" placeholder="考试名称"></label>
@@ -36,10 +38,11 @@ function init(read,workspaceId){
         <table class="detail-table"><thead><tr><th>日期 / 文件</th><th>考试 / 等级科目</th><th>涉及学生</th><th>题目 / 小问</th></tr></thead><tbody id="exportHistoryRows"></tbody></table>
       </div>
       <button type="button" id="moreExportHistory" class="muted" hidden>查看更多记录</button>
-    </details>`;
+    </${panelTag}>`;
     const panel=$('exportHistory'),summary=$('exportHistorySummary'),history=root.PracticeExportHistory;
     const countsPanel=$('exportCounts'),countsSummary=$('exportCountSummary');
     const fields=[...panel.querySelectorAll('[data-history-field]')];
+    const isVisible=view=>bankDetails?!bankDetails.hidden&&!view.hidden:view.open;
     let events=[],limit=30,itemLimit=40,sequence=0;
     function render(){
         const filters=Object.fromEntries(fields.map(input=>[input.dataset.historyField,input.value]));
@@ -69,8 +72,9 @@ function init(read,workspaceId){
         $('moreExportHistoryItems').hidden=itemLimit>=items.length;
     }
     async function refresh(){
+        if(!isVisible(panel)&&!isVisible(countsPanel))return;
         const current=++sequence;
-        try{const loaded=await read();if(current!==sequence)return;events=loaded;if(panel.open)render();if(countsPanel.open)renderCounts();}
+        try{const loaded=await read();if(current!==sequence)return;events=loaded;if(isVisible(panel))render();if(isVisible(countsPanel))renderCounts();}
         catch(e){if(current===sequence)summary.textContent=countsSummary.textContent='导出记录读取失败 · '+e.message;}
     }
     for(const input of fields)input.addEventListener('input',()=>{limit=30;render();});
@@ -78,13 +82,14 @@ function init(read,workspaceId){
     $('refreshExportHistory').onclick=refresh;
     $('moreExportHistory').onclick=()=>{limit+=30;render();};
     $('moreExportHistoryItems').onclick=()=>{itemLimit+=40;renderCounts();};
-    for(const view of [panel,countsPanel]){
+    if(!bankDetails)for(const view of [panel,countsPanel]){
         view.addEventListener('toggle',()=>{if(view.open)void refresh();});
         for(const link of document.querySelectorAll('a[href$="#'+view.id+'"]'))link.addEventListener('click',()=>{view.open=true;});
         if(location.hash==='#'+view.id)view.open=true;
     }
-    root.PhysicsBankWorkspace.watchExports?.(id=>{if((panel.open||countsPanel.open)&&id===workspaceId)void refresh();});
-    root.addEventListener('focus',()=>{if(panel.open||countsPanel.open)void refresh();});
+    root.PhysicsBankWorkspace.watchExports?.(id=>{if(id===workspaceId)void refresh();});
+    root.addEventListener('focus',refresh);
+    return refresh;
 }
 root.PracticeExportHistoryView={init};
 })(window);

@@ -110,7 +110,7 @@ async function show(host,query,bank,scope={}){
     async function refresh(){
         request?.abort();request=new AbortController();const signal=request.signal;
         const alive=()=>!signal.aborted&&!life.signal.aborted&&host.isConnected;
-        list.replaceChildren();shown=[];more.disabled=true;status.textContent='查找中…';
+        list.replaceChildren();shown=[];more.disabled=true;delete status.dataset.empty;status.textContent='查找中…';
         try{
             const mode=localStorage.getItem(modeKey)||'local',notes=await api.profiles(bank).catch(()=>new Map());
             const options={annotations:notes,exclude:new Set([...basket().map(id=>id.split('::')[0]),...excluded]),recent:recentIds(bank.events,scope)};
@@ -132,6 +132,7 @@ async function show(host,query,bank,scope={}){
             if(!selected){rows=match.rank(bank.id,bank.questions,target,options);selected=rows.slice(0,3);}
             if(!alive())return;
             shown=selected;render(shown);status.textContent=caption+(shown.length?'':' · 暂无合适题');
+            if(!shown.length)status.dataset.empty='true';
             more.disabled=!shown.length||rows.length<=shown.length;
             if(excluded.size&&more.disabled)list.append(button('查看首批',()=>{excluded.clear();void refresh();}));
         }catch(e){if(alive())status.textContent='推荐失败 · '+e.message;}

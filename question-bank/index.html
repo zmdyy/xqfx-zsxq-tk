@@ -26,11 +26,11 @@
 <script src="../student-name-search.js?v=20261011alias2"></script>
 <script src="../app-core.js?v=score-workspaces"></script>
 <script src="./export-history.js?v=export-counts"></script>
-<script src="./export-history-view.js?v=export-counts"></script>
+<script src="./export-history-view.js?v=detail-tabs"></script>
 <script src="./student-export.js?v=export-history"></script>
 <script src="./word-export.js?v=exam-group-cover"></script>
-<link rel="stylesheet" href="./exam-trends.css?v=20261018-score3">
-<link rel="stylesheet" href="../practice-panel.css?v=practice-detail-layout">
+<link rel="stylesheet" href="./exam-trends.css?v=detail-tabs">
+<link rel="stylesheet" href="../practice-panel.css?v=practice-empty-state">
 </head>
 <body>
 <div id="questionBankHome">
@@ -130,7 +130,13 @@
 </div>
 <div id="examReturn" class="exam-return" hidden><button type="button" id="examReturnButton">← 返回考情</button> <span id="examPracticeNote"></span></div>
 <section id="bankDetailsPanel" class="bank-details" hidden aria-label="题库明细可视化">
-  <div data-export-history></div>
+  <nav class="exam-tabs" aria-label="题库明细视图">
+    <button type="button" data-detail-tab="coverage" aria-pressed="true" aria-controls="bankCoveragePanel">题库列表与覆盖</button>
+    <button type="button" data-detail-tab="exam" aria-pressed="false" aria-controls="examPanel">历年考情</button>
+    <button type="button" data-detail-tab="counts" aria-pressed="false" aria-controls="exportCounts">出题次数</button>
+    <button type="button" data-detail-tab="history" aria-pressed="false" aria-controls="exportHistory">导出记录</button>
+  </nav>
+  <div id="bankCoveragePanel">
   <div class="detail-head">
     <div><h2>题库明细 · 知识点覆盖</h2><p>按真实题目ID统计，交叉知识点允许一题关联多个知识点，实际总题数不重复累加。</p></div>
     <div class="detail-actions"><label>数据范围 <select id="detailScope"><option value="all">全部题目</option><option value="approved">仅已审核</option></select></label>
@@ -151,6 +157,9 @@
     <div class="detail-table-scroller"><table class="detail-table"><thead><tr><th>知识点 / 所属模块</th><th>题量</th><th>选择</th><th>填空</th><th>实验</th><th>作图</th><th>计算</th><th>综合</th><th>容易</th><th>普通</th><th>困难</th><th>未评定</th></tr></thead><tbody id="detailConceptRows"></tbody></table></div>
     <div id="detailFoot" class="detail-foot"></div>
   </div>
+  </div>
+  <section id="examPanel" hidden></section>
+  <div data-export-history></div>
 </section>
 <div class="workspace">
 <section class="library workflow-section"><div class="section-title section-heading"><div class="workflow-step"><span aria-hidden="true">02</span><div><h2>题目资源</h2><p>查看题干与原图，点击“＋整题”加入试题篮</p></div></div><span id="count"></span></div><div id="results" class="results"><p class="empty">尚无题目。点击顶部“添加题目”，导入 Word 试卷或粘贴单题。</p></div></section>
@@ -268,8 +277,8 @@
 <dialog id="previewDialog" class="preview-dialog"><div class="preview-head"><h2>打印预览</h2><div><span id="previewStatus" role="status" aria-live="polite"></span><button id="previewExportBtn">导出 Word</button><a id="previewDownloadLink" class="button primary" style="display:none" download>点击保存 Word</a><button id="previewCloseBtn" class="muted">关闭</button></div></div><div id="printPreview" class="sheet-container"></div></dialog>
 <dialog id="drawDialog" class="dialog"><form method="dialog"><button class="close">×</button></form><h2>教师手工重绘 · SVG</h2><p class="hint">原图始终保留。右侧手工绘制的SVG不包含左侧低清原图。请核对物理结构后点击“采用重绘图”。</p><div class="draw-cols"><div><strong>原图（只作为对照）</strong><img id="drawOriginal" alt="原始题图"></div><div><strong>可编辑矢量画布</strong><svg id="drawCanvas" viewBox="0 0 800 500" aria-label="SVG手绘"></svg></div></div><div class="buttons"><select id="drawMode"><option value="line">直线（点两次）</option><option value="arrow">箭头（点两次）</option><option value="rect">矩形（点两次）</option><option value="ellipse">椭圆（点两次）</option><option value="text">文字（点一次）</option></select><input id="drawText" value="F" aria-label="要添加的文字"><button id="drawUndo">撤销一步</button><button id="drawReset">清空重画</button><button id="drawSave" class="primary">采用重绘图（保留原图）</button></div></dialog>
 <script src="./exam-scores.js?v=20261018-score3"></script>
-<script src="./exam-trends.js?v=20261018-score3"></script>
-<script src="./inline-details.js?v=20261017exam"></script>
+<script src="./exam-trends.js?v=detail-tabs"></script>
+<script src="./inline-details.js?v=detail-tabs"></script>
 <script src="./image-repair-review.js?v=20261014backup3"></script>
 <script src="./quality-diagnostics.js?v=20261012editor1"></script>
 <script src="./quality-export.js?v=queue-export"></script>
@@ -285,8 +294,8 @@
 <script src="../practice-match.js?v=practice-recommendation"></script>
 <script src="../practice-basket.js?v=practice-recommendation"></script>
 <script src="../practice-api.js?v=practice-recommendation"></script>
-<script src="../practice-panel.js?v=practice-detail-layout"></script>
-<script src="./app.js?v=practice-recommendation"></script>
+<script src="../practice-panel.js?v=practice-empty-state"></script>
+<script src="./app.js?v=detail-tabs"></script>
 </body>
 </html>
 

@@ -65,6 +65,20 @@ const server=http.createServer((req,res)=>{
         assert.match(await personal.locator('article').first().innerText(),/两根电热丝/);
         assert.equal(await personal.locator('article').getByText(/已知电路总电阻/).count(),0);
         await personal.locator('article').first().getByRole('button',{name:'＋加入试题篮'}).click();
+        const itemLink=score.locator('[data-person-practice]').first();
+        await itemLink.click();
+        await score.evaluate(()=>{
+            const bank=window.PhysicsBankWorkspace;
+            const read=bank.readForPractice;
+            bank.readForPractice=async(...args)=>{
+                bank.readForPractice=read;
+                return {...await read(...args),questions:[]};
+            };
+        });
+        await itemLink.click();
+        const emptyStatus=personal.getByText('本地推荐 · 暂无合适题',{exact:true});
+        await emptyStatus.waitFor();
+        assert.equal(await emptyStatus.evaluate(element=>getComputedStyle(element).color),'rgb(185, 28, 28)');
         const bank=await context.newPage();bank.on('pageerror',e=>errors.push(e.message));
         await bank.goto(base+'/question-bank/index.html?workspace=physics');
         await bank.waitForFunction(()=>document.querySelector('#basketCount').textContent==='1道');
@@ -81,6 +95,9 @@ const server=http.createServer((req,res)=>{
         assert.deepEqual(await practiceActions.getByRole('button').allTextContents(),['推荐练习','按人生成AI练习（需api）']);
         await practiceActions.getByRole('button',{name:'推荐练习',exact:true}).click();
         await score.locator('[data-heat-results] article').first().getByRole('button',{name:'＋加入试题篮'}).click();
+        const heatStatus=score.locator('[data-heat-results] > .practice-panel > .practice-bar > [role="status"]');
+        assert.equal(await heatStatus.innerText(),'本地推荐');
+        assert.equal(await heatStatus.getAttribute('data-empty'),null);
         await bank.waitForFunction(()=>document.querySelector('#basketCount').textContent==='1道');
         await bank.click('#clearBasketBtn');
         await bank.locator('[data-similar="origin"]').click();
