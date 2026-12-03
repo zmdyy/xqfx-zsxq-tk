@@ -70,7 +70,71 @@ const skills={
     driftDensity:/密度计.{0,22}漂浮|不同液体.{0,22}(排开|漂浮)|同一物体.{0,24}漂浮.{0,28}(密度|排开)/
 };
 const matchSet=(patterns,value)=>new Set(Object.entries(patterns).filter(([,pattern])=>pattern.test(value)).map(([name])=>name));
-function profile(unit){
+const thermalAssessmentTasks={
+    'task:热传递改变内能':'energyChangeMethod',
+    'task:辨析做功改变内能':'energyChangeMethod',
+    'task:温度热量内能辨析':'energyConcepts',
+    'task:热传递方式辨析':'heatTransferMode',
+    'task:热量计算':'heatCalculation',
+    'task:四冲程辨识':'engineStrokes',
+    'task:热机效率分析':'engineEfficiency'
+};
+const thermalLabels={
+    energyChangeMethod:'判断改变内能的方式',
+    energyConcepts:'辨析温度、热量和内能',
+    heatTransferMode:'辨析传导、对流和辐射',
+    heatCalculation:'计算吸收或放出的热量',
+    engineStructure:'识别热机的部件及对应结构',
+    engineConversion:'判断热机中的能量转化',
+    engineCombustion:'区分内燃机和外燃机',
+    engineStrokes:'辨识热机冲程',
+    engineEfficiency:'分析热机效率'
+};
+function thermalTasks(unit,body,ask,context,assessmentIds){
+    const tasks=new Set(assessmentIds.map(id=>thermalAssessmentTasks[id]).filter(Boolean));
+    const task=clean(unit.task).replace(/\s+/g,'');
+    const prompt=body.replace(/\s+/g,''),question=ask.replace(/\s+/g,'');
+    const heatCalculation=/(?:求|计算).{0,24}热量|(?:吸收|放出|传递)(?:了|的|多少){0,2}热量.{0,5}(?:为|是)?[多几]少|需要(?:吸收|放出)多少热量|热量.{0,7}(?:为多少|是多少|多少焦耳)/;
+    if(heatCalculation.test(question))return new Set(['heatCalculation']);
+    if(tasks.has('heatCalculation')||/热量计算/.test(task)){
+        tasks.add('heatCalculation');
+        return tasks;
+    }
+    if(/(?:热传递|做功).{0,6}改变.{0,4}内能/.test(task+prompt)||/改变内能.{0,5}方式/.test(task)||
+        /改变.{0,6}内能.{0,5}(?:方式|方法|途径)|(?:方式|方法|途径).{0,8}(?:改变|增加|减少).{0,5}内能/.test(prompt)){
+        tasks.add('energyChangeMethod');
+    }
+    if(/温度.{0,6}热量.{0,6}内能.{0,5}辨析/.test(task)||
+        /温度.{0,4}热量.{0,5}内能|温度.{0,7}(?:与|和)内能.{0,5}(?:的)?关系/.test(prompt)){
+        tasks.add('energyConcepts');
+    }
+    if(/热传递.{0,4}(?:方式|形式)|传导.{0,12}(?:对流|辐射)/.test(prompt+task))tasks.add('heatTransferMode');
+    const engine=/热机|汽油机|柴油机|蒸汽机|内燃机|外燃机|汽轮机/;
+    if(engine.test(context+prompt+task)||(unit.tags||[]).includes('therm_heat_engine')){
+        const conversion=/能量.{0,8}(?:转化|转换)|内能.{0,15}转化|转化为.{0,7}机械能/;
+        if(/热机.{0,5}结构|部件对应/.test(task)||/热机.{0,4}结构|相当于.{0,22}(?:气缸|汽缸|活塞)|(?:气缸|汽缸|活塞).{0,10}(?:对应|相当于)/.test(prompt)){
+            tasks.add('engineStructure');
+        }
+        if(conversion.test(prompt+task))tasks.add('engineConversion');
+        if(/内燃.{0,8}外燃|外燃.{0,8}内燃/.test(prompt+task)||
+            /[内外][”"’']{0,1}(?:或|和|与|、)[“"‘']?[内外].{0,5}燃机|属于.{0,10}外燃机/.test(prompt)){
+            tasks.add('engineCombustion');
+        }
+        if(/四冲程辨识/.test(task)||/(?:哪个|哪一|什么).{0,4}冲程|属于.{0,5}冲程/.test(question)||
+            !conversion.test(question)&&/(?:吸气|压缩|做功|排气)冲程|四(?:个)?冲程/.test(question)){
+            tasks.add('engineStrokes');
+        }
+        if(/热机效率/.test(task)||/效率/.test(question))tasks.add('engineEfficiency');
+    }
+    return tasks;
+}
+function assessmentsFor(q,unit,index){
+    if(q.assessmentsByUnit?.[index])return q.assessmentsByUnit[index];
+    const part=!unit.partId&&!unit.label?q:q.parts?.find(p=>p.id!=null&&String(p.id)===unit.partId);
+    const mapping=part&&q.knowledgeMappingV1?.parts?.find(p=>p.part_id===part.id);
+    return [...(part?.assessment_ids||[]),...(mapping?.assessment_ids||[])];
+}
+function profile(unit,assessmentIds){
     const text=clean(unit.stem),body=text.split(/(?:^|\s|[。？?])(?:\*\*)?A[.、)]/)[0];
     const ask=body.split(/[。；;]/).map(s=>s.trim()).filter(Boolean).at(-1)||body;
     const answer=clean(unit.answer),task=unit.task||'';
@@ -79,7 +143,8 @@ function profile(unit){
     const engine=body+' '+task+' '+answer,context=clean(unit.context);
     const operations=matchSet(skills,engine.replace(/\s+/g,''));
     const shared=matchSet(skills,(context+' '+body).replace(/\s+/g,''));
-    return {target,signals,operations,shared,ask:words(ask+' '+task),body:words(body+' '+context+' '+task),
+    const thermal=thermalTasks(unit,body,ask,context,assessmentIds);
+    return {target,signals,operations,shared,thermal,ask:words(ask+' '+task),body:words(body+' '+context+' '+task),
         options:words(text.slice(body.length)),answer:words(answer),tags:new Set(unit.tags||[])};
 }
 function split(stem){
@@ -111,15 +176,15 @@ function sameText(original,candidate){
 }
 function* ranking(workspace,questions,query,options){
     const cache=indexes.get(workspace)||new Map();indexes.set(workspace,cache);
-    const targets=(query.units||units(query)).map(unit=>({unit,p:profile(unit)}));
+    const targets=(query.units||units(query)).map((unit,i)=>({unit,p:profile(unit,assessmentsFor(query,unit,i))}));
     const df=new Map(),rows=[];
     for(const [i,q] of questions.entries()){
         if(i%48===0)yield {stage:'prepare',done:i,total:questions.length};
         if(q.archivedAsDuplicate||!q.id)continue;
-        const notes=options.annotations?.get(q.id)||[],key=contentKey(q)+JSON.stringify(notes);
+        const notes=options.annotations?.get(q.id)||[],key=contentKey(q)+JSON.stringify([notes,q.assessment_ids]);
         let row=cache.get(q.id);
         if(row?.key!==key){
-            const fields=units(q,notes).map(unit=>({unit,p:profile(unit)}));
+            const fields=units(q,notes).map((unit,i)=>({unit,p:profile(unit,assessmentsFor(q,unit,i))}));
             row={key,fields,duplicate:duplicateKey(q.stem),terms:new Set(fields.flatMap(f=>[...f.p.body]))};cache.set(q.id,row);
         }
         rows.push({q,row});
@@ -134,6 +199,8 @@ function* ranking(workspace,questions,query,options){
         if((original.length>=80||!q.images?.length)&&sameText(original,row.duplicate))continue;
         let best;
         for(const {unit:target,p:a} of targets)for(const {unit,p:b} of row.fields){
+            const sameTask=!options.broad&&[...a.thermal].find(task=>b.thermal.has(task));
+            if(!options.broad&&a.thermal.size&&b.thermal.size&&!sameTask)continue;
             const goal=overlap(a.target,b.target),relation=overlap(a.signals,b.signals);
             const lexical=overlap(a.body,b.body,weight),ask=overlap(a.ask,b.ask,weight);
             const answer=overlap(a.answer,b.answer,weight),tag=overlap(a.tags,b.tags),choice=overlap(a.options,b.options,weight);
@@ -141,10 +208,13 @@ function* ranking(workspace,questions,query,options){
             const missingSeries=a.signals.has('series')&&a.target.has('current')&&!b.signals.has('series');
             const operation=overlap(a.operations,b.operations),shared=overlap(a.shared,b.shared);
             const taskSupported=operation>0&&(!a.target.size||goal||b.target.size===0||ask>.24);
-            const strong=!conflict&&!missingSeries&&(goal&&(relation||lexical>.25)||lexical>.48&&ask>.32||tag&&ask>.35||taskSupported);
+            const strong=!conflict&&!missingSeries&&(sameTask||goal&&(relation||lexical>.25)||lexical>.48&&ask>.32||tag&&ask>.35||taskSupported);
             const enough=strong||!conflict&&!missingSeries&&(lexical>.24&&ask>.17||goal&&relation||tag&&(ask>.18||answer>.25||choice>.25)||shared&&ask>.14);
-            const score=(strong?70:0)+40*operation+14*shared+32*goal+24*relation+20*ask+20*lexical+12*answer+8*tag+6*choice-(conflict?50:0)-(missingSeries?32:0);
-            if((enough||options.broad&&(lexical>.1||tag||relation))&&(!best||score>best.score))best={q,score,target:target.label,matched:unit.label,unit};
+            const score=(sameTask?45:0)+(strong?70:0)+40*operation+14*shared+32*goal+24*relation+20*ask+20*lexical+12*answer+8*tag+6*choice-(conflict?50:0)-(missingSeries?32:0);
+            if((enough||options.broad&&(lexical>.1||tag||relation))&&(!best||score>best.score)){
+                best={q,score,target:target.label,matched:unit.label,unit};
+                if(sameTask)best.reason=thermalLabels[sameTask];
+            }
         }
         if(best)result.push(best);
     }

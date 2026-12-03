@@ -120,9 +120,9 @@ async function show(host,query,bank,scope={}){
     }
     setup(head,bank,refresh);life.signal.addEventListener('abort',()=>request?.abort());
     function render(rows){
-        for(const {q,target,matched} of rows){
+        for(const {q,target,matched,reason} of rows){
             const article=el('article'),top=el('div',null,'practice-bar'),stem=el('div');
-            top.append(el('strong',[q.source||'题库',q.sourceNo?'第'+q.sourceNo+'题':'',matched?'匹配小问 '+matched:'',target?'对应原题 '+target:''].filter(Boolean).join(' · ')));
+            top.append(el('strong',[q.source||'题库',q.sourceNo?'第'+q.sourceNo+'题':'',matched?'匹配小问 '+matched:'',target?'对应原题 '+target:'',reason?'同考法：'+reason:''].filter(Boolean).join(' · ')));
             const plus=button('＋加入试题篮',()=>{try{
                 if(!root.PracticeBasket.blocked(basket(),q.id)){if(bank.add)bank.add(q.id);else root.PracticeBasket.add(bank.id,q.id);}
                 plus.textContent='已入篮';plus.disabled=true;
@@ -238,6 +238,10 @@ async function fromExam(host,item,people=[],group='',{originalFirst=false,trigge
             query.units=(tags.length?tags:[{}]).map(tag=>({label:tag.part||'',stem:focus||tag.taskContext?.task||'',context:exact?stem:'',
                 task:tag.taskContext?.task||'',tags:[tag.conceptId,...conceptIds].filter(Boolean)}));
         }
+        query.assessmentsByUnit=query.units.map(unit=>{
+            const scoped=tags.filter(tag=>tag.part===unit.label);
+            return (scoped.length?scoped:query.units.length===1?tags:[]).flatMap(tag=>tag.assessmentIds||[]);
+        });
         feedback.update('正在读取题库…');
         if(originalFirst)results=showExamOriginal(host,item,query,feedback);
         const bank=await root.PhysicsBankWorkspace.readForPractice();

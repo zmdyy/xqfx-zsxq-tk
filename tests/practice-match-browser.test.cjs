@@ -4,7 +4,33 @@ const http=require('node:http');
 const fs=require('node:fs');
 const path=require('node:path');
 const {chromium}=require('playwright');
+const {rank}=require('../practice-match.js');
 const root=path.resolve(__dirname,'..');
+const heatConcept='therm_热传递';
+const heatOriginal={
+    id:'heat-original',stem:'下列关于温度、热量和内能的说法，正确的是（ ）',concept_ids:[heatConcept],
+    assessment_ids:['task:热传递改变内能']
+};
+const heatCandidates=[
+    {id:'heat-junior-exam',source:'南京中考试题',sourceNo:'7',concept_ids:[heatConcept],stem:'汤勺放在热汤中，温度升高，内能增大。图示四个事例中改变物体内能的方式与之相同的是（ ）\nA. 冰袋给病人降温\nB. 反复弯折铁丝\nC. 搓手取暖\nD. 钻木取火',answer:'A，冰袋给病人降温通过热传递改变了内能。'},
+    {id:'heat-calculation',concept_ids:[heatConcept],assessment_ids:['task:热传递改变内能'],stem:'用热传递改变水的内能，将 2 kg 的水从 20 ℃ 加热到 70 ℃，求水吸收的热量。',answer:'利用 Q=cmΔt 计算。'},
+    {id:'heat-modes',concept_ids:[heatConcept],stem:'锅里的水受热时发生对流，题图中还有热辐射。请判断这些事例的热传递方式。'}
+];
+assert.deepEqual(rank('thermal',heatCandidates,heatOriginal).map(row=>[row.q.id,row.reason]),
+    [['heat-junior-exam','判断改变内能的方式']]);
+assert.deepEqual(rank('thermal',heatCandidates,heatOriginal,{exclude:new Set(['heat-junior-exam'])}),[]);
+assert.ok(rank('thermal',heatCandidates,heatOriginal,{broad:true}).some(row=>row.q.id==='heat-calculation'),'AI still receives broad candidates to judge');
+const engine={id:'engine-original',stem:'点燃艾绒，加热简易热机模型。\n（1）从热机结构的角度看，饮料瓶相当于哪些部件？\n（2）模型工作时，气体和叶轮发生了怎样的能量转化？\n（3）该模型属于____（选填“内”或“外”）燃机。'};
+const engines=[
+    {id:'engine-model',stem:'小华用试管和橡皮塞制作简易热机。\n（1）从热机结构的角度看，试管相当于什么？\n（2）水蒸气的内能转化为哪种能量？\n（3）这台装置应归为内燃机还是外燃机？'},
+    {id:'engine-conversion',stem:'在蒸汽机中，做功时蒸汽发生了哪一种能量转化？'},
+    {id:'engine-strokes',stem:'汽油机正常工作时，图甲表示四个冲程中的哪个冲程？'},
+    {id:'engine-efficiency',stem:'某热机消耗燃料产生热量，计算这台热机的效率。'}
+];
+const engineRows=rank('thermal-engines',engines,engine);
+assert.deepEqual(engineRows.map(r=>r.q.id).sort(),['engine-conversion','engine-model']);
+assert.deepEqual(engineRows.filter(r=>r.q.id==='engine-conversion').map(r=>[r.target,r.reason]),
+    [['（2）','判断热机中的能量转化']]);
 const rows=[
     ['origin','两个电阻串联，电源电压6 V，两个电阻值分别为2 Ω、4 Ω，求电路的电流。','先算总电阻，再用欧姆定律。'],
     ['variant','两根电热丝串联，电源电压12 V，两个电阻值分别为4 Ω和8 Ω，求电路的电流。','I=U/(R1+R2)，结果是1A。'],
@@ -142,6 +168,15 @@ const server=http.createServer((req,res)=>{
         const heatStatus=score.locator('[data-heat-results] > .practice-panel > .practice-bar > [role="status"]');
         assert.equal(await heatStatus.innerText(),'本地推荐');
         assert.equal(await heatStatus.getAttribute('data-empty'),null);
+        await score.evaluate(async({heatOriginal,heatCandidates})=>{
+            const host=document.createElement('div');
+            host.id='thermal-practice-test';
+            document.body.append(host);
+            await PracticePanel.show(host,heatOriginal,{id:'thermal-fixture',questions:heatCandidates,basket:()=>[],add:()=>{}});
+        },{heatOriginal,heatCandidates});
+        const thermalRows=score.locator('#thermal-practice-test article');
+        assert.equal(await thermalRows.count(),1);
+        assert.match(await thermalRows.first().innerText(),/南京中考试题.*同考法：判断改变内能的方式/);
         await bank.waitForFunction(()=>document.querySelector('#basketCount').textContent==='1道');
         await bank.click('#clearBasketBtn');
         await bank.locator('[data-similar="origin"]').click();
