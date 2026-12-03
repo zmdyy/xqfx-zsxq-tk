@@ -799,7 +799,7 @@
 </style>
     <link rel="stylesheet" href="seating.css">
     <link rel="stylesheet" href="analysis-leaderboards.css?v=incorrect-options">
-<link rel="stylesheet" href="practice-panel.css?v=1">
+<link rel="stylesheet" href="practice-panel.css?v=practice-detail-layout">
 </head>
 <body>
 <div class="container">
@@ -7635,7 +7635,9 @@ function showCollectiveHeatmapCellDetail(questionIndex, rowIndex) {
     }
     html += '<div style="margin-bottom:10px;font-size:12px;color:#475569;"><b>知识点：</b>' + qkRenderCell(qm.q.title, qm.q.scoreHeader || '', model.subjectName) + '</div>';
 
-    if (/物理/.test(model.subjectName)) html += '<div class="practice-bar"><button type="button" class="upload-btn" data-heat-practice>推荐练习</button></div><div data-heat-results></div>';
+    var physicsPractice = /物理/.test(model.subjectName);
+    var recommendButton = physicsPractice ? '<button type="button" class="upload-btn" data-heat-practice>推荐练习</button>' : '';
+    if (physicsPractice) html += '<div data-heat-results></div>';
     html += '<div class="collective-detail-layout">'
         + '<div class="collective-paper-host" data-collective-paper>正在读取原卷切题…</div>'
         + '<div class="collective-detail-roster">';
@@ -7660,13 +7662,15 @@ function showCollectiveHeatmapCellDetail(questionIndex, rowIndex) {
     }
 
     if (!students.length) {
-        html += '<div class="diagnosis-empty" style="padding:24px 12px;">当前组没有学生。</div></div></div>';
+        html += (recommendButton ? '<div class="collective-practice-actions">' + recommendButton + '</div>' : '')
+            + '<div class="diagnosis-empty" style="padding:24px 12px;">当前组没有学生。</div></div></div>';
         openDetail();
         return;
     }
 
     window.AiPracticeUI?.prepare({batchId:model.batchId,subject:model.subjectName,itemName:qm.q.title,scoreHeader:qm.q.scoreHeader||'',groupLabel:rowInfo.label},students);
-    html += '<div style="margin-bottom:10px"><button type="button" class="upload-btn" data-ai-start>按人生成 AI 练习</button> ';
+    html += '<div class="collective-practice-actions">' + recommendButton
+        + '<button type="button" class="upload-btn" data-ai-start>按人生成AI练习（需api）</button>';
     html += '<span style="font-size:12px">默认勾选个性异常学生，可调整</span></div>';
     html += '<div class="collective-detail-roster-scroll" role="region" aria-label="学生名单" tabindex="0"><table class="diagnosis-detail-table"><thead><tr><th>选择</th><th>#</th><th>姓名</th><th>班级</th><th>本题得分率</th><th>其余题均值</th><th>偏离</th></tr></thead><tbody>';
     students.forEach(function(x, i) {
@@ -18882,7 +18886,7 @@ const dataStartupPromise = new Promise(resolve => document.addEventListener('DOM
 <script src="app-core.js?v=workspace-removal"></script>
 <script src="workspace-manager.js?v=workspace-removal-confirmation"></script>
 <script src="analysis-leaderboards.js?v=incorrect-options"></script>
-<script src="personal-item-detail.js?v=practice-recommendation"></script>
+<script src="personal-item-detail.js?v=practice-detail-layout"></script>
 <script src="seating-data.js"></script>
 <script src="seating-engine.js"></script>
 <script src="seating.js?v=score-workspaces"></script>
@@ -18936,6 +18940,7 @@ function closeErrorNotebookModal() {
 .collective-reviewed-paper-image canvas { display: block; width: 100%; height: auto; }
 .collective-reviewed-paper-image[data-zoom-back="true"] { cursor: zoom-out; }
 .collective-detail-roster-scroll { overflow: auto; max-height: 520px; }
+.collective-practice-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 @media (min-width: 1180px) {
     #studentListModal > div:has(.collective-reviewed-paper) {
         width: min(97vw, 1720px) !important;
@@ -19006,11 +19011,11 @@ function closeStudentListModal() {
 <script src="ai-practice-preview.js?v=3"></script>
 <script src="ai-practice-audit.js?v=20261105personal6"></script>
 <script src="question-bank/workspace.js?v=export-history"></script>
-<script src="question-bank/export-history.js?v=1"></script>
+<script src="question-bank/export-history.js?v=export-counts"></script>
 <script src="practice-match.js?v=practice-recommendation"></script>
 <script src="practice-basket.js?v=practice-recommendation"></script>
 <script src="practice-api.js?v=practice-recommendation"></script>
-<script src="practice-panel.js?v=practice-recommendation"></script>
+<script src="practice-panel.js?v=practice-detail-layout"></script>
 <script src="ai-practice-ui.js?v=practice-recommendation"></script>
 </body>
 </html>

@@ -2,13 +2,26 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const node=(tag,value)=>{const result=document.createElement(tag);if(value)result.textContent=value;return result;};
-const itemLabel=item=>[item.source,item.sourceNo?'第'+item.sourceNo+'题'+(item.partLabel||''):'',item.stemPreview||item.id].filter(Boolean).join(' · ');
+const itemLabel=item=>[item.source,item.sourceNo?'第'+item.sourceNo+'题'+(item.partLabel||''):'',item.stemPreview].filter(Boolean).join(' · ')||item.id;
 const localized=value=>{const time=new Date(value);return Number.isNaN(time.getTime())?'日期未记录':time.toLocaleString('zh-CN');};
 function row(...cells){const tr=node('tr');for(const value of cells){const cell=node('td');cell.append(value);tr.append(cell);}return tr;}
 function init(read,workspaceId){
     const mount=document.querySelector('[data-export-history]');
     if(!mount)return;
-    mount.innerHTML=`<details id="exportHistory" class="bank-details" aria-labelledby="exportHistoryTitle">
+    mount.innerHTML=`<details id="exportCounts" class="bank-details" aria-labelledby="exportCountsTitle">
+      <summary id="exportCountsTitle">出题次数</summary>
+      <p class="hint">按成功导出的 Word 统计。同一份 Word 包含一道题的多个小问，整题计一次。</p>
+      <div class="detail-actions" style="flex-wrap:wrap;justify-content:flex-start;margin:12px 0">
+        <label>题目 <input type="search" id="exportCountSearch" placeholder="题号、题干或来源"></label>
+        <label>统计粒度 <select id="exportCountMode"><option value="question">按整题</option><option value="item">分列小问</option></select></label>
+      </div>
+      <div id="exportCountSummary" role="status"></div>
+      <div class="detail-table-scroller" style="margin-top:10px">
+        <table class="detail-table"><thead><tr><th>题目 / 小问</th><th>出题次数</th><th>涉及人数</th></tr></thead><tbody id="exportHistoryItems"></tbody></table>
+      </div>
+      <button type="button" id="moreExportHistoryItems" class="muted" hidden>查看更多题目</button>
+    </details>
+    <details id="exportHistory" class="bank-details" aria-labelledby="exportHistoryTitle">
       <summary id="exportHistoryTitle">导出记录</summary>
       <div class="detail-actions" style="flex-wrap:wrap;justify-content:flex-start;margin:12px 0">
         <label>题目 <input type="search" data-history-field="question" placeholder="题号、题干或来源"></label>
@@ -23,12 +36,9 @@ function init(read,workspaceId){
         <table class="detail-table"><thead><tr><th>日期 / 文件</th><th>考试 / 等级科目</th><th>涉及学生</th><th>题目 / 小问</th></tr></thead><tbody id="exportHistoryRows"></tbody></table>
       </div>
       <button type="button" id="moreExportHistory" class="muted" hidden>查看更多记录</button>
-      <details style="margin-top:12px"><summary>逐题导出次数</summary>
-        <div class="detail-table-scroller"><table class="detail-table"><thead><tr><th>题目 / 小问</th><th>导出次数</th><th>涉及人数</th></tr></thead><tbody id="exportHistoryItems"></tbody></table></div>
-        <button type="button" id="moreExportHistoryItems" class="muted" hidden>查看更多题目</button>
-      </details>
     </details>`;
     const panel=$('exportHistory'),summary=$('exportHistorySummary'),history=root.PracticeExportHistory;
+    const countsPanel=$('exportCounts'),countsSummary=$('exportCountSummary');
     const fields=[...panel.querySelectorAll('[data-history-field]')];
     let events=[],limit=30,itemLimit=40,sequence=0;
     function render(){
@@ -48,25 +58,33 @@ function init(read,workspaceId){
             return row(file,scope,names,questions);
         });
         $('exportHistoryRows').replaceChildren(...records);
-        $('exportHistoryItems').replaceChildren(...totals.items.slice(0,itemLimit).map(({item,documents,people})=>row(itemLabel(item),String(documents),String(people.size))));
         $('moreExportHistory').hidden=limit>=rows.length;
-        $('moreExportHistoryItems').hidden=itemLimit>=totals.items.length;
+    }
+    function renderCounts(){
+        const rows=history.search(events,{question:$('exportCountSearch').value});
+        const byQuestion=$('exportCountMode').value==='question';
+        const {items}=history.summarize(rows,{byQuestion});
+        countsSummary.textContent=items.length?'共 '+items.length+(byQuestion?' 道题有出题记录':' 道题目或小问有出题记录'):'暂无匹配的出题记录。';
+        $('exportHistoryItems').replaceChildren(...items.slice(0,itemLimit).map(({item,documents,people})=>row(itemLabel(item),String(documents),String(people.size))));
+        $('moreExportHistoryItems').hidden=itemLimit>=items.length;
     }
     async function refresh(){
         const current=++sequence;
-        try{const loaded=await read();if(current!==sequence)return;events=loaded;render();}
-        catch(e){if(current===sequence)summary.textContent='导出记录读取失败 · '+e.message;}
+        try{const loaded=await read();if(current!==sequence)return;events=loaded;if(panel.open)render();if(countsPanel.open)renderCounts();}
+        catch(e){if(current===sequence)summary.textContent=countsSummary.textContent='导出记录读取失败 · '+e.message;}
     }
-    for(const input of fields)input.addEventListener('input',()=>{limit=30;itemLimit=40;render();});
+    for(const input of fields)input.addEventListener('input',()=>{limit=30;render();});
+    $('exportCountSearch').oninput=$('exportCountMode').onchange=()=>{itemLimit=40;renderCounts();};
     $('refreshExportHistory').onclick=refresh;
     $('moreExportHistory').onclick=()=>{limit+=30;render();};
-    $('moreExportHistoryItems').onclick=()=>{itemLimit+=40;render();};
-    panel.addEventListener('toggle',()=>{if(panel.open)void refresh();});
-    for(const link of document.querySelectorAll('a[href$="#exportHistory"]'))link.addEventListener('click',()=>{panel.open=true;});
-    root.PhysicsBankWorkspace.watchExports?.(id=>{if(panel.open&&id===workspaceId)void refresh();});
-    root.addEventListener('focus',()=>{if(panel.open)void refresh();});
-    if(location.hash==='#exportHistory')panel.open=true;
-    if(panel.open)void refresh();
+    $('moreExportHistoryItems').onclick=()=>{itemLimit+=40;renderCounts();};
+    for(const view of [panel,countsPanel]){
+        view.addEventListener('toggle',()=>{if(view.open)void refresh();});
+        for(const link of document.querySelectorAll('a[href$="#'+view.id+'"]'))link.addEventListener('click',()=>{view.open=true;});
+        if(location.hash==='#'+view.id)view.open=true;
+    }
+    root.PhysicsBankWorkspace.watchExports?.(id=>{if((panel.open||countsPanel.open)&&id===workspaceId)void refresh();});
+    root.addEventListener('focus',()=>{if(panel.open||countsPanel.open)void refresh();});
 }
 root.PracticeExportHistoryView={init};
 })(window);

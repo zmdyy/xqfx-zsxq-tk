@@ -143,7 +143,7 @@ function showDialog(student, subjects, preferredSubject, students, headers) {
             const item=items[Number(button.dataset.personPractice)];
             const detail=document.createElement('tr'),cell=detail.insertCell();detail.dataset.practiceRow='';cell.colSpan=7;row.after(detail);
             void root.PracticePanel.fromExam(cell,{batchId:DataPool.getCurrentBatch()?.id,subjectName:subject,
-                itemName:item.itemName,lookupItemName:item.lookupKey,sharedScore:item.sharedScore},[{name,className:student.class}]);
+                itemName:item.itemName,lookupItemName:item.lookupKey,sharedScore:item.sharedScore},[{name,className:student.class}],'',{originalFirst:true});
         };
         content.replaceChildren(section);
     };

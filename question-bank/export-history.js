@@ -61,15 +61,19 @@ function search(events,filters={}){
     }
     return rows.sort((a,b)=>String(b.record.date||'').localeCompare(String(a.record.date||'')));
 }
-function summarize(rows){
+function summarize(rows,{byQuestion=false}={}){
     const people=new Set(),items=new Map();
     for(const row of rows){
         for(const person of row.recipients)people.add(personKey(row.record.scoreWorkspaceId,person));
+        const inDocument=new Set();
         for(const item of row.items){
-            const entry=items.get(item.id)||{item,documents:0,people:new Set()};
-            entry.documents++;
+            const id=byQuestion?item.questionId||item.id.split('::')[0]:item.id;
+            const displayItem=byQuestion&&id!==item.id?{...item,id,partLabel:'',stemPreview:''}:item;
+            const entry=items.get(id)||{item:displayItem,documents:0,people:new Set()};
+            if(!entry.item.stemPreview&&displayItem.stemPreview)entry.item=displayItem;
+            if(!inDocument.has(id)){entry.documents++;inDocument.add(id);}
             for(const identity of row.counts.get(item.id)||[])entry.people.add(identity);
-            items.set(item.id,entry);
+            items.set(id,entry);
         }
     }
     return {documents:rows.length,people:people.size,items:[...items.values()].sort((a,b)=>b.documents-a.documents||String(a.item.id).localeCompare(String(b.item.id)))};

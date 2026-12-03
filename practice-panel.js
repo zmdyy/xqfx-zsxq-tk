@@ -77,7 +77,7 @@ async function show(host,query,bank,scope={}){
     host._practice?.abort();const life=new AbortController();host._practice=life;
     const panel=el('section',null,'practice-panel'),head=el('div',null,'practice-bar'),status=el('span'),list=el('div');
     status.role='status';head.append(el('strong',scope.label||'推荐练习'),status);panel.append(head,list);host.replaceChildren(panel);
-    if(query.stem||query.loadImages||query.images?.length){
+    if(!scope.originalShown&&(query.stem||query.loadImages||query.images?.length)){
         const original=el('details');original.append(el('summary','原题对照'));panel.append(original);
         const text=el('div');rich(text,query.stem);original.append(text);
         original.addEventListener('toggle',async()=>{if(!original.open||original.dataset.loaded)return;
@@ -138,8 +138,36 @@ async function show(host,query,bank,scope={}){
     }
     await refresh();
 }
-async function fromExam(host,item,people=[],group=''){
+function showExamOriginal(host,item,query){
+    const original=el('section',null,'practice-original');
+    original.setAttribute('aria-label','原题');
+    const body=el('div'),text=el('div',null,'practice-original-text');
+    if(query.stem)rich(text,query.stem);
+    else text.textContent='正在读取原卷切题…';
+    body.append(text);
+    original.append(el('h4','原题 · '+item.itemName),body);
+    const results=el('div','正在读取题库…');
+    host.replaceChildren(original,results);
+
+    async function load(){
+        try{
+            let pictures=api.media(await query.loadImages());
+            if(!pictures.length&&(!query.stem||query.sourceNos.length===1)){
+                pictures=api.media(await root.getErrorNotebookQuestionSnapshots?.(item));
+            }
+            if(!original.isConnected)return;
+            if(pictures.length){body.replaceChildren();images(body,pictures);}
+            else if(!query.stem)text.textContent='暂无可显示的原题。请检查本次考试的原卷或切题复核记录。';
+        }catch{
+            if(!query.stem)text.textContent='原卷切题读取失败。';
+        }
+    }
+    void load();
+    return results;
+}
+async function fromExam(host,item,people=[],group='',{originalFirst=false}={}){
     host._practice?.abort();const token={};host._load=token;host.textContent='正在读取题库…';
+    let results=host;
     try{
         const batch=DataPool.batches.find(b=>b.id===item.batchId);
         if(!batch)throw Error('请先保存当前考试');
@@ -155,8 +183,10 @@ async function fromExam(host,item,people=[],group=''){
             const units=match.split(row.text);
             return units.length?units.map(part=>({...part,label:keys[i]+part.label})):row.text?[{stem:row.text,label:keys[i]+'题'}]:[];
         }):match.split(stem).filter((part,i)=>!exact||minors.has(i+1));
+        let imageLoad;
         const query={stem,source:originals.find(row=>row.fileName)?.fileName||item.sourceFileName,sourceNo:context.questionNo,sourceNos:majors,
-            loadImages:async()=>root.notebookReviewStatus?.(item)?await root.notebookReviewedSnapshots(item)||[]:[]};
+            loadImages:()=>imageLoad??=Promise.resolve().then(async()=>root.notebookReviewStatus?.(item)?await root.notebookReviewedSnapshots(item)||[]:[])
+                .catch(error=>{imageLoad=null;throw error;})};
         const conceptIds=context.targets.map(t=>t.conceptId);
         if(parts.length)query.units=parts.map(p=>({stem:p.stem,context:p.sharedContext,label:p.label,tags:conceptIds,
             task:tags.find(tag=>tag.part===p.label)?.taskContext?.task||''}));
@@ -165,11 +195,14 @@ async function fromExam(host,item,people=[],group=''){
             query.units=(tags.length?tags:[{}]).map(tag=>({label:tag.part||'',stem:focus||tag.taskContext?.task||'',context:exact?stem:'',
                 task:tag.taskContext?.task||'',tags:[tag.conceptId,...conceptIds].filter(Boolean)}));
         }
+        if(originalFirst)results=showExamOriginal(host,item,query);
         const bank=await root.PhysicsBankWorkspace.readForPractice();
         if(host._load!==token||!host.isConnected)return;
-        await show(host,query,bank,{people,workspace:root.AppCore?.storage.workspaceId?.(),batchId:item.batchId,
-            label:[batch.label,item.itemName,group,people.length===1?people[0].name:people.length?people.length+'人':''].filter(Boolean).join(' · ')});
-    }catch(e){if(host._load===token)host.textContent=e.message;}
+        const rendering=show(results,query,bank,{people,workspace:root.AppCore?.storage.workspaceId?.(),batchId:item.batchId,originalShown:originalFirst,
+            label:[originalFirst?'推荐练习':'',batch.label,item.itemName,group,people.length===1?people[0].name:people.length?people.length+'人':''].filter(Boolean).join(' · ')});
+        if(originalFirst)host._practice=results._practice;
+        await rendering;
+    }catch(e){if(host._load===token)results.textContent=e.message;}
 }
 function configure(host,bank){host.replaceChildren();setup(host,bank,async()=>{},'AI 考点识别').open=true;}
 root.PracticePanel={show,fromExam,configure};

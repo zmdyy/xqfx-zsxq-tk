@@ -59,6 +59,9 @@ const server=http.createServer((req,res)=>{
         await score.locator('[data-person-practice]').first().click();
         const personal=score.locator('#personalItemDialog .practice-panel');
         await personal.locator('article').first().waitFor();
+        assert.match(await score.locator('#personalItemDialog .practice-original').innerText(),/原题.*\n[\s\S]*两个电阻串联/);
+        assert.equal(await score.locator('#personalItemDialog .practice-original + div > .practice-panel').count(),1);
+        assert.match(await personal.locator(':scope > .practice-bar strong').innerText(),/^推荐练习/);
         assert.match(await personal.locator('article').first().innerText(),/两根电热丝/);
         assert.equal(await personal.locator('article').getByText(/已知电路总电阻/).count(),0);
         await personal.locator('article').first().getByRole('button',{name:'＋加入试题篮'}).click();
@@ -74,7 +77,9 @@ const server=http.createServer((req,res)=>{
                 rows:[{label:'全班',rows:[row]}],questions:[{q:question,label:'第1题',cells:[{qStudents:[score],avgRate:0}],individualEntry:{affected:[score]}}]};
             showCollectiveHeatmapCellDetail(0,0);
         });
-        await score.locator('[data-heat-practice]').click();
+        const practiceActions=score.locator('#studentListModal .collective-detail-roster .collective-practice-actions');
+        assert.deepEqual(await practiceActions.getByRole('button').allTextContents(),['推荐练习','按人生成AI练习（需api）']);
+        await practiceActions.getByRole('button',{name:'推荐练习',exact:true}).click();
         await score.locator('[data-heat-results] article').first().getByRole('button',{name:'＋加入试题篮'}).click();
         await bank.waitForFunction(()=>document.querySelector('#basketCount').textContent==='1道');
         await bank.click('#clearBasketBtn');
@@ -105,8 +110,9 @@ const server=http.createServer((req,res)=>{
             window.notebookReviewedSnapshots=async()=>[document.createElement('canvas').toDataURL()];
             PracticeAPI.remember({...AiPracticeCore.presets['glm-5.3-flash'],apiKey:'MOCK-KEY'});
             const host=document.createElement('div');host.id='image-only-practice';document.body.append(host);
-            await PracticePanel.fromExam(host,{batchId:'mid',subjectName:'物理',itemName:'3'});
+            await PracticePanel.fromExam(host,{batchId:'mid',subjectName:'物理',itemName:'3'},[],'',{originalFirst:true});
         });
+        await score.locator('#image-only-practice .practice-original img').waitFor();
         assert(inputImages.some(count=>count>0),'confirmed original crop reaches the mock vision model');
         fail=true;
         await bank.locator('[data-similar="infer"]').click();

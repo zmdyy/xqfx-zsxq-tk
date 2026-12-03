@@ -26,4 +26,13 @@ assert.equal(summary({question:'q::2',exam:'本次期',className:'2班',level:'�
 assert.equal(summary({question:'q::2',exam:'exam-now'}).people,8);
 assert.equal(summary({question:'q::2',exam:'exam-now'}).documents,2);
 assert.equal(log.normalize(older).recipients[0].name,'王同学');
+const [sibling]=log.snapshot([{id:'q::1',q,stem:'写出电阻关系'}]);
+const twoParts=log.create({...base,id:'two-parts',source:'ai',items:[part,sibling],recipients:[
+    {name:'甲同学',className:'2班',itemIds:[part.id,sibling.id]},
+    {name:'乙同学',className:'2班',itemIds:[sibling.id]}
+]});
+const twoPartRows=log.search([group,twoParts],{question:'2026 模拟卷'});
+const byQuestion=log.summarize(twoPartRows,{byQuestion:true}).items;
+assert.deepEqual(byQuestion.map(({item,documents,people})=>[item.id,item.partLabel,documents,people.size]),[['q','',2,10]]);
+assert.deepEqual(log.summarize(twoPartRows).items.map(({item,documents})=>[item.id,documents]),[['q::2',2],['q::1',1]]);
 console.log('PASS Word records: group counted once, actual question recipients, same-name classes and workspaces, generic and legacy events');

@@ -8,3 +8,7 @@
 .practice-panel button,.practice-item-link{font:inherit;padding:4px 9px;border:1px solid #bacbd7;background:white;border-radius:4px;color:#185477}
 .practice-item-link{border:0;text-decoration:underline}
 .practice-settings{padding:7px 0}.practice-panel [hidden],.practice-panel[hidden]{display:none}
+.practice-original{margin:8px 0;padding:10px 12px;border:1px solid #d6e1e9;background:#fff;text-align:left;color:#20364a;white-space:normal}
+.practice-original h4{margin:0 0 8px;font-size:14px}
+.practice-original-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.practice-original img{display:block;max-width:min(100%,900px);height:auto;margin:0 auto 8px}

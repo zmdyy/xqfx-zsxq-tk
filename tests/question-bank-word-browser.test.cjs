@@ -184,7 +184,13 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
  });
  assert.equal(recorded.length,1);
  await page.click('#previewCloseBtn');
- await page.click('#bankDetailsButton');await page.locator('#exportHistory > summary').click();
+ await page.click('#bankDetailsButton');
+ await page.locator('#exportCounts > summary').click();
+ await page.fill('#exportCountSearch','观察水瓶琴');
+ const counted=page.locator('#exportHistoryItems tr');
+ await counted.getByText('观察水瓶琴',{exact:false}).waitFor();
+ assert.deepEqual((await counted.locator('td').allTextContents()).slice(1),['2','2']);
+ await page.locator('#exportHistory > summary').click();
  await page.locator('[data-history-field="exam"]').fill('本次月考');
  await page.locator('[data-history-field="student"]').fill('蒋雨欣');
  await page.waitForFunction(()=>document.getElementById('exportHistorySummary').textContent.includes('导出 1 次 · 涉及 1 名学生'));
