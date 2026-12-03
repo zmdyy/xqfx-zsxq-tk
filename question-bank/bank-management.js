@@ -79,6 +79,11 @@ async function execute(){
   $('bmResult').innerHTML=records.map(r=>'<section class="bm-record"><h3>'+E(r.fileName)+'</h3><p class="'+(r.status==='failed'?'error':'')+'">'+E(r.summary)+'</p></section>').join('');
   if(last&&records.length>1)last={fileName:'本次导入的 '+records.length+' 个文件',addedIds:[...new Set(records.flatMap(r=>r.addedIds))]};
   $('bmViewAdded').hidden=!last;
+  if(last&&api.configurePractice){
+   const host=document.createElement('div'),button=document.createElement('button');
+   button.type='button';button.textContent='识别本批考点';host.className='practice-panel';
+   button.onclick=()=>api.configurePractice(host,last);host.append(button);$('bmResult').append(host);
+  }
   $('bmViewAdded').onclick=()=>{api.viewAdded(last);$('bankImportDialog').close()};
   message(records.some(r=>r.status==='failed')?'部分处理未完成，请查看上方结果。':'处理完成。'+(last?'可以直接查看本次新增题目。':''));
   prepared=[];summary();await refreshHistory();

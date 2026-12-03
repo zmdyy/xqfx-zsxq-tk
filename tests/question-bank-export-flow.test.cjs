@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const source=fs.readFileSync(path.join(__dirname,'../question-bank/app.js'),'utf8');
-const patched=source.replace(/init\(\);\s*\}\)\(\);\s*$/,'window.__test={state,buildPages,exportWord};})();');
+const patched=source.replace(/init\(\);\s*\}\)\(\);\s*$/,'window.__test={state,buildPages,exportWord,setDB:value=>db=value};})();');
 assert.notEqual(source,patched);
 let downloads=0,calls=0,confirmCount=0;
 class MockBlob{constructor(){this.size=2200}}
@@ -25,12 +25,14 @@ const elements={
  wordDownloadLink:{style:{},click(){downloads++}},
  previewDownloadLink:{style:{}}
 };
-const window={PhysicsPaperLayout:require('../question-bank/paper-layout.js'),PhysicsWordExport:{async createDocx(){calls++;return new MockBlob()}}};
+const window={PracticeExportHistory:require('../question-bank/export-history.js'),PhysicsPaperLayout:require('../question-bank/paper-layout.js'),PhysicsWordExport:{async createDocx(){calls++;return new MockBlob()}}};
 let urlIndex=0;
 vm.runInNewContext(patched,{window,document:{getElementById:id=>elements[id]},Blob:MockBlob,confirm:()=>{confirmCount++;return true},console,
 URL:{createObjectURL:()=>('blob:mock-'+(++urlIndex)),revokeObjectURL(){}}
 },{timeout:1000});
 const test=window.__test;
+const persisted=[];
+test.setDB({transaction(){const tx={objectStore:()=>({put(record){persisted.push(record);queueMicrotask(()=>tx.oncomplete());}})};return tx;}});
 test.state.questions=[{id:'q1',type:'作图题',stem:'题目',answer:'答案',images:[],answerImages:[],review:'approved',parts:[]}];
 test.state.basket=['q1'];
 (async()=>{
@@ -45,10 +47,11 @@ assert.equal(downloads,2,'main export first click must download');assert.equal(c
 test.state.questions[0].review='pending';
 test.state.preview=test.buildPages();
 await test.exportWord();
-assert.equal(downloads,3);assert.ok(confirmCount>0);
+assert.equal(downloads,3);assert.ok(confirmCount>0);assert.equal(persisted.length,3);
+elements.wordDownloadLink.click();assert.equal(downloads,4);assert.equal(persisted.length,3,'downloading the existing file does not record another export');
 window.PhysicsWordExport.createDocx=async()=>{throw new Error('生成文件失败')};
 await test.exportWord();
-assert.equal(downloads,3);
+assert.equal(downloads,4);assert.equal(persisted.length,3);
 assert.match(elements.previewStatus.textContent,/生成文件失败/);
 console.log('PASS: main/preview export, pending confirmation, fallback, visible error');
 })().catch(e=>{console.error(e);process.exitCode=1});

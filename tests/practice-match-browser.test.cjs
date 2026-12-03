@@ -1,0 +1,117 @@
+'use strict';
+const assert=require('node:assert/strict');
+const http=require('node:http');
+const fs=require('node:fs');
+const path=require('node:path');
+const {chromium}=require('playwright');
+const root=path.resolve(__dirname,'..');
+const rows=[
+    ['origin','两个电阻串联，电源电压6 V，两个电阻值分别为2 Ω、4 Ω，求电路的电流。','先算总电阻，再用欧姆定律。'],
+    ['variant','两根电热丝串联，电源电压12 V，两个电阻值分别为4 Ω和8 Ω，求电路的电流。','I=U/(R1+R2)，结果是1A。'],
+    ['direct','电源电压6 V，已知电路总电阻3 Ω，求电流。','I=U/R=2 A。'],
+    ['adjust','更换定值电阻后应该如何调节滑片？','保持电压不变。'],
+    ['infer','探究电流与电阻的关系，根据实验数据归纳结论。','电流与电阻成反比。']
+].map(([id,stem,answer],i)=>({id,stem,answer,type:'计算题',source:'模拟卷',sourceNo:String(i+1),images:[],answerImages:[],tags:[],parts:[],review:'approved'}));
+const server=http.createServer((req,res)=>{
+    const file=path.resolve(root,'.'+new URL(req.url,'http://localhost').pathname.replace(/\/$/,'/index.html'));
+    if(!file.startsWith(root+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile())return res.writeHead(404).end();
+    res.setHeader('content-type',({'.js':'application/javascript','.html':'text/html; charset=utf-8','.css':'text/css','.json':'application/json'}[path.extname(file)]||'application/octet-stream'));
+    fs.createReadStream(file).pipe(res);
+});
+(async()=>{
+    await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+    const browser=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE,args:['--no-sandbox','--disable-dev-shm-usage']});
+    try{
+        const context=await browser.newContext(),errors=[],calls=[],inputImages=[];
+        let fail=false,hold=false,unblock;
+        await context.route('**/ai/chat',async route=>{
+            const input=route.request().postDataJSON().messages[1].content;
+            const doc=JSON.parse(input[0].text);
+            inputImages.push(input.filter(block=>block.type==='image_url').length);
+            calls.push(doc);assert(!JSON.stringify(doc).includes('校验学生'));
+            if(fail)return route.fulfill({status:503,json:{error:'模拟服务不可用'}});
+            if(hold&&doc.id==='direct')await new Promise(resolve=>{unblock=resolve;});
+            const value=doc.candidates?{ids:doc.candidates.filter(q=>q.id==='variant').map(q=>q.id)}:
+                {parts:doc.parts.map(p=>({task:'求串联电路的电流',steps:['计算总电阻','使用欧姆定律'],evidence:p.stem,image_required:false}))};
+            await route.fulfill({json:{content:JSON.stringify(value)}}).catch(error=>{if(doc.id!=='direct')throw error;});
+        });
+        const score=await context.newPage(),base='http://127.0.0.1:'+server.address().port;
+        score.on('pageerror',e=>errors.push(e.message));
+        await score.goto(base);await score.evaluate(()=>dataStartupPromise);
+        await score.evaluate(async rows=>{
+            async function seed(name,store,values){
+                const db=await new Promise((resolve,reject)=>{
+                    const r=indexedDB.open(name,1);r.onupgradeneeded=()=>{for(const s of store==='workspaces'?[store]:['questions','settings','events'])r.result.createObjectStore(s,{keyPath:'id'});};
+                    r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);
+                });
+                await new Promise((resolve,reject)=>{const t=db.transaction(store,'readwrite');for(const value of values)t.objectStore(store).put(value);t.oncomplete=resolve;t.onerror=reject;});db.close();
+            }
+            await seed('PhysicsTrainingBankWorkspaceRegistry','workspaces',[{id:'physics',name:'九年级备考题库',grade:'九年级',academicYear:'2026'}]);
+            await seed('PhysicsTrainingBankV1_physics','questions',rows);
+            localStorage.setItem('xqfx:bank-last-workspace','physics');
+            window.extractCompleteQuestionTextFromPdf=()=>({text:rows[0].stem,fileName:'模拟卷'});
+            const student={name:'校验学生',class:'801',subjects:{总分:{score:70,gradeRank:1},物理:{score:50,gradeRank:1,subScores:{1:{score:0,maxScore:2,studentAnswer:'B'}}}}};
+            const batch={id:'mid',label:'月考',combinedStudentData:[student],allSubjectHeaders:[{name:'物理'},{name:'总分'}],uploadedPdfs:[]};
+            DataPool.batches.push(batch);DataPool.currentBatchId=batch.id;combinedStudentData=[student];allSubjectHeaders=batch.allSubjectHeaders;
+        },rows);
+        await score.click('[data-tab="tab-personal"]');
+        await score.locator('[data-item-subject="物理"]').first().click();
+        await score.locator('[data-person-practice]').first().click();
+        const personal=score.locator('#personalItemDialog .practice-panel');
+        await personal.locator('article').first().waitFor();
+        assert.match(await personal.locator('article').first().innerText(),/两根电热丝/);
+        assert.equal(await personal.locator('article').getByText(/已知电路总电阻/).count(),0);
+        await personal.locator('article').first().getByRole('button',{name:'＋加入试题篮'}).click();
+        const bank=await context.newPage();bank.on('pageerror',e=>errors.push(e.message));
+        await bank.goto(base+'/question-bank/index.html?workspace=physics');
+        await bank.waitForFunction(()=>document.querySelector('#basketCount').textContent==='1道');
+        await bank.click('#clearBasketBtn');
+        await score.evaluate(()=>{
+            document.querySelector('#personalItemDialog').close();
+            const row={姓名:'校验学生',班级:'801'},score={row,rate:0,score:0};
+            const question={title:'1',scoreHeader:'物理_1（2分）',students:[score]};
+            collectiveHeatmapContext={batchId:'mid',subjectName:'物理',threshold:.6,fd:{nameField:'姓名',classField:'班级'},
+                rows:[{label:'全班',rows:[row]}],questions:[{q:question,label:'第1题',cells:[{qStudents:[score],avgRate:0}],individualEntry:{affected:[score]}}]};
+            showCollectiveHeatmapCellDetail(0,0);
+        });
+        await score.locator('[data-heat-practice]').click();
+        await score.locator('[data-heat-results] article').first().getByRole('button',{name:'＋加入试题篮'}).click();
+        await bank.waitForFunction(()=>document.querySelector('#basketCount').textContent==='1道');
+        await bank.click('#clearBasketBtn');
+        await bank.locator('[data-similar="origin"]').click();
+        const rec=bank.locator('.similar-results .practice-panel').first();
+        await rec.locator('article').first().waitFor();
+        await rec.getByText('推荐设置',{exact:true}).click();
+        const settings=rec.locator('.practice-settings');
+        await settings.locator('select').first().selectOption('glm-5.3-flash');
+        await settings.locator('input[type=password]').fill('MOCK-KEY');
+        await settings.getByRole('button',{name:'应用'}).click();
+        await rec.getByText('AI 推荐',{exact:true}).waitFor();assert.equal(calls.length,2);
+        await bank.locator('[data-similar="origin"]').click();
+        await rec.getByText('AI 推荐',{exact:true}).waitFor();assert.equal(calls.length,2);
+        await rec.getByText('推荐设置',{exact:true}).click();
+        hold=true;
+        await settings.getByRole('button',{name:'识别细致考点'}).click();
+        await settings.getByText('1 / 5',{exact:true}).waitFor();
+        await bank.locator('#practiceIndexPause').click();
+        await settings.getByText('已暂停',{exact:true}).waitFor();
+        hold=false;unblock?.();
+        await settings.getByRole('button',{name:'识别细致考点'}).click();
+        await settings.getByText('识别完成',{exact:true}).waitFor();
+        assert.equal(calls.filter(doc=>doc.id==='adjust').length,1,'completed profiles are kept when resuming');
+        await score.evaluate(async()=>{
+            window.extractCompleteQuestionTextFromPdf=()=>({text:'',fileName:'扫描原卷'});
+            window.notebookReviewStatus=()=>true;
+            window.notebookReviewedSnapshots=async()=>[document.createElement('canvas').toDataURL()];
+            PracticeAPI.remember({...AiPracticeCore.presets['glm-5.3-flash'],apiKey:'MOCK-KEY'});
+            const host=document.createElement('div');host.id='image-only-practice';document.body.append(host);
+            await PracticePanel.fromExam(host,{batchId:'mid',subjectName:'物理',itemName:'3'});
+        });
+        assert(inputImages.some(count=>count>0),'confirmed original crop reaches the mock vision model');
+        fail=true;
+        await bank.locator('[data-similar="infer"]').click();
+        await bank.getByText(/本地推荐 · 模拟服务不可用/).waitFor();
+        assert.deepEqual(errors,[]);
+        console.log('PASS two-click individual and heatmap recommendations, cross-grade basket, AI cache, pause/resume and local fallback');
+    }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
+})().catch(e=>{console.error(e);process.exitCode=1;});

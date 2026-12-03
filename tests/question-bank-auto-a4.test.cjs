@@ -7,7 +7,7 @@ const css=fs.readFileSync(path.join(__dirname,'../question-bank/style.css'),'utf
 for(const label of ['检索与筛选','题目资源','试题篮','组卷设置'])assert.ok(html.includes(label));
 for(const name of ['basket-section','layout-decision','usage-section','workflow-heading'])assert.ok(html.includes(name));
 assert.match(css,/\.workspace\{grid-template-columns/);
-const modified=src.replace(/init\(\);\s*\}\)\(\);\s*$/,'window.__test={state,showPreview,exportWord,buildPages,inspectPageFit};})();');
+const modified=src.replace(/init\(\);\s*\}\)\(\);\s*$/,'window.__test={state,showPreview,exportWord,buildPages,inspectPageFit,setDB:value=>db=value};})();');
 assert.notEqual(modified,src);
 class StubBlob{constructor(){this.size=2048}}
 let isDouble=false,exported=[],clicks=0;
@@ -26,12 +26,13 @@ for(const id of ['previewFront','previewBack']){
  sheet.querySelector=selector=>selector==='.foot'?{getBoundingClientRect:()=>({top:970,bottom:1000})}:null;
  sheet.querySelectorAll=selector=>selector==='img'?[]:[content(isDouble?830:1050),content(isDouble?850:1060)];
 }
-const window={PhysicsPaperLayout:require('../question-bank/paper-layout.js'),StudentPracticeExport:{getSelection:()=>null,isStudentMode:()=>false,promptForExport:async()=>({mode:'generic',student:null})},
+const window={PracticeExportHistory:require('../question-bank/export-history.js'),PhysicsPaperLayout:require('../question-bank/paper-layout.js'),StudentPracticeExport:{getSelection:()=>null,isStudentMode:()=>false,promptForExport:async()=>({mode:'generic',student:null})},
  PhysicsWordExport:{async createDocx(options){exported.push(options.layout);return new StubBlob()}}};
 let index=0;
 vm.runInNewContext(modified,{window,document:{getElementById:id=>elements[id]},Blob:StubBlob,console,confirm:()=>true,
  URL:{createObjectURL:()=>('blob:test-'+ ++index),revokeObjectURL(){}}
 },{timeout:1000});
+window.__test.setDB({transaction(){const tx={objectStore:()=>({put(){queueMicrotask(()=>tx.oncomplete());}})};return tx;}});
 window.__test.state.questions=[{id:'q1',stem:'图像作图题',answer:'参考答案',type:'作图题',review:'approved',images:[],answerImages:[],revision:1}];
 window.__test.state.basket=['q1'];
 (async()=>{

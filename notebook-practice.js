@@ -25,13 +25,19 @@ function decorate(){
   if(!item)return;
   if(!/物理/.test(item.subjectName)){button.disabled=true;button.textContent='该科目题库尚未接入';return;}
   const context=contextFor(item);
-  if(!context.targets.length){button.disabled=true;button.textContent='推荐练习（请先标注知识点）';button.title='在小题分析中完成本题的 AI 知识点标注或人工标注后，再打开错题本。';return;}
-  button.textContent='推荐练习';button.title=context.wholeOnly?'按整题涉及知识点找题；不判定所有知识点均未掌握':'按失分小问的知识点找题';
+  if(!window.PracticePanel&&!context.targets.length){button.disabled=true;button.textContent='推荐练习（请先标注知识点）';button.title='在小题分析中完成本题的 AI 知识点标注或人工标注后，再打开错题本。';return;}
+  button.textContent='推荐练习';button.title=context.wholeOnly?'按整题任务找题':'按失分小问找题';
  });
 }
 document.addEventListener('click',event=>{
  const button=event.target.closest('[data-notebook-practice]');if(!button||button.disabled)return;
  const item=window.lastErrorNotebookExport?.subjects[Number(button.dataset.subjectIndex)]?.items[Number(button.dataset.itemIndex)];if(!item)return;
+ if(window.PracticePanel){
+  let panel=button.nextElementSibling;
+  if(!panel?.hasAttribute('data-notebook-results')){panel=document.createElement('div');panel.dataset.notebookResults='';button.after(panel);}
+  const report=window.lastErrorNotebookExport;
+  void PracticePanel.fromExam(panel,item,[{name:report.studentName,className:report.studentClass}]);return;
+ }
  try{
   const context=contextFor(item);if(!context.targets.length)throw Error('未找到可用的知识点标注，请重新打开错题本。');
   const token=crypto.randomUUID();WrongQuestionRecommendations.saveContext(localStorage,context,token);

@@ -28,6 +28,7 @@ const root={
  pinyinPro:{pinyin:name=>({张三:['zhang','san'],李言:['li','yan']}[name]||[name])}
 };
 vm.runInNewContext(names,{window:root,console},{timeout:1000});
+vm.runInNewContext(fs.readFileSync(path.join(base,'export-history.js'),'utf8'),{window:root,console},{timeout:1000});
 const ids=['exportStudentHint','exportStudentName','exportStudentClass','exportStudentMatches','exportStudentToggle',
  'exportStudentError','exportStudentHistory','exportConfirmStudent','exportGenericWord',
  'exportStudentCancel','studentNameDialog'];

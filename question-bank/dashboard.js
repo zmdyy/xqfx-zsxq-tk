@@ -10,17 +10,17 @@ function showStatus(message,error=false){
  const el=$('dashboardStatus');if(!el)return;
  el.textContent=message;el.classList.toggle('error',error);
 }
-function readQuestions(){
+function readStore(store){
  return new Promise((resolve,reject)=>{
    if(!root.indexedDB){reject(new Error('当前浏览器不支持 IndexedDB'));return}
    const req=root.indexedDB.open(DB_NAME);
    req.onerror=()=>reject(req.error||new Error('打不开本地题库数据库'));
    req.onsuccess=()=>{
      const db=req.result;
-     if(!db.objectStoreNames.contains(STORE)){db.close();resolve([]);return}
+     if(!db.objectStoreNames.contains(store)){db.close();resolve([]);return}
      let tx;
-     try{tx=db.transaction(STORE,'readonly')}catch(e){db.close();reject(e);return}
-     const out=tx.objectStore(STORE).getAll();
+     try{tx=db.transaction(store,'readonly')}catch(e){db.close();reject(e);return}
+     const out=tx.objectStore(store).getAll();
      out.onsuccess=()=>resolve(out.result||[]);
      out.onerror=()=>reject(out.error||new Error('读取题目记录失败'));
      tx.oncomplete=()=>db.close();
@@ -28,6 +28,7 @@ function readQuestions(){
    };
  });
 }
+const readQuestions=()=>readStore(STORE);
 async function readKnowledgeCatalog(){
  const byName=new Map(),byId=new Map();let error=null;
  try{
@@ -61,7 +62,8 @@ function resetFilters(){
 async function init(){
  if(!root.PhysicsBankDetails){showStatus('统计图表模块加载失败，请按 Ctrl+F5 刷新。',true);return}
  try{
-   const workspace=await root.PhysicsBankWorkspace.resolve();DB_NAME=workspace.dbName;root.PhysicsBankWorkspace.decorateLinks();
+   const workspace=await root.PhysicsBankWorkspace.resolve({readOnly:true});DB_NAME=workspace.dbName;root.PhysicsBankWorkspace.decorateLinks();
+   root.PracticeExportHistoryView?.init(()=>readStore('events'),workspace.id);
    const [loaded,lookup]=await Promise.all([readQuestions(),readKnowledgeCatalog()]);
    questions=loaded;
    api={

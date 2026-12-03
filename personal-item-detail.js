@@ -61,6 +61,7 @@ function collectSubjectItems(student, students, headers, subject) {
         const columnSuffix = /_c(?:ol)?(\d+)$/i.exec(key);
         const name = definition?.name || (columnSuffix ? key.slice(0, columnSuffix.index) : key);
         return [{
+            itemName:name,lookupKey:key,sharedScore:own?.sharedScore,
             name: name + (columnSuffix ? '（列 ' + (Number(columnSuffix[1])+1) + '）' : '') + (own?.sharedScore ? '（合并计分）' : ''),
             score: own?.score ?? null,
             max,
@@ -115,7 +116,7 @@ function showDialog(student, subjects, preferredSubject, students, headers) {
         const title = escapeHtml(subject)+'小题得分对比';
         section.innerHTML = renderReportListImageHeading(title,{heading:'h3'})+
             '<div class="scroll-container"><table class="sr-table"><thead><tr><th scope="col">题号 / 模块</th><th scope="col">得分 / 满分</th><th scope="col">学生作答</th><th scope="col">正确答案</th><th scope="col">个人得分率</th><th scope="col">全体得分率</th><th scope="col">与全体差值</th></tr></thead><tbody>'+
-            items.map(row=>{
+            items.map((row,index)=>{
                 const chosenKey = answerKey(row.response);
                 const correctKey = answerKey(row.correct);
                 const correctIsChoice = /^[A-H]{1,8}$/.test(correctKey);
@@ -125,11 +126,25 @@ function showDialog(student, subjects, preferredSubject, students, headers) {
                 const correct = row.correct
                     ? (correctIsChoice ? '<span class="collective-correct-option">'+escapeHtml(row.correct)+'</span>' : escapeHtml(row.correct))
                     : row.conflictingAnswers ? '记录不一致' : '—';
-                return '<tr><td>'+escapeHtml(row.name)+'</td><td>'+(row.score ?? '—')+' / '+(row.max ?? '—')+
+                const label=escapeHtml(row.name);
+                const trigger=/物理/.test(subject)?'<button type="button" class="practice-item-link" data-person-practice="'+index+'">'+label+'</button>':label;
+                return '<tr><td>'+trigger+'</td><td>'+(row.score ?? '—')+' / '+(row.max ?? '—')+
                     '</td><td>'+response+'</td><td>'+correct+'</td><td>'+rateCell(row.rate)+
                     '</td><td>'+rateCell(row.cohortRate,row.count)+'</td><td>'+comparison(row)+'</td></tr>';
             }).join('')+'</tbody></table></div>'+
             '<p class="sr-note-box">全体范围为本次考试全部已导入学生。每题用有效记录的总得分除以总满分，人数随题显示。「—」表示缺少可用数据。</p>';
+        section.onclick=event=>{
+            const button=event.target.closest('[data-person-practice]');
+            if(!button||!root.PracticePanel)return;
+            const old=section.querySelector('[data-practice-row]'),row=button.closest('tr');
+            const closing=old?.previousElementSibling===row;
+            old?.firstElementChild?._practice?.abort();old?.remove();
+            if(closing)return;
+            const item=items[Number(button.dataset.personPractice)];
+            const detail=document.createElement('tr'),cell=detail.insertCell();detail.dataset.practiceRow='';cell.colSpan=7;row.after(detail);
+            void root.PracticePanel.fromExam(cell,{batchId:DataPool.getCurrentBatch()?.id,subjectName:subject,
+                itemName:item.itemName,lookupItemName:item.lookupKey,sharedScore:item.sharedScore},[{name,className:student.class}]);
+        };
         content.replaceChildren(section);
     };
     for (const subject of subjects) {

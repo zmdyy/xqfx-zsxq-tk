@@ -5,22 +5,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>题库明细 · 知识点覆盖</title>
 <link rel="stylesheet" href="./style.css?v=20261014edit6">
-<script src="./workspace.js?v=shared-practice"></script>
+<script src="./workspace.js?v=export-history"></script>
+<script src="../pinyin-pro.js"></script>
+<script src="../student-name-search.js?v=20261011alias2"></script>
+<script src="./export-history.js?v=1"></script>
+<script src="./export-history-view.js?v=1" defer></script>
 <script src="../echarts.min.js"></script>
 <script src="../data/knowledge/concept-assessment-data.js?v=20261012v5"></script>
 <script src="../data/knowledge/concept-assessment.js?v=20261012v5"></script>
 <script src="./physics-distribution.js?v=20261014export7"></script>
 <script src="./details.js?v=20261014distribution4"></script>
-<script src="./dashboard.js?v=20261123ws1" defer></script>
+<script src="./dashboard.js?v=export-history" defer></script>
 </head>
 <body>
 <header class="topbar">
   <div><a href="./index.html">← 返回题库选题</a><a href="../index.html">学情分析</a><h1>题库明细 · 知识点覆盖</h1><span class="sub">独立统计页面 · 只读取本浏览器题库</span></div>
-  <div class="top-actions"><a class="button muted" href="./index.html">返回题目列表</a></div>
+  <div class="top-actions"><a class="button muted" href="#exportHistory">导出记录</a><a class="button muted" href="./index.html">返回题目列表</a></div>
 </header>
 <main class="dashboard-page">
 <div class="privacy">该页面读取当前浏览器已导入的题库数据，不会上传题干、学生信息或题目图片。题库数据仍通过原题库页面导入和管理。</div>
 <div id="dashboardStatus" role="status" aria-live="polite" class="dashboard-status">正在读取本地题库…</div>
+<div data-export-history></div>
 <section id="bankDetails" class="bank-details" aria-label="题库明细可视化">
   <div class="detail-head">
     <div><h2>题库明细 · 知识点覆盖</h2><p>按真实题目ID统计，交叉知识点允许一题关联多个知识点，实际总题数不重复累加。</p></div>

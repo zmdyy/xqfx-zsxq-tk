@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const base=path.join(__dirname,'..');
 const common=fs.readFileSync(path.join(base,'student-name-search.js'),'utf8');
 const source=fs.readFileSync(path.join(base,'question-bank/app.js'),'utf8');
-const root={pinyinPro:{pinyin(name){return ({
+const root={PracticeExportHistory:require('../question-bank/export-history.js'),pinyinPro:{pinyin(name){return ({
  '张三':['zhang','san'],'王善嘉':['wang','shan','jia'],
  '李言':['li','yan']
 })[name]||[name]}}};
@@ -52,18 +52,19 @@ await root.__test.exportWord();
 assert.equal(downloads,1);assert.equal(generateCount,1);
 assert.match(elems.wordDownloadLink.download,/^801_张三_物理精准练习_\d{4}-\d{2}-\d{2}\.docx$/);
 let ev=root.__test.state.events[0];
-assert.equal(ev.kind,'student-word-export');assert.equal(ev.student.name,'张三');
-assert.equal(ev.student.className,'801');assert.equal(ev.items[0].id,'Q101::1');assert.equal(ev.items[0].revision,3);
+assert.equal(ev.kind,'practice-word-export');assert.equal(ev.recipients[0].name,'张三');
+assert.equal(ev.recipients[0].className,'801');assert.equal(ev.items[0].id,'Q101::1');assert.equal(ev.items[0].revision,3);
 assert.equal(ev.items[0].partLabel,'(1)');
 assert.ok(historyRenders>0);
 root.__test.invalidateWordDownload();assert.equal(elems.wordDownloadLink.style.display,'none');
 choice.className='802';choice.key='802\u001f张三\u001f张三';
 root.__test.state.preview=root.__test.buildPages();
 await root.__test.exportWord();
-assert.equal(root.__test.state.events.length,2);assert.equal(root.__test.state.events[1].student.className,'802');
+assert.equal(root.__test.state.events.length,2);assert.equal(root.__test.state.events[1].recipients[0].className,'802');
 studentMode=false;
 root.__test.state.preview=root.__test.buildPages();
 await root.__test.exportWord();
-assert.equal(root.__test.state.events.length,2,'generic export does not create student record');
+assert.equal(root.__test.state.events.length,3,'generic export records the document');
+assert.deepEqual(root.__test.state.events[2].recipients,[],'generic export has no named recipient');
 console.log('PASS: Chinese/full/initials search, class-disambiguated filename, exact subquestion history, generic export');
 })().catch(e=>{console.error(e);process.exitCode=1});

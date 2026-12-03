@@ -1,0 +1,10 @@
+.practice-panel{margin:8px 0;padding:10px 12px;background:#f4f8fb;border:1px solid #c6d8e5;color:#20364a;font-size:14px;text-align:left;white-space:normal}
+.practice-bar,.practice-settings{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.practice-panel .practice-bar>strong{margin-right:auto}
+.practice-panel article{padding:10px 0;border-top:1px solid #d5e0e8;margin-top:8px}
+.practice-panel img{max-width:min(100%,360px);max-height:200px;object-fit:contain;display:inline-block}
+.practice-panel article>div:not(.practice-bar){white-space:pre-wrap}
+.practice-panel summary,.practice-item-link{cursor:pointer;color:#195d83}
+.practice-panel button,.practice-item-link{font:inherit;padding:4px 9px;border:1px solid #bacbd7;background:white;border-radius:4px;color:#185477}
+.practice-item-link{border:0;text-decoration:underline}
+.practice-settings{padding:7px 0}.practice-panel [hidden],.practice-panel[hidden]{display:none}

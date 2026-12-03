@@ -112,7 +112,7 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
      get.onerror=()=>{db.close();reject(get.error);};
     };
    }));
-   assert.ok(records.some(record=>record.student?.name==='周小雨'&&record.scoreWorkspaceId==='word-eighth'));
+   assert.ok(records.some(record=>record.recipients?.some(person=>person.name==='周小雨')&&record.scoreWorkspaceId==='word-eighth'));
   }
   const message=await page.locator('#previewStatus').innerText();if(overflow==='yes')assert.match(message,/超出 A4.*仍已导出/);
   const zip=await JSZip.loadAsync(fs.readFileSync(path.join(output,name+'.docx'))),xml=await zip.file('word/document.xml').async('string');
@@ -166,6 +166,29 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
  assert.doesNotMatch(cover,/蒋雨欣\(b\)|赵楠|李晓|周小雨|观察水瓶琴/);
  assert.match(paper,/观察水瓶琴/);
  assert.doesNotMatch(paper,/蒋雨欣|王晨/);
+ await page.waitForFunction(async()=>{
+  const bank=await PhysicsBankWorkspace.readForPractice(PhysicsBankWorkspace.current().id);
+  return bank.events.some(event=>event.exam?.id==='current'&&event.recipients?.length===2);
+ });
+ const groupRecord=await page.evaluate(async()=>{
+  const bank=await PhysicsBankWorkspace.readForPractice(PhysicsBankWorkspace.current().id);
+  return bank.events.find(event=>event.exam?.id==='current'&&event.recipients?.length===2);
+ });
+ assert.equal(groupRecord.scoreWorkspaceId,'word-test');
+ assert.deepEqual(groupRecord.recipients.map(({name,className,grade})=>[name,className,grade]),[['蒋雨欣','801','A'],['王晨','801','A']]);
+ const repeated=page.waitForEvent('download');
+ await page.locator('#previewDownloadLink').click();await repeated;
+ const recorded=await page.evaluate(async()=>{
+  const bank=await PhysicsBankWorkspace.readForPractice(PhysicsBankWorkspace.current().id);
+  return bank.events.filter(event=>event.exam?.id==='current');
+ });
+ assert.equal(recorded.length,1);
+ await page.click('#previewCloseBtn');
+ await page.click('#bankDetailsButton');await page.locator('#exportHistory > summary').click();
+ await page.locator('[data-history-field="exam"]').fill('本次月考');
+ await page.locator('[data-history-field="student"]').fill('蒋雨欣');
+ await page.waitForFunction(()=>document.getElementById('exportHistorySummary').textContent.includes('导出 1 次 · 涉及 1 名学生'));
+
  const directBank=new URL(page.url());
  directBank.searchParams.delete('scoreWorkspace');
  directBank.searchParams.delete('scoreBatch');

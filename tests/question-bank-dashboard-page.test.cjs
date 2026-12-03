@@ -41,6 +41,7 @@ const window={
   set onsuccess(fn){queueMicrotask(fn)},
   set onerror(fn){}
  }}},
+ PhysicsBankWorkspace:{async resolve(options){assert.equal(options.readOnly,true);return {id:'example',dbName:'PhysicsTrainingBankV1'}},decorateLinks(){},current:()=>({meta:{id:'example'}})},
  location:{href:'about:blank'},
  PhysicsBankDetails:{
   init(api){loaded++;this.api=api},
@@ -59,6 +60,6 @@ assert.equal(typeof initCallback,'function');
  assert.equal(loaded,1);assert.equal(updated,1);
  assert.match(status.textContent,/2 道题/);
  window.PhysicsBankDetails.api.focusConcept('速度');
- assert.equal(window.location.href,'./index.html?concept_name='+encodeURIComponent('速度'));
+ assert.equal(window.location.href,'./index.html?concept_name='+encodeURIComponent('速度')+'&workspace=example');
  console.log('PASS: dashboard is separate, reads local bank, and returns to filtered question list');
 })().catch(e=>{console.error(e);process.exitCode=1});

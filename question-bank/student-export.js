@@ -78,6 +78,10 @@ async function loadRoster(){
          entry.scoreWorkspaceId=workspace.id;
          entry.workspaceLabel=labelFor(workspace);
          entry.studentKey=keyOf(entry);
+         if(batch===currentBatch){
+           entry.exam={id:batch.id,label:batch.label||'未命名考试'};
+           entry.subject='物理';entry.grade=root.AppCore.grade?.(stu.subjects?.物理?.grade)||clean(stu.subjects?.物理?.grade);
+         }
          if(seen.has(entry.studentKey))continue;
          seen.add(entry.studentKey);all.push(entry);
        }
@@ -146,14 +150,14 @@ function renderGroup(){
    exam?'该考试所选班级没有已保存的等级。':'没有已保存的考试，请先在学情分析保存本次考试。';
  confirmGroup.disabled=!names.length;
  if(!names.length)return null;
- return {examLabel:exam.label,className:classSelect.value,subject,grade,names};
+ return {examLabel:exam.label,className:classSelect.value,subject,grade,names,scoreWorkspaceId:exam.workspaceId,exam:{id:exam.batchId,label:exam.label}};
 }
 function searchRoster(input,limit=20){
  if(!root.StudentNameSearch)return [];
  return root.StudentNameSearch.search(students,clean(input),{limit});
 }
 function asSelected(entry){
- return {key:entry.studentKey,name:entry.displayName,className:entry.className,rawName:entry.rawName,scoreWorkspaceId:entry.scoreWorkspaceId};
+ return {key:entry.studentKey,name:entry.displayName,className:entry.className,rawName:entry.rawName,scoreWorkspaceId:entry.scoreWorkspaceId,exam:entry.exam,subject:entry.subject,grade:entry.grade};
 }
 function getSelection(){return mode==='student'?selected:null}
 function isStudentMode(){return mode==='student'}
@@ -166,13 +170,18 @@ function renderHistory(){
  const holder=$('exportStudentHistory');if(!holder)return;
  holder.replaceChildren();
  if(!currentCandidate?.studentKey)return;
- const records=eventsReader().filter(x=>x.kind==='student-word-export'&&x.student&&
-     (x.scoreWorkspaceId??null)===currentCandidate.scoreWorkspaceId&&
-     (x.student.key===currentCandidate.studentKey||
-       ((root.StudentNameSearch?.normalizeClassName(x.student.className)||x.student.className)===currentCandidate.className &&
-       x.student.name===currentCandidate.displayName)));
+ const history=root.PracticeExportHistory;
+ if(!history)return;
+ const identity=history.personKey(currentCandidate.scoreWorkspaceId,{name:currentCandidate.displayName,className:currentCandidate.className});
+ const records=[];
+ for(const event of eventsReader()){
+   const row=history.normalize(event);
+   const person=row?.recipients.find(person=>history.personKey(row.scoreWorkspaceId,person)===identity||
+      ((row.scoreWorkspaceId??null)===(currentCandidate.scoreWorkspaceId??null)&&person.key===currentCandidate.studentKey));
+   if(person)records.push(person);
+ }
  if(!records.length){holder.textContent='该学生目前没有生成过的练习。';return}
- const unique=new Set(records.flatMap(x=>(x.items||[]).map(i=>i.id))).size;
+ const unique=new Set(records.flatMap(person=>person.itemIds)).size;
  holder.textContent='已为该生生成 '+records.length+' 份 Word，涉及 '+unique+' 道不同题目/子题。';
 }
 function setCandidate(entry){

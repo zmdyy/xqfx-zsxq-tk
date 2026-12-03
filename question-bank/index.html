@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="./style.css?v=exam-group-cover">
 <link rel="stylesheet" href="./quality-review.css?v=duplicate-layout">
 <script src="../jszip.min.js"></script>
-<script src="./workspace.js?v=shared-practice"></script>
+<script src="./workspace.js?v=export-history"></script>
 <script src="./bank-package.js?v=20261014backup3"></script>
 <script src="../katex.min.js"></script>
 <script src="../mathml2omml.js?v=20261028-xml1"></script>
@@ -20,14 +20,17 @@
 <script src="./bank-classify.js?v=20261014export7"></script>
 <script src="./question-sources.js?v=20261014manage2"></script>
 <script src="./bank-backup.js?v=20261123ws1"></script>
-<script src="./bank-management.js?v=import-results-dialog"></script>
+<script src="./bank-management.js?v=practice-recommendation"></script>
 <script src="./bank-merge.js?v=question-layout"></script>
 <script src="../pinyin-pro.js"></script>
 <script src="../student-name-search.js?v=20261011alias2"></script>
 <script src="../app-core.js?v=score-workspaces"></script>
-<script src="./student-export.js?v=exam-group-cover"></script>
+<script src="./export-history.js?v=1"></script>
+<script src="./export-history-view.js?v=1"></script>
+<script src="./student-export.js?v=export-history"></script>
 <script src="./word-export.js?v=exam-group-cover"></script>
 <link rel="stylesheet" href="./exam-trends.css?v=20261018-score3">
+<link rel="stylesheet" href="../practice-panel.css?v=1">
 </head>
 <body>
 <div id="questionBankHome">
@@ -121,8 +124,13 @@
   <div id="activeFilterSummary" class="bank-active-filters" aria-live="polite" hidden></div>
 </section>
 <div id="status" role="status"></div>
+<div id="practiceIndexProgress" class="practice-panel practice-bar" hidden aria-label="AI 考点识别进度">
+ <strong>AI 考点识别</strong><span id="practiceIndexText" role="status"></span>
+ <button id="practiceIndexPause" type="button">暂停识别</button><button id="practiceIndexDismiss" type="button">收起</button>
+</div>
 <div id="examReturn" class="exam-return" hidden><button type="button" id="examReturnButton">← 返回考情</button> <span id="examPracticeNote"></span></div>
 <section id="bankDetailsPanel" class="bank-details" hidden aria-label="题库明细可视化">
+  <div data-export-history></div>
   <div class="detail-head">
     <div><h2>题库明细 · 知识点覆盖</h2><p>按真实题目ID统计，交叉知识点允许一题关联多个知识点，实际总题数不重复累加。</p></div>
     <div class="detail-actions"><label>数据范围 <select id="detailScope"><option value="all">全部题目</option><option value="approved">仅已审核</option></select></label>
@@ -272,7 +280,13 @@
 <script src="./teacher-editor.js?v=remove-picture"></script>
 <script src="../wrong-question-recommendations.js?v=1"></script>
 <script src="./wrong-practice.js?v=2"></script>
-<script src="./app.js?v=exam-group-cover"></script>
+<script src="../ai-practice-rules.js?v=practice-recommendation"></script>
+<script src="../ai-practice-core.js?v=practice-recommendation"></script>
+<script src="../practice-match.js?v=practice-recommendation"></script>
+<script src="../practice-basket.js?v=practice-recommendation"></script>
+<script src="../practice-api.js?v=practice-recommendation"></script>
+<script src="../practice-panel.js?v=practice-recommendation"></script>
+<script src="./app.js?v=practice-recommendation"></script>
 </body>
 </html>
 
