@@ -26,6 +26,21 @@ const wordNode=(localName,children=[],textContent='',attrs={})=>({localName,chil
 const underlined=wordNode('r',[wordNode('rPr',[wordNode('u',[],'',{'w:val':'single'})]),wordNode('t',[],'   ')]);
 assert.equal(M.fromWordNode(underlined),'______','underlined Word whitespace survives import as a visible blank');
 const normal=wordNode('r',[wordNode('t',[],'   ')]);assert.equal(M.fromWordNode(normal),'   ','ordinary spacing is not rewritten during import');
+
+const run=(...children)=>wordNode('r',children);
+const fld=kind=>wordNode('fldChar',[],'',{'w:fldCharType':kind});
+const instruction=s=>wordNode('instrText',[],s);
+const script=(s,align,kind='instrText')=>run(wordNode('rPr',[wordNode('vertAlign',[],'',{'w:val':align})]),wordNode(kind,[],s));
+const eq=wordNode('p',[run(fld('begin')),run(instruction(' eq \\f(120 N,40')),run(instruction('×')),run(instruction('10')),script('－','superscript'),script('4','superscript'),run(instruction('m')),script('2','superscript'),run(instruction(') ')),run(fld('end'))]);
+const fixedPressure='\\(\\frac{120\\,N}{40\\times\\,10^{-4}m^{2}}\\)';
+const oldPressure='\\(\\frac{120\\,N}{40\\times\\,10^{-}^{4}m^{2}}\\)';
+assert.equal(M.fromWordNode(eq),fixedPressure,'adjacent Word superscript runs are one exponent');
+assert.equal(M.repairText(oldPressure),fixedPressure,'already imported signed exponent repaired');
+assert.equal(M.validate(oldPressure).length,0,'legacy signed exponent can be rendered and exported');
+assert.equal(M.repairTex('R_{0}_{\\text{大}}'),'R_{0\\text{大}}');
+assert.equal(M.fromWordNode(wordNode('p',[run(wordNode('t',[],'10')),script('－','superscript','t'),script('4','superscript','t')])),'10⁻⁴');
+assert.ok(M.validate('\\(x^{2}^{3}\\)').length>0,'arbitrary chained exponents must still fail');
+
 const a={id:'a',stem:'电路如图所示，判断正确的选项',images:[{contentHash:'sourceA'}]},b={...a,id:'b',images:[{contentHash:'sourceB'}]};
 const pair={verdict:'different',signatures:{a:R.signature(a,'duplicate'),b:R.signature(b,'duplicate')}};a.duplicatePairsV1={'a|b':pair};
 assert.ok(R.pairDecision(a,b));b.images=[{contentHash:'changed'}];assert.ok(!R.pairDecision(a,b),'changing the peer invalidates a pair verdict');
