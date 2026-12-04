@@ -227,7 +227,7 @@ const server=http.createServer((req,res)=>{
             showCollectiveHeatmapCellDetail(0,0);
         });
         const practiceActions=score.locator('#studentListModal .collective-detail-roster .collective-practice-actions');
-        assert.deepEqual(await practiceActions.getByRole('button').allTextContents(),['推荐练习','按人生成AI练习（需api）']);
+        assert.deepEqual(await practiceActions.getByRole('button').allTextContents(),['推荐练习','按人生成AI练习（需api）','精准布置篮（0人）']);
         await holdBankRead();
         const recommend=practiceActions.getByRole('button',{name:'推荐练习',exact:true});
         await recommend.click();
@@ -238,11 +238,15 @@ const server=http.createServer((req,res)=>{
         assert.equal(await heatProgress.getByRole('progressbar').isVisible(),true);
         await score.waitForFunction(()=>typeof window.resumePracticeRead==='function');
         await score.evaluate(()=>window.resumePracticeRead());
-        await score.locator('[data-heat-results] article').first().getByRole('button',{name:'＋加入试题篮'}).click();
+        await score.locator('[data-heat-results] article').first().getByRole('button',{name:'＋加入精准布置篮'}).click();
+        assert.match(await score.locator('[data-heat-results] article').first().innerText(),/已入精准篮 · 1人/);
+        await practiceActions.locator('[data-precision-open]').click();
+        await score.locator('.precision-dialog').getByText('校验学生',{exact:true}).waitFor();
+        await score.locator('.precision-dialog').getByRole('button',{name:'关闭',exact:true}).click();
         assert.equal(await heatProgress.count(),0);
         assert.equal(await recommend.getAttribute('aria-busy'),null);
         const heatStatus=score.locator('[data-heat-results] > .practice-panel > .practice-bar > [role="status"]');
-        assert.equal(await heatStatus.innerText(),'本地推荐');
+        assert.equal(await heatStatus.innerText(),'已为 1 人添加练习');
         assert.equal(await heatStatus.getAttribute('data-empty'),null);
         await score.evaluate(()=>closeStudentListModal());
         await score.evaluate(async({heatOriginal,heatCandidates})=>{

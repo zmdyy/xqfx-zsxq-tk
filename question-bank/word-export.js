@@ -349,7 +349,7 @@ async function createDocx(options){
  if(group){
    body+=paragraph('练习发放名单',{align:'center',bold:true,size:36,before:360,after:220});
    body+=paragraph(group.examLabel,{align:'center',size:24,after:150});
-   body+=paragraph(group.className+' · '+group.subject+' '+group.grade+' 等级 · 共 '+group.names.length+' 人',{align:'center',size:22,after:220});
+   body+=paragraph(group.summary||group.className+' · '+group.subject+' '+group.grade+' 等级 · 共 '+group.names.length+' 人',{align:'center',size:22,after:220});
    for(let i=0;i<group.names.length;i+=5){
      body+=paragraph(group.names.slice(i,i+5).join('　　'),{size:23,after:120});
    }

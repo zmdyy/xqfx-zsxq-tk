@@ -1,0 +1,168 @@
+/* 学情精准布置篮：只保存关系和题目版本，不复制题图，不调用模型。 */
+(function(root){
+'use strict';
+const KEY='precisionPracticeV1';
+const clean=v=>String(v??'').normalize('NFKC').trim();
+const cls=v=>root.StudentNameSearch?.normalizeClassName(clean(v))||clean(v).replace(/班$/,'').replace(/^0+(?=\d)/,'');
+const personKey=p=>JSON.stringify([cls(p.className),clean(p.name)]);
+const peopleOf=list=>[...new Map((list||[]).map(p=>({name:clean(p.name),className:cls(p.className)})).filter(p=>p.name&&p.className).map(p=>[personKey(p),p])).values()];
+const entryKey=e=>JSON.stringify([e.batchId,e.subject,e.itemName,e.questionId]);
+const storage=()=>root.AppCore?.storage;
+const workspace=()=>storage()?.workspaceId?.();
+function read(){
+ const raw=storage()?.workspaceLocalGet(KEY,'');
+ if(!raw)return {version:1,entries:[]};
+ const d=JSON.parse(raw);
+ if(d.version!==1||!Array.isArray(d.entries))throw Error('精准布置篮数据格式异常，请勿覆盖旧记录');
+ return d;
+}
+function save(d,expected=workspace()){
+ if(!expected||workspace()!==expected)throw Error('学情工作区已切换，请重新打开');
+ if(!storage()?.workspaceLocalSet(KEY,JSON.stringify(d)))throw Error('布置篮保存失败，请确认工作区编辑权限或浏览器存储空间');
+ updateBadges();
+}
+function add({bankId=null,bankName,workspace:owner,batchId,batchLabel,subject,itemName,groupLabel,question,people}){
+ if(!owner||owner!==workspace())throw Error('学情工作区已切换，请重新推荐');
+ const selected=peopleOf(people);
+ if(!selected.length)throw Error('请先勾选至少一名学生');
+ if(!question?.id||!batchId||!itemName||!subject)throw Error('缺少题目或考试信息，请重新推荐');
+ if(question.archivedAsDuplicate)throw Error('此题已归档，请重新推荐');
+ const d=read();
+ if(d.entries.length&&d.bankId!==bankId)throw Error('布置篮中有另一题库的任务，请先导出或清空，再切换题库');
+ const row={batchId:String(batchId),batchLabel:clean(batchLabel),subject:clean(subject),itemName:clean(itemName),groupLabel:clean(groupLabel),questionId:question.id,revision:question.revision||1,source:clean(question.source),sourceNo:clean(question.sourceNo),stemPreview:clean(question.stem).slice(0,90),people:selected};
+ const old=d.entries.find(e=>entryKey(e)===entryKey(row)),prev=old?.people||[];
+ if(old&&old.revision!==row.revision)throw Error('该题已修改，请先从精准布置篮移除旧题再加入');
+ const same=d.entries.find(e=>e.questionId===row.questionId&&e.revision!==row.revision);
+ if(same)throw Error('该题存在旧版本，请先移除旧题再加入');
+ const merged=peopleOf([...prev,...selected]),added=merged.length-prev.length;
+ if(old)old.people=merged;else d.entries.push(row);
+ d.bankId=bankId;d.bankName=clean(bankName)||'题库';save(d,owner);
+ return {count:merged.length,added};
+}
+function plansFor(d){
+ const plans=new Map();
+ for(const e of d.entries)for(const person of peopleOf(e.people)){
+   const key=personKey(person);
+   if(!plans.has(key))plans.set(key,{key,student:person,questions:[]});
+   const list=plans.get(key).questions;
+   let item=list.find(q=>q.id===e.questionId);
+   if(!item){item={id:e.questionId,revision:e.revision,source:e.source,sourceNo:e.sourceNo,stemPreview:e.stemPreview,origins:[]};list.push(item);}
+   item.origins.push({batchId:e.batchId,batchLabel:e.batchLabel,subject:e.subject,itemName:e.itemName,groupLabel:e.groupLabel});
+ }
+ return [...plans.values()].sort((a,b)=>a.student.className.localeCompare(b.student.className,'zh-CN',{numeric:true})||a.student.name.localeCompare(b.student.name,'zh-CN'));
+}
+function uniform(plans){
+ if(!plans.length)return false;
+ const key=p=>JSON.stringify(p.questions.map(q=>q.id).sort());
+ return plans.every(p=>key(p)===key(plans[0]));
+}
+function stats(d){const plans=plansFor(d);return {people:plans.length,questions:new Set(d.entries.map(e=>e.questionId)).size,assignments:plans.reduce((s,p)=>s+p.questions.length,0)};}
+function remove(d,key,id){
+ return {...d,entries:d.entries.map(e=>e.questionId===id?{...e,people:e.people.filter(p=>personKey(p)!==key)}:e).filter(e=>e.people.length)};
+}
+function updateBadges(){
+ if(!root.document)return;
+ let n=0;try{n=stats(read()).people}catch{}
+ root.document.querySelectorAll('[data-precision-open]').forEach(b=>{b.textContent='精准布置篮（'+n+'人）';});
+}
+function printable(q){
+ const media=a=>(a||[]).map(m=>({src:m.useRedraw&&m.redrawPng?m.redrawPng:m.data||m.src,optionLabel:m.optionLabel,displayWidth:m.displayWidth,placement:m.placement,sourcePlacement:m.sourcePlacement})).filter(m=>m.src);
+ const imgs=media(q.images),answers=media(q.answerImages);
+ return {id:q.id,q,stem:q.stem,answer:q.answer||'答案暂缺，请教师审核后使用',images:imgs.map(m=>m.src),imageDetails:imgs,answerImages:answers.map(m=>m.src),answerImageDetails:answers,optionImageIndexes:q.optionImageIndexes};
+}
+function prepare(d,bank){
+ const map=new Map(bank.questions.map(q=>[q.id,q]));
+ return plansFor(d).map(p=>({student:p.student,items:p.questions.map(item=>{
+   const q=map.get(item.id);
+   if(!q||q.archivedAsDuplicate||(q.revision||1)!==item.revision)throw Error('题目已修改、归档或缺失：'+(item.source||item.id)+' '+item.sourceNo+'，请移除后重新选题');
+   return printable(q);
+ })}));
+}
+let dialog=null,owner=null,busy=false;
+const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
+function button(text,fn,cls){const b=el('button',text,cls);b.type='button';b.onclick=fn;return b;}
+function close(){if(!busy&&dialog?.open)dialog.close();}
+function open(){
+ if(dialog?.open)return;
+ owner=workspace();if(!owner){root.alert('请先选择学情工作区');return;}
+ if(!dialog){
+   dialog=el('dialog',null,'precision-dialog');dialog.setAttribute('aria-label','精准布置篮');document.body.append(dialog);
+   dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault()});
+ }
+ render();dialog.showModal();
+}
+function render(message=''){
+ const head=el('div',null,'precision-head'),body=el('div',null,'precision-body'),foot=el('div',null,'precision-footer');
+ head.append(el('h2','精准布置篮'),button('关闭',close));
+ const status=el('span',message);status.role='status';
+ dialog.replaceChildren(head,body,foot);
+ let d;
+ try{if(owner!==workspace())throw Error('学情工作区已切换，请关闭后重新打开');d=read();}
+ catch(e){body.append(el('p',e.message,'precision-warning'));return;}
+ const plans=plansFor(d),count=stats(d);
+ body.append(el('p',count.people+' 名学生 · '+count.questions+' 道不同题目 · '+count.assignments+' 人题次'+(d.entries.length?' · '+d.bankName:'')));
+ if(!plans.length)body.append(el('p','从小题热力图打开推荐练习，勾选学生后点击“加入精准布置篮”。不同原题的练习会自动按学生累积。'));
+ else{
+   const table=el('table'),thead=el('thead'),tr=el('tr');
+   for(const t of ['班级 / 姓名','练习题目与对应原题','题量'])tr.append(el('th',t));thead.append(tr);table.append(thead);
+   const tbody=el('tbody');
+   for(const p of plans){
+     const row=el('tr'),person=el('td',p.student.className+' 班');person.append(el('div',p.student.name));row.append(person);
+     const cell=el('td');
+     for(const q of p.questions){
+       const line=el('div',null,'precision-question'),info=el('div');
+       info.append(el('strong',[q.source,q.sourceNo?'第'+q.sourceNo+'题':'',q.stemPreview].filter(Boolean).join(' · ')));
+       info.append(el('small',q.origins.map(o=>(o.batchLabel||o.batchId)+' / '+o.subject+' / 原题 '+o.itemName).join('；')));
+       line.append(info,button('移除',()=>{try{save(remove(read(),p.key,q.id),owner);render();}catch(e){status.textContent=e.message;}}));cell.append(line);
+     }
+     row.append(cell,el('td',String(p.questions.length)));tbody.append(row);
+   }
+   table.append(tbody);body.append(table);
+ }
+ const clear=button('清空布置篮',()=>{if(!root.confirm('清空当前工作区的全部精准布置草稿？'))return;try{save({version:1,entries:[]},owner);render('已清空');}catch(e){status.textContent=e.message;}});
+ const shared=button('统一练习（名单封面）',()=>void exportWord('group',status),'precision-primary');
+ const individual=button('按学生导出 Word',()=>void exportWord('individual',status),'precision-primary');
+ clear.disabled=!plans.length;individual.disabled=!plans.length;shared.disabled=!uniform(plans);
+ shared.title=shared.disabled?'只有所有学生题目完全相同时才能导出统一练习':'一套题目附学生名单封面';
+ foot.append(clear,shared,individual,status);
+ if(plans.length&&!uniform(plans)&&!message)status.textContent='学生题目不同，请按学生导出；同一学生重复选入的题目已合并。';
+}
+async function exportWord(mode,status){
+ if(busy)return;
+ busy=true;
+ const controls=[...dialog.querySelectorAll('button')].map(b=>[b,b.disabled]);
+ controls.forEach(([b])=>b.disabled=true);
+ status.textContent='正在读取题库并核对练习…';
+ try{
+   if(owner!==workspace())throw Error('学情工作区已切换，请重新打开');
+   const d=read(),draft=plansFor(d);
+   if(!draft.length)throw Error('布置篮为空');
+   if(mode==='group'&&!uniform(draft))throw Error('各学生题目不同，不能统一出卷');
+   const bank=await root.PhysicsBankWorkspace.readForPractice(d.bankId);
+   if(owner!==workspace())throw Error('学情工作区已切换，已取消导出');
+   const plans=prepare(d,bank),exams=[...new Map(d.entries.map(e=>[e.batchId,{id:e.batchId,label:e.batchLabel||e.batchId}])).values()];
+   const options={title:'物理精准练习',layout:'single',answerSections:['知识点','分析','解析'],feedback:true};
+   if(mode==='group'){options.items=plans[0].items;options.group={examLabel:exams.map(e=>e.label).join(' / '),summary:'共 '+plans.length+' 人 · '+plans[0].items.length+' 道题',names:plans.map(p=>p.student.className+'班 '+p.student.name)};}
+   else Object.assign(options,{plans,pairedPages:true,compactFeedback:true});
+   status.textContent='正在生成 Word…';
+   const blob=await root.PhysicsWordExport.createDocx(options);
+   if(!blob?.size)throw Error('Word 文件为空');
+   if(owner!==workspace())throw Error('学情工作区已切换，已取消导出');
+   const id='precision-'+(root.crypto?.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2));
+   const filename='物理精准练习_'+plans.length+'人_'+new Date().toISOString().slice(0,10)+'.docx';
+   const H=root.PracticeExportHistory,record=H.create({id,filename,source:'precision',scoreWorkspaceId:owner,exam:exams.length===1?exams[0]:{id:'',label:exams.map(e=>e.label).join(' / ')},subject:'物理',groupLabel:'热力图精准布置',layout:'single',items:H.snapshot(plans.flatMap(p=>p.items)),recipients:plans.map(p=>({...p.student,itemIds:p.items.map(q=>q.id)}))});
+   record.precisionAssignmentsV1=d.entries;
+   const url=URL.createObjectURL(blob),a=el('a');a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+   try{await root.PhysicsBankWorkspace.writeExport(d.bankId,record);status.textContent='已生成 '+plans.length+' 人练习并记录导出；布置篮保留，可继续添加或手动清空。';}
+   catch(e){status.textContent='Word 已生成，但导出记录保存失败：'+e.message;}
+ }catch(e){status.textContent='导出失败：'+e.message;}
+ finally{busy=false;controls.forEach(([b,disabled])=>b.disabled=disabled);}
+}
+root.PrecisionPractice={add,read,plansFor,stats,uniform,remove,prepare,open,updateBadges};
+if(root.document){
+ document.addEventListener('click',e=>{if(e.target.closest('[data-precision-open]')){e.preventDefault();open();}});
+ root.addEventListener('storage',updateBadges);
+ updateBadges();
+}
+if(typeof module!=='undefined')module.exports=root.PrecisionPractice;
+})(typeof window!=='undefined'?window:globalThis);

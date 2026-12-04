@@ -49,7 +49,7 @@ function init(read,workspaceId){
         const rows=history.search(events,filters),totals=history.summarize(rows);
         summary.textContent=rows.length?'导出 '+totals.documents+' 次 · 涉及 '+totals.people+' 名学生 · '+totals.items.length+' 道题目或小问':'暂无匹配的导出记录。';
         const records=rows.slice(0,limit).map(({record,items,recipients,counts})=>{
-            const file=node('div');file.append(node('strong',record.filename||'Word'),node('div',localized(record.date)+' · '+(record.source==='ai'?'学情 AI':'试题篮')));
+            const file=node('div');file.append(node('strong',record.filename||'Word'),node('div',localized(record.date)+' · '+(record.source==='ai'?'学情 AI':record.source==='precision'?'学情精准布置':'试题篮')));
             const scope=[record.exam?.label,record.subject,record.groupLabel].filter(Boolean).join(' · ')||'未关联考试';
             let names='未指定对象';
             if(recipients.length){

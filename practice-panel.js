@@ -108,13 +108,17 @@ async function show(host,query,bank,scope={}){
         original.addEventListener('toggle',async()=>{if(!original.open||original.dataset.loaded)return;
             original.dataset.loaded='true';try{images(original,query.images||await query.loadImages?.());}catch(e){original.append(el('p',e.message));}});
     }
+    const precision=scope.precision&&root.PrecisionPractice;
     const basket=()=>bank.basket?bank.basket():root.PracticeBasket.selected(bank.id);
+    const excludedBasket=()=>precision?[]:basket();
     let shown=[],request,related=false;
     const excluded=new Set(),excludedRelated=new Set(),localResults=new Map();
     const more=button('换一批',()=>{const skipped=related?excludedRelated:excluded;for(const row of shown)skipped.add(row.q.id);void refresh();});
     const relatedToggle=button('查看同知识点题',()=>{related=!related;void refresh();});
     relatedToggle.hidden=true;head.append(more,relatedToggle);
-    if(!bank.add){
+    if(precision){
+        const open=button('精准布置篮',()=>precision.open());open.dataset.precisionOpen='';open.onclick=null;head.append(open);precision.updateBadges();
+    }else if(!bank.add){
         const link=el('a','试题篮'),url=new URL('question-bank/index.html',location.href);
         url.searchParams.set('workspace',bank.id||'legacy-archive');
         if(scope.workspace)url.searchParams.set('scoreWorkspace',scope.workspace);
@@ -131,17 +135,22 @@ async function show(host,query,bank,scope={}){
                 '同考法：'+[...new Set(alignment.map(pair=>pair.reason))].join('、')
             ]:[matched?'匹配小问 '+matched:'',target?'对应原题 '+target:'',reason?(transfer?'迁移练习：':'同考法：')+reason:''];
             top.append(el('strong',[q.source||'题库',q.sourceNo?'第'+q.sourceNo+'题':'',...matches].filter(Boolean).join(' · ')));
-            const plus=button('＋加入试题篮',()=>{try{
+            const plus=button(precision?'＋加入精准布置篮':'＋加入试题篮',()=>{try{
+                if(precision){
+                    const result=precision.add({bankId:bank.id??null,bankName:bank.name,workspace:scope.workspace,batchId:scope.batchId,batchLabel:scope.batchLabel,subject:scope.subject,itemName:scope.itemName,groupLabel:scope.groupLabel,question:q,people:scope.getPeople?scope.getPeople():scope.people});
+                    plus.textContent='已入精准篮 · '+result.count+'人';status.textContent=result.added?'已为 '+result.added+' 人添加练习':'所选学生已有该题';return;
+                }
                 if(!root.PracticeBasket.blocked(basket(),q.id)){if(bank.add)bank.add(q.id);else root.PracticeBasket.add(bank.id,q.id);}
                 plus.textContent='已入篮';plus.disabled=true;
             }catch(e){status.textContent=e.message;}});
+            if(precision)plus.dataset.precisionAdd='';
             top.append(plus);rich(stem,q.stem);article.append(top,stem);images(article,q.images);
             const answer=el('details'),text=el('div');rich(text,[q.answer,q.explanation||q.analysis].filter(Boolean).join('\n'));
             answer.append(el('summary','答案与解析'),text);images(answer,q.answerImages);article.append(answer);list.append(article);
         }
     }
     function display({rows,selected,caption,source,hasEvidence,hasConcepts},skipped){
-        const inBasket=new Set(basket().map(id=>id.split('::')[0]));
+        const inBasket=new Set(excludedBasket().map(id=>id.split('::')[0]));
         const available=rows.filter(row=>!skipped.has(row.q.id)&&!inBasket.has(row.q.id));
         shown=selected?selected.filter(row=>!inBasket.has(row.q.id)):available.slice(0,3);
         const empty=related?'暂无同知识点题':source==='ai'?'暂无合适题':hasEvidence?'暂无同考法题':'原题缺少可用文字或考法标注';
@@ -184,7 +193,7 @@ async function show(host,query,bank,scope={}){
                 if(!query.stem&&!query.images?.length&&!query.units?.some(u=>u.stem||u.task))throw Error('缺少原题文字或已确认题图');
                 const input={...target,images:query.images};
                 const units=await api.targetUnits(bank,input,notes,cfg,signal),enriched={...input,units};
-                const exclude=new Set([...basket().map(id=>id.split('::')[0]),...skipped]);
+                const exclude=new Set([...excludedBasket().map(id=>id.split('::')[0]),...skipped]);
                 rows=await rank(enriched,{...options,exclude,broad:true});
                 feedback.update('AI 正在从候选中筛选练习…');
                 selected=await api.select(bank,enriched,rows,cfg,signal);caption='AI 推荐';source='ai';
@@ -227,7 +236,7 @@ function showExamOriginal(host,item,query,feedback){
     void load();
     return results;
 }
-async function fromExam(host,item,people=[],group='',{originalFirst=false,trigger}={}){
+async function fromExam(host,item,people=[],group='',{originalFirst=false,trigger,precision=false,getPeople}={}){
     host._practice?.abort();
     const life=new AbortController();host._practice=life;
     const alive=()=>!life.signal.aborted&&host.isConnected;
@@ -275,7 +284,7 @@ async function fromExam(host,item,people=[],group='',{originalFirst=false,trigge
         if(originalFirst)results=showExamOriginal(host,item,query,feedback);
         const bank=await root.PhysicsBankWorkspace.readForPractice();
         if(!alive())return;
-        await show(results,query,bank,{people,workspace:root.AppCore?.storage.workspaceId?.(),batchId:item.batchId,originalShown:originalFirst,life,feedback,
+        await show(results,query,bank,{people,workspace:root.AppCore?.storage.workspaceId?.(),batchId:item.batchId,originalShown:originalFirst,life,feedback,precision,getPeople,batchLabel:batch.label,subject:item.subjectName,itemName:item.itemName,groupLabel:group,
             label:[originalFirst?'推荐练习':'',batch.label,item.itemName,group,people.length===1?people[0].name:people.length?people.length+'人':''].filter(Boolean).join(' · ')});
     }catch(e){if(alive())results.textContent=e.message;}
     finally{

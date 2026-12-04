@@ -21,3 +21,23 @@
 .practice-original h4{margin:0 0 8px;font-size:14px}
 .practice-original-text{white-space:pre-wrap;overflow-wrap:anywhere}
 .practice-original img{display:block;max-width:min(100%,900px);height:auto;margin:0 auto 8px}
+
+/* 学情精准布置：本地草稿、逐人核对、统一或个性化导出。 */
+.precision-entry,.practice-panel [data-precision-open],.practice-panel button[data-precision-add]{background:#246b51!important;color:#fff!important;border-color:#205f48!important;font-weight:700}
+.precision-dialog{width:min(1050px,95vw);max-height:88vh;border:1px solid #b6c9d5;border-radius:8px;padding:0;color:#20364a;background:white;box-shadow:0 14px 50px #17364b33;font:14px/1.5 system-ui,sans-serif;overflow:auto}
+.precision-dialog::backdrop{background:#1a344d66}
+.precision-head,.precision-footer{position:sticky;background:#f4f8fb;padding:12px 16px;z-index:1;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.precision-head{top:0;border-bottom:1px solid #d4e0e8}.precision-footer{bottom:0;border-top:1px solid #d4e0e8}
+.precision-head h2{margin:0;font-size:19px;flex:1}.precision-body{padding:12px 16px}
+.precision-dialog button{border:1px solid #b9cbd8;border-radius:5px;padding:7px 12px;background:white;color:#214964;cursor:pointer;font:inherit}
+.precision-dialog button:disabled{opacity:.45;cursor:not-allowed}
+.precision-dialog button.precision-primary{background:#246b51;color:white;font-weight:700}
+.precision-dialog table{width:100%;border-collapse:collapse;margin:8px 0 16px;font-size:14px}
+.precision-dialog th,.precision-dialog td{text-align:left;vertical-align:top;border:1px solid #d5e0e8;padding:7px 9px}
+.precision-dialog th{background:#eaf2f8}.precision-dialog td:first-child{white-space:nowrap}
+.precision-dialog .precision-question{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:5px}
+.precision-dialog .precision-question button{padding:2px 7px;flex:none}
+.precision-dialog small{display:block;color:#597387;overflow-wrap:anywhere}
+.precision-dialog [role="status"]{flex-basis:100%;color:#245e49}
+.precision-dialog .precision-warning{color:#a63c25}
+@media(max-width:650px){.precision-dialog td,.precision-dialog th{padding:5px;font-size:12px}.precision-body{padding:8px}.precision-dialog .precision-question{align-items:flex-start}}

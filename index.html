@@ -799,7 +799,7 @@
 </style>
     <link rel="stylesheet" href="seating.css">
     <link rel="stylesheet" href="analysis-leaderboards.css?v=incorrect-options">
-<link rel="stylesheet" href="practice-panel.css?v=practice-progress">
+<link rel="stylesheet" href="practice-panel.css?v=precision-basket-20261204">
 </head>
 <body>
 <div class="container">
@@ -1166,6 +1166,7 @@
                 <input type="checkbox" id="collectiveHeatmapOnlyAbnormal">
                 <span>只看异常题</span>
             </label>
+            <button type="button" class="filter-btn precision-entry" data-precision-open>精准布置篮（0人）</button>
             <button type="button" class="filter-btn" id="collectiveHeatmapExportPngBtn" title="按4倍像素尺寸导出完整热力图" disabled>高清 PNG</button>
             <button type="button" class="filter-btn" id="collectiveHeatmapExportSvgBtn" title="矢量格式，放大清晰，适合打印和插入文档" disabled>矢量 SVG</button>
             <span id="collectiveHeatmapLegendText" style="font-size:12px;color:#64748b;margin-left:auto;">得分率：颜色越偏红表示得分率越低，越偏蓝表示得分率越高</span>
@@ -7198,6 +7199,7 @@ function getCollectiveHeatmapGroupingText(model) {
 }
 
 function renderCollectiveHeatmap() {
+    window.PrecisionPractice?.updateBadges();
     var chartEl = document.getElementById('collectiveHeatmapChart');
     var scrollEl = document.getElementById('collectiveHeatmapScroll');
     var emptyEl = document.getElementById('collectiveHeatmapEmpty');
@@ -7651,11 +7653,13 @@ function showCollectiveHeatmapCellDetail(questionIndex, rowIndex) {
         var host = document.querySelector('#studentListModalBody [data-collective-paper]');
         const body = document.getElementById('studentListModalBody');
         const practice = body.querySelector('[data-heat-practice]');
+        const selectedPeople=()=>[...body.querySelectorAll('[data-ai-student]:checked')].map(box=>students[Number(box.dataset.aiStudent)]).filter(Boolean);
+        window.PrecisionPractice?.updateBadges();
         if(practice)practice.onclick=()=>{
-            const people=[...body.querySelectorAll('[data-ai-student]:checked')].map(box=>students[Number(box.dataset.aiStudent)]).filter(Boolean);
+            const people=selectedPeople();
             void PracticePanel.fromExam(body.querySelector('[data-heat-results]'),{
                 batchId:model.batchId,subjectName:model.subjectName,itemName,lookupItemName:itemName
-            },people,rowInfo.label,{trigger:practice});
+            },people,rowInfo.label,{trigger:practice,precision:true,getPeople:selectedPeople});
         };
         void showCollectiveReviewedPaper(host, {batchId:model.batchId,subjectName:model.subjectName,itemName:itemName});
         setTimeout(function(){ try { qkBindButtons(); } catch(e) {} }, 0);
@@ -7670,7 +7674,8 @@ function showCollectiveHeatmapCellDetail(questionIndex, rowIndex) {
 
     window.AiPracticeUI?.prepare({batchId:model.batchId,subject:model.subjectName,itemName:qm.q.title,scoreHeader:qm.q.scoreHeader||'',groupLabel:rowInfo.label},students);
     html += '<div class="collective-practice-actions">' + recommendButton
-        + '<button type="button" class="upload-btn" data-ai-start>按人生成AI练习（需api）</button>';
+        + '<button type="button" class="upload-btn" data-ai-start>按人生成AI练习（需api）</button>'
+        + (physicsPractice ? '<button type="button" class="upload-btn precision-entry" data-precision-open>精准布置篮（0人）</button>' : '');
     html += '<span style="font-size:12px">默认勾选个性异常学生，可调整</span></div>';
     html += '<div class="collective-detail-roster-scroll" role="region" aria-label="学生名单" tabindex="0"><table class="diagnosis-detail-table"><thead><tr><th>选择</th><th>#</th><th>姓名</th><th>班级</th><th>本题得分率</th><th>其余题均值</th><th>偏离</th></tr></thead><tbody>';
     students.forEach(function(x, i) {
@@ -19005,7 +19010,7 @@ function closeStudentListModal() {
 <script src="question-bank/math-content.js?v=20261014export7"></script>
 <script src="question-bank/paper-layout.js?v=short-option-pairs"></script>
 <script src="question-bank/vendor/zip-core-2.25.1.min.js"></script>
-<script src="question-bank/word-export.js?v=word-single-section"></script>
+<script src="question-bank/word-export.js?v=precision-basket-20261204"></script>
 <script src="ai-practice-diagnostics.js?v=6"></script>
 <script src="ai-practice-rules.js?v=20261105personal6"></script>
 <script src="ai-practice-core.js?v=20261105personal6"></script>
@@ -19016,7 +19021,8 @@ function closeStudentListModal() {
 <script src="practice-match.js?v=environment-circuit"></script>
 <script src="practice-basket.js?v=practice-recommendation"></script>
 <script src="practice-api.js?v=practice-recommendation"></script>
-<script src="practice-panel.js?v=environment-circuit"></script>
+<script src="precision-practice.js?v=1"></script>
+<script src="practice-panel.js?v=precision-basket-20261204"></script>
 <script src="ai-practice-ui.js?v=practice-recommendation"></script>
 </body>
 </html>
