@@ -315,7 +315,7 @@ function accept(all=false){
  const el=fieldNodes().find(n=>n.dataset.field===anchor.field),r=textRange(el,anchor.start,anchor.end);if(r)revealRange(r);expireApplied();
 }
 function palette(){const group=$('teGroup').value,term=$('teSearch').value.toLowerCase().replace(/[²³]/g,c=>c==='²'?'2':'3');$('tePresets').innerHTML=root.PhysicsInput.presets.map((p,i)=>({p,i})).filter(({p})=>(!group||p.group===group)&&(!term||(p.label+' '+p.tex+' '+p.note).toLowerCase().replace(/[²³]/g,c=>c==='²'?'2':'3').includes(term))).map(({p,i})=>'<button type="button" data-preset="'+i+'" title="'+E(p.note)+'">'+E(p.label)+'</button>').join('')}
-function mathOpen(tex,target=null){rememberRange();mathTarget=target;mathRange=defaultRange().cloneRange();$('teMathValue').value=tex;$('teMathDialog').showModal();$('teMathValue').focus();$('teMathError').textContent='';}
+function mathOpen(tex,target=null){rememberRange();mathTarget=target;mathRange=defaultRange().cloneRange();$('teMathValue').value=root.PhysicsMathContent.repairTex(tex);$('teMathDialog').showModal();$('teMathValue').focus();$('teMathError').textContent='';}
 function diff(){collect();return fields.filter(k=>JSON.stringify(base[k]??content(base)[k])!==JSON.stringify(work[k]??content(work)[k]))}
 function setEditorBusy(value){
  saveBusy=value;
@@ -468,7 +468,7 @@ function init(options){
  $('teHistoryBody').addEventListener('click',e=>{const b=e.target.closest('[data-history]');if(b){checkpoint();Object.assign(work,clone(base.teacherHistoryV1[Number(b.dataset.history)].before));resetFeedback();renderFields();fillMeta();draft();scan();$('teHistoryDialog').close()}});
  $('teMathDialog').addEventListener('mousedown',e=>{if(e.target.closest('[data-math-script],[data-math-insert]'))e.preventDefault()});
  $('teMathDialog').addEventListener('click',e=>{const b=e.target.closest('button'),mf=$('teMathValue');if(!b)return;if(b.dataset.mathScript){mf.focus();const selected=mf.selection?.ranges?.some(([a,z])=>a!==z);mf.insert((mf.value.trim()?'':'x')+(b.dataset.mathScript==='sub'?'_{':'^{')+(selected?'#0':'#?')+'}');$('teMathError').textContent='请填写标记的上下标位置，完成后点击“应用公式”。'}if(b.dataset.mathInsert){mf.focus();mf.insert(b.dataset.mathInsert)}});
- $('teMathApply').onclick=()=>{const tex=$('teMathValue').value;try{if(!tex.trim()||/\\placeholder/.test(tex))throw Error('请填写公式中的空位');root.PhysicsMathContent.mathml(tex);insertTex(tex,mathTarget,mathRange);$('teMathDialog').close()}catch(e){$('teMathError').textContent='公式无法保存：'+e.message}};
+ $('teMathApply').onclick=()=>{const tex=root.PhysicsMathContent.repairTex($('teMathValue').value);try{if(!tex.trim()||/\\placeholder/.test(tex))throw Error('请填写公式中的空位');root.PhysicsMathContent.mathml(tex);insertTex(tex,mathTarget,mathRange);$('teMathDialog').close()}catch(e){$('teMathError').textContent='公式无法保存：'+e.message}};
  $('teMathCancel').onclick=()=>$('teMathDialog').close();$('teHistoryClose').onclick=()=>$('teHistoryDialog').close();$('teImageClose').onclick=()=>$('teImageDialog').close();
  root.addEventListener('beforeunload',e=>{if(dialog.open&&/失败|正在保存/.test($('teStatus').textContent)){e.preventDefault();e.returnValue=''}});
 }
