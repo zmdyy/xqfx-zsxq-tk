@@ -456,6 +456,117 @@ async function parseDocIndex(file){
 
 function sameMedia(a,b){return a.length===b.length&&a.every((m,i)=>hash(m.data||'')===hash(b[i]?.data||''))}
 function parseDocxBlocks(blocks){
+ // Topic documents use category-scoped numbering and picture answers.
+ function parseTopicBlocks(blocks) {
+ const clean=x=>String(x||'').replace(/\u200b/g,'').trim();
+ const top=/^类型\s*(?:[0-9０-９一二三四五六七八九十]+\s*[、.．:]?\s*)?([\u3400-\u9fff][\u3400-\u9fff、·与及（）() ]{0,39})$/;
+ const sub=/^[（(][一二三四五六七八九十]+[）)]\s*(.{2,40})$/;
+ const answerTitle=/^(?:参考)?答案(?:与解析|及解析|解析部分|解析)?\s*[:：]?$/;
+ const numbered=/^(\d{1,3})[．.、]\s*([\s\S]+)$/;
+ const explain=/^(?:.{0,12}规范化要求|.{0,12}依据的原理|知识梳理|方法总结|解题技巧|作图依据)\s*[:：]$/;
+ const task=/请|求[：:]|求出|画出|作出|标出|补充完整|连接完整|如图|图\s*\d/;
+ const groups=new Map(),questions=[],answers=new Map(),warnings=[];
+ let group='',section='',phase='question',current=null,teaching=false,pending=[],type='其他',hint=false,notes=[],seenTitle=false;
+ const add=(q,b,t=clean(b.text))=>{
+  if(!q)return;
+  const original=clean(b.text);t=clean(t);
+  if(t)q.text+=(q.text?'\n':'')+t;
+  q.images.push(...(b.images||[]));
+  q.blocks.push({...b,text:t,removed:Math.max(0,original.length-t.length)});
+ };
+ const figureOnly=t=>/^(?:图\s*\d{1,3}\s*)+$/.test(t);
+ const newAnswer=(no,b,t)=>{
+  const key=group+'-'+no;
+  if(answers.has(key)){warnings.push('参考答案重复：'+key+'，请审核');return null;}
+  if(!groups.get(group)?.some(q=>q.localNo===String(no))){warnings.push('未找到对应题干的答案：'+key);return null;}
+  const a={n:key,text:'',images:[],blocks:[]};add(a,b,t);answers.set(key,a);return a;
+ };
+ const flushPending=()=>{if(pending.length){warnings.push('答案图片数量或位置不明确：'+pending.map(a=>a.n).join('、'));pending=[];}};
+ for(const b of blocks){
+  const txt=clean(b.text),imgs=b.images||[],head=!b.table&&txt.match(top);
+  if(!b.table&&answerTitle.test(txt)){
+   phase='answer';group='';current=null;teaching=false;pending=[];continue;
+  }
+  if(head){
+   flushPending();group=clean(head[1]);section='';current=null;teaching=false;hint=false;notes=[];
+   if(phase==='question'){
+    if(groups.has(group))throw Error('专题分类标题重复：'+group+'，请核对原卷');
+    groups.set(group,[]);
+   }else if(!groups.has(group))warnings.push('未知答案分类：'+group);
+   continue;
+  }
+  if(!group){
+   if(phase==='question'&&/专题.{0,15}作图/.test(txt))type='作图题';
+   if(phase==='question'&&/专题.{0,15}计算/.test(txt))type='计算题';
+   continue;
+  }
+  if(phase==='answer'){
+   const refs=[...txt.matchAll(/(?:^|\s+)(\d{1,3})[．.、]\s*(如图\s*\d{1,3}\s*所示)/g)];
+   if(refs.length>1&&txt.replace(/(?:^|\s+)\d{1,3}[．.、]\s*如图\s*\d{1,3}\s*所示/g,'').trim()===''){
+    flushPending();current=null;
+    pending=refs.map(m=>newAnswer(m[1],{...b,text:m[2],images:[]},m[2])).filter(Boolean);
+    if(imgs.length===pending.length){pending.forEach((a,i)=>add(a,{...b,text:'',images:[imgs[i]]},''));pending=[];}
+    else if(imgs.length)flushPending();
+    continue;
+   }
+   if(pending.length){
+    if(!txt&&imgs.length===pending.length){pending.forEach((a,i)=>add(a,{...b,text:'',images:[imgs[i]]},''));pending=[];continue;}
+    if(!txt&&!imgs.length)continue;
+    flushPending();
+   }
+   if(figureOnly(txt)&&!imgs.length)continue;
+   const m=!b.table&&txt.match(numbered);
+   if(m){
+    current=newAnswer(m[1],b,m[2]);continue;
+   }
+   if(current)add(current,b);
+   continue;
+  }
+  if(!b.table&&sub.test(txt)){section=clean(txt.match(sub)[1]);current=null;teaching=false;hint=false;notes=[];continue;}
+  if(!b.table&&explain.test(txt)){teaching=true;current=null;notes=[txt];continue;}
+  const m=!b.table&&txt.match(numbered);
+  if(teaching){
+   if(!m||!task.test(m[2])||!/(?:如图|图\s*\d|请.{0,20}(?:画|作|标|连接))/.test(m[2])){
+    if(txt)notes.push(txt);continue;
+   }
+   teaching=false;
+  }
+  if(m&&+m[1]>0){
+   const list=groups.get(group),expected=list.length+1,original=String(+m[1]);
+   let no=original;
+   if(list.some(q=>q.localNo===no)){
+    const fig=m[2].match(/(?:如图|图)\s*(\d{1,3})/);
+    if(fig&&+fig[1]===expected){
+     no=String(expected);warnings.push(group+'：原题号 '+original+' 重复，根据图号修正为 '+no+'，请核对');
+    }else{
+     no=original+'-重复'+expected;warnings.push(group+'：原题号 '+original+' 重复，已单独保留，答案需审核');
+    }
+   }else if(+no!==expected)warnings.push(group+'：题号不连续，预期 '+expected+'，实际 '+no);
+   current={n:group+'-'+no,localNo:no,originalNo:original,topic:group,subtopic:section,topicNotes:notes.slice(),text:'',images:[],blocks:[],type:/作图/.test(group)?'作图题':type};
+   add(current,b,m[2]);list.push(current);questions.push(current);hint=false;continue;
+  }
+  if(!current)continue;
+  if(/^点拨(?:\s|[:：])/.test(txt)){
+   current.hint=txt.replace(/^点拨\s*[:：]?\s*/,'');hint=true;continue;
+  }
+  if(hint&&/^解[：:]/.test(txt)){hint=false;current.guided=true;}
+  if(hint&&txt&&!imgs.length){current.hint+='\n'+txt;continue;}
+  if(figureOnly(txt)&&!imgs.length){add(current,b);continue;}
+  add(current,b);
+ }
+ flushPending();
+ if(!questions.length)throw Error('专题资料中没有识别到编号题');
+ for(const q of questions){
+  const a=answers.get(q.n);
+  if(!a||(!a.text&&!a.images.length)||(/^如图\s*\d+\s*所示$/.test(a.text)&&!a.images.length))warnings.push('缺少有效参考答案：'+q.n);
+ }
+ return {questions,answers,warnings:[...new Set(warnings)],topic:true};
+}
+ const topicHeader=/^类型\s*(?:[0-9０-９一二三四五六七八九十]+\s*[、.．:]?\s*)?[\u3400-\u9fff][\u3400-\u9fff、·与及（）() ]{0,39}$/;
+ const topicBoundary=blocks.findIndex(b=>/^\s*(?:参考)?答案(?:与解析|及解析|解析部分|解析)?\s*[:：]?\s*$/.test(b.text||''));
+ if(topicBoundary>0&&blocks.slice(0,topicBoundary).filter(b=>!b.table&&topicHeader.test(String(b.text||'').trim())).length>=2&&
+    blocks.slice(0,topicBoundary).some(b=>/^\s*专题.{0,20}(?:作图|计算|训练|练习)/.test(b.text||'')))return parseTopicBlocks(blocks);
+
  const questions=[],answers=new Map(),warnings=[],ranges=new Map(),seen=new Set();
  const answerMark=/^\s*(\d{1,3})(?:\s*[~～—–－\-至]\s*(\d{1,3}))?\s*[．.、]\s*[【\[]\s*(?:参考答案|答案|解答)\s*[】\]]\s*([\s\S]*)$/;
  // Keep numeric continuations such as 2.36 inside the answer, while allowing "2.2026年" as a question header.
@@ -761,6 +872,23 @@ function placeImages(item,answerSide=false){
  }
  return result;
 }
+// Read real decimal list labels from numbering.xml, including explicit starts.
+const numberingPart=zip.file('word/numbering.xml'),numberingDefs=new Map(),numberingCounters=new Map();
+const wns='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+const attr=(node,key)=>node?.getAttributeNS(wns,key)||node?.getAttribute('w:'+key);
+if(numberingPart){
+ const nd=new DOMParser().parseFromString(await numberingPart.async('text'),'application/xml');
+ const abstracts=new Map([...nd.getElementsByTagNameNS(wns,'abstractNum')].map(a=>[attr(a,'abstractNumId'),a]));
+ for(const n of nd.getElementsByTagNameNS(wns,'num')){
+  const a=abstracts.get(attr(members(n,'abstractNumId')[0],'val'));
+  const lv=members(a||{children:[]},'lvl').find(x=>attr(x,'ilvl')==='0');
+  const override=members(n,'lvlOverride').find(x=>attr(x,'ilvl')==='0');
+  const effective=members(override||{children:[]},'lvl')[0]||lv;
+  if(effective&&attr(members(effective,'numFmt')[0],'val')==='decimal'&&/^%1[.．、]$/.test(attr(members(effective,'lvlText')[0],'val')||'')){
+   numberingDefs.set(attr(n,'numId'),Number(attr(members(override||{children:[]},'startOverride')[0],'val')||attr(members(effective,'start')[0],'val')||1));
+  }
+ }
+}
 const blocks=[];
 for(const block of body.children){
  if(!['p','tbl'].includes(block.localName))continue;
@@ -768,7 +896,17 @@ for(const block of body.children){
  const firstRun=table?null:[...block.children].find(child=>child.localName!=='pPr'&&wordText(child).trim());
  // Word sometimes stores a visibly separate number without a space before the first digit of the stem.
  const numberToken=firstRun?.localName==='r'?wordText(firstRun).trim().match(/^(\d{1,3})[．.]$/):null;
- blocks.push({text:wordText(block),table,questionNumberRun:numberToken?Number(numberToken[1]):null,images:await readImages(block,table),
+ let blockText=wordText(block),blockImages=await readImages(block,table);
+ const numPr=table?null:members(members(block,'pPr')[0]||{children:[]},'numPr')[0];
+ const numId=attr(members(numPr||{children:[]},'numId')[0],'val'),level=attr(members(numPr||{children:[]},'ilvl')[0],'val')||'0';
+ let autoNo=null;
+ if(level==='0'&&numberingDefs.has(numId)){
+  autoNo=numberingCounters.get(numId)??numberingDefs.get(numId);numberingCounters.set(numId,autoNo+1);
+  if(!/^\s*\d{1,3}[．.、]/.test(blockText)){
+   const prefix=autoNo+'．';blockText=prefix+blockText;blockImages=blockImages.map(image=>({...image,position:typeof image.position==='string'?prefix+image.position:image.position}));
+  }
+ }
+ blocks.push({text:blockText,table,questionNumberRun:numberToken?Number(numberToken[1]):autoNo,images:blockImages,
    hasNativeDrawing:[...block.getElementsByTagName('*')].some(node=>['drawing','pict'].includes(node.localName)&&
      ![...node.getElementsByTagName('*')].some(child=>['blip','imagedata'].includes(child.localName)))});
 }
@@ -790,6 +928,7 @@ for(const item of questions){
  const q={id,source:file.name,sourceNo:item.n,type:item.type,
    stem:item.text,answer:ans?.text||'',images,answerImages,
    difficulty:'',tags:[],concept_ids:[],relation:'pending',review:'pending',revision:1,
+   ...(item.topic?{sourceTopic:item.topic,sourceSubtopic:item.subtopic,originalSourceNo:item.originalNo,topicNotes:item.topicNotes,importHint:item.hint||'',guidedPractice:!!item.guided}:{}),
    parts:[],sourceRefs:[{file:file.name,no:item.n}],createdAt:now(),updatedAt:now()};
  q.sourceEvidenceV1={kind:'docx-extracted',source:file.name,sourceNo:item.n,stem:item.text,answer:ans?.text||'',at:now()};applyIndex(q);batch.push(q);
 }
@@ -892,7 +1031,7 @@ async function applyTextPatch(patches){
    (conflicts.length?'请核对题目ID：'+conflicts.join('、')+'。':'')};
 }
 async function prepareImportFile(file){
- if(/\.docx$/i.test(file.name)){const questions=await prepareDocx(file);window.PhysicsBankPackage.validate({questions},'update');return {file,kind:'docx',questions,plan:estimateMerge(questions),description:'Word试卷：识别 '+questions.length+' 题，匹配答案 '+questions.filter(q=>q.answer.trim()||q.answerImages.length).length+' 题。'+(questions.importWarnings?.length?' 预检提示：'+questions.importWarnings.join('；')+'。':' 题号预检无异常。')+' 导入后请核对公式与图片。'}}
+ if(/\.docx$/i.test(file.name)){const questions=await prepareDocx(file);window.PhysicsBankPackage.validate({questions},'update');return {file,kind:'docx',questions,plan:estimateMerge(questions),description:(questions.some(q=>q.sourceTopic)?'Word专题资料：':'Word试卷：')+'识别 '+questions.length+' 题，匹配答案 '+questions.filter(q=>q.answer.trim()||q.answerImages.length).length+' 题。'+(questions.importWarnings?.length?' 预检提示：'+questions.importWarnings.join('；')+'。':' 题号预检无异常。')+' 导入后请核对公式与图片。'}}
  if(/\.doc$/i.test(file.name)){const text=new TextDecoder().decode(await file.arrayBuffer());if(!/<table/i.test(text))throw Error('旧版二进制 DOC 请先另存为 DOCX。');return {file,kind:'index',description:'配套题目目录：补充现有题目的知识点、难度和题型，不作为完整试卷导入。'}}
  let j;
  if(/\.zip$/i.test(file.name))return preparePackage(file,await window.PhysicsBankPackage.read(file,{previewChunks:true}));
