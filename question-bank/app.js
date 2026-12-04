@@ -466,7 +466,7 @@ function parseDocxBlocks(blocks){
  const explain=/^(?:.{0,12}规范化要求|.{0,12}依据的原理|知识梳理|方法总结|解题技巧|作图依据)\s*[:：]$/;
  const task=/请|求[：:]|求出|画出|作出|标出|补充完整|连接完整|如图|图\s*\d/;
  const groups=new Map(),questions=[],answers=new Map(),warnings=[];
- let group='',section='',phase='question',current=null,teaching=false,pending=[],type='其他',hint=false,notes=[],seenTitle=false;
+ let group='',section='',phase='question',current=null,teaching=false,pending=[],type='其他',hint=false,notes=[],groupNotes=[];
  const add=(q,b,t=clean(b.text))=>{
   if(!q)return;
   const original=clean(b.text);t=clean(t);
@@ -488,7 +488,7 @@ function parseDocxBlocks(blocks){
    phase='answer';group='';current=null;teaching=false;pending=[];continue;
   }
   if(head){
-   flushPending();group=clean(head[1]);section='';current=null;teaching=false;hint=false;notes=[];
+   flushPending();group=clean(head[1]);section='';current=null;teaching=false;hint=false;notes=[];groupNotes=[];
    if(phase==='question'){
     if(groups.has(group))throw Error('专题分类标题重复：'+group+'，请核对原卷');
     groups.set(group,[]);
@@ -522,7 +522,7 @@ function parseDocxBlocks(blocks){
    if(current)add(current,b);
    continue;
   }
-  if(!b.table&&sub.test(txt)){section=clean(txt.match(sub)[1]);current=null;teaching=false;hint=false;notes=[];continue;}
+  if(!b.table&&sub.test(txt)){if(!section&&notes.length)groupNotes=notes.slice();section=clean(txt.match(sub)[1]);current=null;teaching=false;hint=false;notes=[];continue;}
   if(!b.table&&explain.test(txt)){teaching=true;current=null;notes=[txt];continue;}
   const m=!b.table&&txt.match(numbered);
   if(teaching){
@@ -542,7 +542,7 @@ function parseDocxBlocks(blocks){
      no=original+'-重复'+expected;warnings.push(group+'：原题号 '+original+' 重复，已单独保留，答案需审核');
     }
    }else if(+no!==expected)warnings.push(group+'：题号不连续，预期 '+expected+'，实际 '+no);
-   current={n:group+'-'+no,localNo:no,originalNo:original,topic:group,subtopic:section,topicNotes:notes.slice(),text:'',images:[],blocks:[],type:/作图/.test(group)?'作图题':type};
+   current={n:group+'-'+no,localNo:no,originalNo:original,topic:group,subtopic:section,topicNotes:[...groupNotes,...notes],text:'',images:[],blocks:[],type:/作图/.test(group)?'作图题':type};
    add(current,b,m[2]);list.push(current);questions.push(current);hint=false;continue;
   }
   if(!current)continue;
@@ -556,6 +556,7 @@ function parseDocxBlocks(blocks){
  }
  flushPending();
  if(!questions.length)throw Error('专题资料中没有识别到编号题');
+ for(const q of questions)if(/公式占位/.test(q.text+' '+(answers.get(q.n)?.text||'')))warnings.push('旧式公式待核对：'+q.n);
  for(const q of questions){
   const a=answers.get(q.n);
   if(!a||(!a.text&&!a.images.length)||(/^如图\s*\d+\s*所示$/.test(a.text)&&!a.images.length))warnings.push('缺少有效参考答案：'+q.n);
@@ -926,11 +927,11 @@ for(const item of questions){
   id=baseId+'-'+hash(file.name+'|'+item.n+'|'+item.text+'|'+(++attempt));
  }
  const q={id,source:file.name,sourceNo:item.n,type:item.type,
-   stem:item.text,answer:ans?.text||'',images,answerImages,
+   stem:item.text,answer:ans?.text?(item.hint?'【分析】\n'+item.hint+'\n【解答】\n'+ans.text:ans.text):'',images,answerImages,
    difficulty:'',tags:[],concept_ids:[],relation:'pending',review:'pending',revision:1,
    ...(item.topic?{sourceTopic:item.topic,sourceSubtopic:item.subtopic,originalSourceNo:item.originalNo,topicNotes:item.topicNotes,importHint:item.hint||'',guidedPractice:!!item.guided}:{}),
    parts:[],sourceRefs:[{file:file.name,no:item.n}],createdAt:now(),updatedAt:now()};
- q.sourceEvidenceV1={kind:'docx-extracted',source:file.name,sourceNo:item.n,stem:item.text,answer:ans?.text||'',at:now()};applyIndex(q);batch.push(q);
+ q.sourceEvidenceV1={kind:'docx-extracted',source:file.name,sourceNo:item.n,stem:item.text,answer:q.answer,at:now()};applyIndex(q);batch.push(q);
 }
 Object.defineProperty(batch,'importWarnings',{value:warnings,enumerable:false});
 return batch;
