@@ -129,3 +129,66 @@ const decimalContinuation=parse([
 assert.match(decimalContinuation.questions[0].text,/2\.36 Pa/);
 assert.equal(decimalContinuation.answers.get('1').text,'测得\n2.36 Pa');
 console.log('DOCX import boundary regression passed');
+
+
+/* Structural fixtures based on the two topic handouts (not copies of their full text). */
+const drawingBlocks=[b('专题三　作图题')];
+const drawingGroups=[['光学作图',[['光的反射与平面镜成像作图',5],['光的折射作图',5],['透镜作图',4]]],['力学作图',[['受力分析作图',7],['杠杆、滑轮作图',7]]],['电学作图',[['电路设计与连接',4],['家庭电路作图',4],['电磁作图',4]]]];
+for(const [name,sections] of drawingGroups){
+ drawingBlocks.push(b('类型'+name,['badge']));
+ let n=0;
+ for(const [j,[section,count]] of sections.entries()){
+  drawingBlocks.push(b('('+['一','二','三'][j]+')'+section));
+  drawingBlocks.push(b('作图的规范化要求：'),b('1．线条要规范。'),b('2．注意方向。'));
+  for(let i=0;i<count;i++){
+   n++;drawingBlocks.push(b(n+'．如图'+n+'所示，请画出示意图。'),b('',[name+'-q'+n]),b('图'+n));
+  }
+ }
+}
+drawingBlocks.push(b('答案'));
+for(const [i,[name,sections]] of drawingGroups.entries()){
+ const count=sections.reduce((sum,s)=>sum+s[1],0);
+ drawingBlocks.push(b('类型'+(i+1)+'　'+name));
+ for(let n=1;n<=count;n+=2){
+  if(n===count)drawingBlocks.push(b(n+'．如图'+n+'所示'),b('',[name+'-a'+n]));
+  else drawingBlocks.push(b(n+'．如图'+n+'所示　　 '+(n+1)+'.如图'+(n+1)+'所示'),b('',[name+'-a'+n,name+'-a'+(n+1)]),b('图'+n+'　图'+(n+1)));
+ }
+}
+const drawing=parse(drawingBlocks);
+assert.equal(drawing.questions.length,40);
+assert.equal(drawing.answers.size,40);
+assert.deepEqual(plain(drawing.warnings),[]);
+assert.equal(new Set(drawing.questions.map(q=>q.n)).size,40);
+for(const q of drawing.questions){
+ assert.equal(q.type,'作图题');assert.ok(q.subtopic);
+ assert.deepEqual(plain(q.images),[q.topic+'-q'+q.localNo]);
+ assert.deepEqual(plain(drawing.answers.get(q.n).images),[q.topic+'-a'+q.localNo]);
+}
+const calcBlocks=[b('专题五　计算题')];
+const calcGroups=[['力学',11],['电学',9],['敏感电阻',6]];
+for(const [name,count] of calcGroups){
+ calcBlocks.push(b('类型'+name,['badge']));
+ for(let n=1;n<=count;n++){
+  calcBlocks.push(b((name==='力学'&&n===11?5:n)+'．如图'+n+'所示，求物理量。'),b('',[name+'-q'+n]));
+  if(n===1)calcBlocks.push(b('点拨　回顾公式。'),b('解：(1) 待填写公式＝'));
+ }
+}
+calcBlocks.push(b('答案'));
+for(const [i,[name,count]] of calcGroups.entries()){
+ calcBlocks.push(b('类型'+(i+1)+'　'+name));
+ for(let n=1;n<=count;n++)calcBlocks.push(b(n+'．解：'+n+' N'));
+}
+const calc=parse(calcBlocks);
+assert.equal(calc.questions.length,26);
+assert.equal(calc.answers.size,26);
+assert.equal(calc.questions[10].originalNo,'5');
+assert.equal(calc.questions[10].n,'力学-11');
+assert.equal(calc.answers.get('力学-11').text,'解：11 N');
+assert.equal(calc.questions[0].hint,'回顾公式。');
+assert.equal(calc.questions[0].guided,true);
+assert.equal(calc.questions[0].type,'计算题');
+assert.match(calc.warnings.join(),/原题号 5 重复/);
+const incompleteDrawing=parse([b('专题三 作图题'),b('类型光学作图'),b('1．如图1，请画图'),b('类型力学作图'),b('1．如图1，请画图'),b('答案'),b('类型1 光学作图'),b('1．如图1所示'),b('类型2 力学作图'),b('1．如图1所示'),b('', ['answer'])]);
+assert.match(incompleteDrawing.warnings.join(),/缺少有效参考答案：光学作图-1/);
+
+console.log('Topic import structural fixtures passed: 40 drawing + 26 calculation questions');
