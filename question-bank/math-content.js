@@ -30,6 +30,7 @@ function fromWordNode(node,{skipGraphics=false}={}){
   }
   const raw=pieces.map(p=>p.value).join('');
   if(!/^\s*eq\b/i.test(raw))return null;
+  if(runs.some(run=>Array.from(run.getElementsByTagName?.('*')||[]).some(p=>['drawing','pict','blip','imagedata'].includes(name(p)))))return null;
   const m=raw.match(/^\s*eq\s*\\f\s*\(([^,]+),([^,]+)\)\s*$/i);
   if(!m||runs.some(run=>Array.from(run.children||[]).some(p=>name(p)==='fldChar'&&p.getAttribute('w:fldCharType')==='begin')))return '[公式占位：旧式EQ域需核对]';
   const begin=raw.indexOf('(',raw.search(/\\f/i))+1,comma=raw.indexOf(',',begin),end=raw.lastIndexOf(')');
