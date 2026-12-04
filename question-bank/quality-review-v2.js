@@ -161,16 +161,13 @@ function special(q){
   const tasks=q.typeAudit20261011?.teacherReview?.tasks||[];
   return '<h4>次级考法</h4><div class="qr-tasks">'+TASKS.map(t=>'<label><input type="checkbox" data-task="'+esc(t)+'"'+(tasks.includes(t)?' checked':'')+'>'+esc(t)+'</label>').join('')+'</div>';
  }
- if(mode==='duplicate'){
-  return '<label>两题比较结论<select id="qrDuplicateVerdict">'+Object.entries({unknown:'待判断',same:'完全重复',variation:'同题变式',different:'不是重复题'}).map(([k,t])=>'<option value="'+k+'">'+t+'</option>').join('')+'</select></label><label>完全重复时保留<select id="qrDuplicateKeep"><option value="current">题目A</option><option value="peer">题目B</option></select></label>';
- }
  if(mode==='image')return '<button type="button" data-image-batch>高级图片对照与整库ZIP导出</button>';
  return '';
 }
 function rendered(){
  const q=api.getQuestions().find(x=>x.id===id),host=$('qrContent');
  if(!q){
-  host.innerHTML='<p class="qr-empty">'+(mode==='duplicate'?'没有符合条件的疑似重复题':'没有符合条件的题目')+'</p>';
+  host.innerHTML='<p class="qr-empty">'+(mode==='duplicate'?'没有符合条件的疑似重复题':'没有符合条件的题目')+'</p>'+(mode==='duplicate'&&message?'<p class="qr-result" role="status">'+esc(message)+'</p>':'');
   return;
  }
  const peer=mode==='duplicate'?(dupes.get(q.id)||[]).find(x=>x.id===peerId)||(dupes.get(q.id)||[])[0]:null;
@@ -182,7 +179,7 @@ function rendered(){
   const score=duplicateMatches.get(q.id)?.find(pair=>pair.id===peerId)?.score;
   const right='<div class="qr-pair-header"><b>题目B（疑似重复）</b><span id="qrDuplicateScore">题干相似度 '+esc(score)+'%</span><select id="qrPeerPicker" aria-label="选择对照题">'+choices+'</select></div>'+original(peer,'题目B · '+peer.id,false);
   host.innerHTML='<div class="qr-duplicate-workspace"><div class="qr-review-layout qr-duplicate-mode"><section class="qr-evidence">'+left+'</section><section class="qr-evidence qr-evidence-b">'+right+'</section></div>'+
-  '<div class="qr-duplicate-controls">'+special(q)+'<label>教师备注<textarea id="qrNote">'+esc(audit(q,mode).note||'')+'</textarea></label>'+actions(q)+'</div></div>';
+  '<div class="qr-duplicate-controls"><label>教师备注（可选）<textarea id="qrNote" placeholder="可选：记录判断依据">'+esc(audit(q,mode).note||'')+'</textarea></label>'+actions(q)+'</div></div>';
   return;
  }
  const side='<div class="qr-side"><div class="qr-side-title"><b>'+esc(Object.fromEntries(MODES)[mode])+'</b></div>'+
@@ -193,6 +190,14 @@ function rendered(){
  selectIssue(selectedIssue);
 }
 function actions(q){
+ if(mode==='duplicate'){
+  const disabled=saving?' disabled':'';
+  return '<div class="qr-side-bottom qr-compact-actions"><div class="qr-primary-actions qr-duplicate-actions">'+
+  '<button type="button" data-duplicate-action="keep-a" title="完全重复：保留题目A，归档题目B"'+disabled+'>保留 A<small>归档 B</small></button>'+
+  '<button type="button" data-duplicate-action="variation" title="判定为同题变式，两题均保留"'+disabled+'>变式都保留<small>A、B 均保留</small></button>'+
+  '<button type="button" data-duplicate-action="keep-b" title="完全重复：保留题目B，归档题目A"'+disabled+'>保留 B<small>归档 A</small></button></div>'+
+  '<span class="qr-result" role="status">'+esc(saving?'正在保存…':message||'点击任一按钮即保存本组审核结论')+'</span></div>';
+ }
  if(mode==='overview')return '<div class="qr-side-bottom"><p>点击右侧的审核项目开始。</p><span>当前题：'+esc(overall(q).label)+'</span></div>';
  return '<div class="qr-side-bottom qr-compact-actions"><div class="qr-primary-actions">'+
  '<button type="button" data-decision="repair">需修复</button>'+
@@ -245,7 +250,7 @@ async function saveChange(q,changes,kind){
 }
 async function save(){
  const q=api.getQuestions().find(x=>x.id===id);if(!q)return;
- if(mode==='duplicate'){await resolveDuplicate(q);render();return;}
+ if(mode==='duplicate'||saving)return;
  const changes={},type=$('qrMainType')?.value;
  if(type&&type!==q.type)changes.type=type;
  if(mode==='formula'){changes.stem=q.stem;changes.answer=q.answer;if(!changes.stem.trim()){message='题干不能清空';rendered();return}}
@@ -260,13 +265,13 @@ async function save(){
   const tasks=Array.from($('qrContent').querySelectorAll('[data-task]:checked')).map(e=>e.dataset.task);
   changes.typeAudit20261011={...(q.typeAudit20261011||{}),teacherReview:{...(q.typeAudit20261011?.teacherReview||{}),status:'confirmed',type:type||q.type,tasks,reviewedAt:new Date().toISOString()}};
  }
- if(mode==='duplicate'){ const v=$('qrDuplicateVerdict')?.value||'unknown'; if(v!=='unknown'&&v!==q.qualityReviewV1?.duplicate?.verdict){changes.duplicateVerdict=v} }
  await saveChange(q,changes,mode);render();
 }
-async function resolveDuplicate(q){
- const peer=(dupes.get(q.id)||[]).find(x=>x.id===peerId)||(dupes.get(q.id)||[])[0],verdict=$('qrDuplicateVerdict')?.value||'unknown';
- if(!peer||verdict==='unknown'){message='请选择对照题和比较结论';return;}
- const at=new Date().toISOString(),key=[q.id,peer.id].sort().join('|'),survivor=$('qrDuplicateKeep')?.value==='peer'?peer:q,archived=survivor===q?peer:q;
+async function resolveDuplicate(q,choice){
+ const peer=(dupes.get(q.id)||[]).find(x=>x.id===peerId);
+ if(!peer||!['keep-a','variation','keep-b'].includes(choice))throw Error('请先选择有效的对照题');
+ const verdict=choice==='variation'?'variation':'same';
+ const at=new Date().toISOString(),key=[q.id,peer.id].sort().join('|'),survivor=choice==='keep-b'?peer:q,archived=survivor===q?peer:q;
  const record={pairId:key,questionIds:[q.id,peer.id],verdict,signatures:{[q.id]:signature(q,'duplicate'),[peer.id]:signature(peer,'duplicate')},survivorId:verdict==='same'?survivor.id:null,reviewedAt:at,note:$('qrNote')?.value||''};
  const next=[q,peer].map(x=>({...x,duplicatePairsV1:{...(x.duplicatePairsV1||{}),[key]:record},qualityReviewV1:{...(x.qualityReviewV1||{}),duplicate:{status:'resolved',verdict,signature:signature(x,'duplicate'),reviewedAt:at,peerId:x===q?peer.id:q.id}},qualityReviewEventsV2:[...(x.qualityReviewEventsV2||[]),{id:key+'|'+at+'|resolved',dim:'duplicate',action:'resolved',...record}]}));
  if(verdict==='same'){
@@ -274,15 +279,37 @@ async function resolveDuplicate(q){
   if(sources)next.find(x=>x.id===survivor.id).sourceRefs=sources.refs({...survivor,sourceRefs:[...sources.refs(survivor),...sources.refs(archived)]});
   next.find(x=>x.id===archived.id).archivedAsDuplicate={survivorId:survivor.id,at,reason:'教师对照确认完全重复',reversible:true};
  }
- try{if(api.saveMany)await api.saveMany(next);else for(const x of next)await api.save(x);for(let i=0;i<next.length;i++)Object.assign([q,peer][i],next[i]);api.onChange?.();message=verdict==='same'?'已保留'+survivor.id+'，归档'+archived.id:'这对题的比较结论已保存';}catch(e){message='保存失败：'+e.message;}
+ if(!api.saveMany)throw Error('批量保存接口不可用，未修改题库');
+ await api.saveMany(next);
+ for(let i=0;i<next.length;i++)Object.assign([q,peer][i],next[i]);
+ message=verdict==='same'?'已保留'+survivor.id+'，归档'+archived.id:'已保存同题变式，A、B 均保留';
+ try{api.onChange?.();}catch(error){console.error('[重复题审核] 刷新失败',error);}
+}
+async function quickDuplicate(choice){
+ if(saving||mode!=='duplicate')return;
+ const q=api.getQuestions().find(x=>x.id===id);if(!q)return;
+ const controls=$('qrContent').querySelector('.qr-duplicate-controls'),note=$('qrNote'),picker=$('qrPeerPicker');
+ const buttons=Array.from(controls.querySelectorAll('[data-duplicate-action]')),status=controls.querySelector('.qr-result');
+ saving=true;
+ for(const el of [...buttons,note,picker])if(el)el.disabled=true;
+ status.textContent='正在保存…';
+ let ok=false;
+ try{await resolveDuplicate(q,choice);ok=true;}
+ catch(error){message='保存失败：'+(error.message||error);}
+ finally{
+  saving=false;
+  if(ok){peerId='';render();}
+  else{
+   for(const el of [...buttons,note,picker])if(el)el.disabled=false;
+   const current=$('qrContent').querySelector('.qr-result');if(current)current.textContent=message;
+  }
+ }
 }
 async function decision(action){
  if(saving||mode==='overview')return;
  const q=api.getQuestions().find(x=>x.id===id);if(!q)return;
- if(mode==='duplicate'){await resolveDuplicate(q);render();return;}
- const verdict=mode==='duplicate'?$('qrDuplicateVerdict')?.value||'unknown':'';
- if(mode==='duplicate'&&verdict==='unknown'){message='请先选择两道题的比较结论';rendered();return}
- if(mode==='duplicate'&&action==='dismissed'&&verdict==='same'){message='完全重复的题不能排除疑点，请选择需修复';rendered();return}
+ if(mode==='duplicate')return;
+ const verdict='';
  const outstanding=filteredIssue(q,mode),issue=issues(q,mode).find(x=>x.id===selectedIssue)||outstanding[0]||issues(q,mode)[0];
  const noteText=$('qrNote')?.value||'',at=new Date().toISOString();
  const current=q.qualityReviewV1||{},oldRecord=current[mode]||{};
@@ -423,6 +450,8 @@ function init(options){
  $('qrPrevious').addEventListener('click',()=>next(-1));$('qrFollowing').addEventListener('click',()=>next(1));
  $('qrContent').addEventListener('change',e=>{if(e.target?.id==='qrPeerPicker'){peerId=e.target.value;rendered()}});
  $('qrContent').addEventListener('click',async e=>{
+  const quick=e.target.closest('[data-duplicate-action]');if(quick){await quickDuplicate(quick.dataset.duplicateAction);return}
+  if(saving)return;
   if(e.target.closest('[data-unified-editor]')){const stem=$('qrStem'),answer=$('qrAnswerEdit'),q=api.getQuestions().find(x=>x.id===id);if((stem&&stem.value!==q.stem)||(answer&&answer.value!==q.answer)||($('qrNote')&&$('qrNote').value!==(audit(q,mode).note||''))){message='请先保存当前审核区修改，再打开物理编辑器';const hint=document.createElement('p');hint.textContent=message;e.target.after(hint);return}await api.openEditor(id,{review:true});return}
   const zoom=e.target.closest('[data-zoom]');if(zoom){zoom.classList.toggle('expanded');return}
   const focus=e.target.closest('[data-switch]');if(focus){focusMode(focus.dataset.switch,focus.dataset.issueId);return}

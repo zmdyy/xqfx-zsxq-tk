@@ -315,3 +315,23 @@ html.review-route,body.review-route{overflow:hidden}
  #qualityReviewDialog .qr-paging small{display:none}
  #qualityReviewDialog .qr-paging button{min-height:30px;padding:4px 8px}
 }
+
+/* 一键重复题审核：保留 A / 保留 B 与左右证据栏对应，变式居中。 */
+#qualityReviewDialog .qr-duplicate-controls{grid-template-columns:minmax(0,1fr);gap:5px}
+#qualityReviewDialog .qr-duplicate-controls>label{display:flex;align-items:center;gap:10px;white-space:nowrap}
+#qualityReviewDialog .qr-duplicate-controls textarea{flex:1;height:30px;min-height:30px}
+#qualityReviewDialog .qr-duplicate-controls .qr-side-bottom{padding:0}
+#qualityReviewDialog .qr-duplicate-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+#qualityReviewDialog .qr-duplicate-actions>button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:49px;min-width:0;padding:5px 4px;border:1px solid transparent;border-radius:6px;font-size:16px;font-weight:700;line-height:1.15;cursor:pointer;color:#fff}
+#qualityReviewDialog .qr-duplicate-actions>button small{display:block;font-size:11px;font-weight:400;color:inherit}
+#qualityReviewDialog .qr-duplicate-actions>[data-duplicate-action="keep-a"]{background:#246391;border-color:#1c527a}
+#qualityReviewDialog .qr-duplicate-actions>[data-duplicate-action="variation"]{background:#28704f;border-color:#205e42}
+#qualityReviewDialog .qr-duplicate-actions>[data-duplicate-action="keep-b"]{background:#765329;border-color:#60421e}
+#qualityReviewDialog .qr-duplicate-actions>button:hover:not(:disabled){filter:brightness(1.12)}
+#qualityReviewDialog .qr-duplicate-actions>button:focus-visible{outline:3px solid #163955;outline-offset:2px}
+#qualityReviewDialog .qr-duplicate-actions>button:disabled{opacity:.55;cursor:wait}
+@media(max-width:740px),(max-height:650px){
+ #qualityReviewDialog .qr-duplicate-actions{gap:5px}
+ #qualityReviewDialog .qr-duplicate-actions>button{min-height:39px;font-size:14px;gap:2px}
+ #qualityReviewDialog .qr-duplicate-actions>button small{font-size:10px}
+}
