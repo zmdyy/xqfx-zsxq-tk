@@ -94,7 +94,7 @@ function scan(q,options){
   {regex:/[=＝]\s*(?:[；;。]|$)/gm,type:'疑似算式缺失',basis:'等号后紧接结束符号，可能是公式提取不完整'}
  ];
  for(const [key,text] of [['stem',stem],['answer',answer]]){
-  for(const rule of checks){rule.regex.lastIndex=0;let m,count=0;
+  for(const rule of checks){if(q.guidedPractice&&key==='stem'&&rule.type==='疑似算式缺失')continue;rule.regex.lastIndex=0;let m,count=0;
    while((m=rule.regex.exec(text))&&count++<6){
     const prefix=text.slice(0,m.index),section=(prefix.match(/[（(]\s*\d{1,2}\s*[）)]/g)||[]).slice(-1)[0];
     const where=(key==='stem'?'题干':'答案')+(section?' · '+section:'')+' · 字符'+(m.index+1)+'附近';
@@ -118,7 +118,11 @@ function scan(q,options){
     add('image','图片修复候选待确认',name+' · 图'+(i+1),'存在候选增强图，尚未确认是否忠实原图','需核对刻度、符号、结构及文字','',null,null);
   });
  }
- if(!answer.trim()&&!(q.answerImages||[]).length)add('answer','缺少答案','答案区','答案文本和答案图均为空','需对照标准答案补全','',null,null);
+ if(!(q.answerImages||[]).length){
+  if(!answer.trim())add('answer','缺少答案','答案区','答案文本和答案图均为空','需对照标准答案补全','',null,null);
+  else if(/^(?:答案[：:]?\s*)?如图\s*\d*\s*所示[。！!\s]*$/.test(answer.trim()))add('answer','缺少答案图','答案区','答案只引用图示，但没有对应图片','需对照原卷补齐答案图','',null,null);
+ }
+ if(q.type==='作图题'&&(q.images||[]).length&&(q.answerImages||[]).length&&q.images.length===q.answerImages.length&&q.images.every((im,i)=>im.data&&im.data===q.answerImages[i]?.data))add('answer','题图与答案图相同','答案区','题图与答案图资源完全一致','可能是原卷如此，也可能答案图错配；请核对','',null,null);
  if(!tags.length)add('knowledge','知识点缺失','知识点','题目标签列表为空','应根据整题主要考查任务标注','',null,null);
  else if(root.PhysicsConceptAssessment){
   root.PhysicsConceptAssessment.annotate(q);
