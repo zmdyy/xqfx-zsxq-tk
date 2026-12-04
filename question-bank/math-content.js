@@ -17,7 +17,57 @@ function fromWordNode(node,{skipGraphics=false}={}){
  const name=n=>n.localName,child=(n,k)=>Array.from(n?.children||[]).find(c=>name(c)===k),text=n=>n?.textContent||'';
  const tx=s=>String(s||'').replace(/×/g,'\\times ').replace(/÷/g,'\\div ').replace(/%/g,'\\%').replace(/[−﹣]/g,'-').replace(/[\u4e00-\u9fff]+/g,m=>'\\text{'+m+'}');
  const math=n=>{if(!n)return '';const k=name(n);if(k.endsWith('Pr'))return '';if(k==='t')return tx(text(n));if(k==='f')return '\\frac{'+math(child(n,'num'))+'}{'+math(child(n,'den'))+'}';if(['sSub','sSup','sSubSup'].includes(k))return '{'+math(child(n,'e'))+'}'+(child(n,'sub')?'_{'+math(child(n,'sub'))+'}':'')+(child(n,'sup')?'^{'+math(child(n,'sup'))+'}':'');if(k==='rad')return '\\sqrt'+(text(child(n,'deg'))?'['+math(child(n,'deg'))+']':'')+'{'+math(child(n,'e'))+'}';if(k==='d'){const prop=child(n,'dPr'),val=(key,fallback)=>child(prop,key)?.getAttribute('m:val')??fallback;const delimiter=s=>s===''?'.':s==='{'?'\\{':s==='}'?'\\}':s;return '\\left'+delimiter(val('begChr','('))+Array.from(n.children||[]).filter(x=>name(x)==='e').map(math).join(val('sepChr','|'))+'\\right'+delimiter(val('endChr',')'));}if(['nary','m','eqArr'].includes(k))return '\\text{嵌入对象需核对}';return Array.from(n.children||[]).map(math).join('');};
- const walk=n=>{const k=name(n);if(['oMath','oMathPara'].includes(k))return '\\('+math(n)+'\\)';if(k==='t')return text(n);if(k==='tab')return ' ';if(k==='br')return '\n';if(k==='OLEObject')return '[嵌入对象/公式]';if(skipGraphics&&['drawing','pict','txbxContent'].includes(k))return '';if(k==='rPr'||k==='pPr')return '';if(k==='r'){const content=Array.from(n.children||[]).filter(c=>name(c)!=='rPr').map(walk).join(''),align=child(child(n,'rPr'),'vertAlign')?.getAttribute('w:val'),underline=child(child(n,'rPr'),'u');if(underline&&underline.getAttribute('w:val')!=='none'&&/^[ \t\u00a0\u3000]+$/.test(content))return '_'.repeat(Math.max(6,Math.min(20,content.length)));if(['subscript','superscript'].includes(align)){if(/^\d+$/.test(content))return [...content].map(c=>(align==='subscript'?sub:sup)[Number(c)]).join('');return '\\({}'+(align==='subscript'?'_':'^')+'{'+tx(content)+'}\\)';}return content;}return Array.from(n.children||[]).map(walk).join('');};
+
+ // Legacy Word EQ fields may have no cached result at all. Recover simple fractions
+ // from the instruction, preserving run-level scripts; flag unsupported structures.
+ function eqField(runs){
+  const pieces=[];
+  for(const run of runs){
+   const align=child(child(run,'rPr'),'vertAlign')?.getAttribute('w:val');
+   for(const part of Array.from(run.children||[])){
+    if(name(part)==='instrText')pieces.push({value:text(part),align});
+   }
+  }
+  const raw=pieces.map(p=>p.value).join('');
+  if(!/^\s*eq\b/i.test(raw))return null;
+  const m=raw.match(/^\s*eq\s*\\f\s*\(([^,]+),([^,]+)\)\s*$/i);
+  if(!m||runs.some(run=>Array.from(run.children||[]).some(p=>name(p)==='fldChar'&&p.getAttribute('w:fldCharType')==='begin')))return '[公式占位：旧式EQ域需核对]';
+  const begin=raw.indexOf('(',raw.search(/\\f/i))+1,comma=raw.indexOf(',',begin),end=raw.lastIndexOf(')');
+  function segment(start,stop){
+   let offset=0,out='';
+   for(const p of pieces){
+    const a=Math.max(start,offset),b=Math.min(stop,offset+p.value.length);
+    if(a<b){
+     const value=p.value.slice(a-offset,b-offset);
+     const converted=tx(value).replace(/＋/g,'+').replace(/－/g,'-').replace(/（/g,'(').replace(/）/g,')').replace(/Ω/g,'\\Omega ').replace(/ρ/g,'\\rho ').replace(/η/g,'\\eta ').replace(/′/g,"'").replace(/\s+/g,'\\,');
+     out+=['subscript','superscript'].includes(p.align)?(p.align==='subscript'?'_{':'^{')+converted+'}':converted;
+    }
+    offset+=p.value.length;
+   }
+   return out;
+  }
+  return '\\(\\frac{'+segment(begin,comma)+'}{'+segment(comma+1,end)+'}\\)';
+ }
+ function paragraph(n){
+  const children=Array.from(n.children||[]),out=[];
+  for(let i=0;i<children.length;i++){
+   const run=children[i],begin=Array.from(run.children||[]).find(p=>name(p)==='fldChar'&&p.getAttribute('w:fldCharType')==='begin');
+   if(!begin){out.push(walk(run));continue;}
+   let depth=1,j=i+1;
+   for(;j<children.length&&depth;j++){
+    for(const part of Array.from(children[j].children||[])){
+     if(name(part)!=='fldChar')continue;
+     const kind=part.getAttribute('w:fldCharType');if(kind==='begin')depth++;if(kind==='end')depth--;
+    }
+   }
+   if(depth){out.push(walk(run));continue;}
+   const field=children.slice(i+1,j),value=eqField(field);
+   // Non-EQ fields (e.g. INCLUDEPICTURE) keep their previous rendering and images.
+   out.push(value===null?field.map(walk).join(''):value);i=j-1;
+  }
+  return out.join('');
+ }
+ const walk=n=>{const k=name(n);if(k==='p')return paragraph(n);if(['oMath','oMathPara'].includes(k))return '\\('+math(n)+'\\)';if(k==='t')return text(n);if(k==='tab')return ' ';if(k==='br')return '\n';if(k==='OLEObject')return '[嵌入对象/公式]';if(skipGraphics&&['drawing','pict','txbxContent'].includes(k))return '';if(k==='rPr'||k==='pPr')return '';if(k==='r'){const content=Array.from(n.children||[]).filter(c=>name(c)!=='rPr').map(walk).join(''),align=child(child(n,'rPr'),'vertAlign')?.getAttribute('w:val'),underline=child(child(n,'rPr'),'u');if(underline&&underline.getAttribute('w:val')!=='none'&&/^[ \t\u00a0\u3000]+$/.test(content))return '_'.repeat(Math.max(6,Math.min(20,content.length)));if(['subscript','superscript'].includes(align)){if(/^\d+$/.test(content))return [...content].map(c=>(align==='subscript'?sub:sup)[Number(c)]).join('');return '\\({}'+(align==='subscript'?'_':'^')+'{'+tx(content)+'}\\)';}return content;}return Array.from(n.children||[]).map(walk).join('');};
  if(name(node)==='tbl')return Array.from(node.children).filter(n=>name(n)==='tr').map(row=>Array.from(row.children).filter(n=>name(n)==='tc').map(cell=>Array.from(cell.children).filter(n=>name(n)==='p').map(walk).join('；')).join(' | ')).join('\n');return walk(node);
 }
 root.PhysicsMathContent={tokens,mathml,inline,blocks,html,normalize,validate,unicodeRuns,fromWordNode,preview};
