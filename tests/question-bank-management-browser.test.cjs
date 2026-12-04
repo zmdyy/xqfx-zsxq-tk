@@ -88,6 +88,33 @@ async function word(){const z=new JSZip();z.file('word/document.xml','<w:documen
  await page.click('#addQuestionsBtn');await page.locator('#fileInput').setInputFiles({name:'错误.zip',mimeType:'application/zip',buffer:await new JSZip().generateAsync({type:'nodebuffer'})});await page.waitForFunction(()=>document.querySelector('#bmImportStatus').textContent.includes('无法识别'));
  assert.match(await page.locator('#bmImportStatus').innerText(),/无法识别/);assert.equal(await page.locator('#bmApply').isVisible(),false);assert.equal((await readAll('questions')).length,6);await page.click('[data-bm-close="bankImportDialog"]');
  await page.click('#resetFiltersBtn');
+ const searchQuestions=[
+  '说明内燃机排放尾气的过程。','某供热装置的热效率是多少？',
+  '比较内燃机的热效率，并说明冷却液的作用。','估算内燃机的热效率。','独立完成电路图。'
+ ].map((stem,i)=>({stem,answer:'略',sourceNo:String(i+1),type:'填空题'}));
+ await preview({name:'关键词排序验收.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(searchQuestions))});
+ await apply();await page.click('#bmViewAdded');
+ const search=page.locator('#search'),keywords=page.locator('#searchKeywords .bank-search-keyword');
+ const stems=()=>page.locator('#results .qcard .qstem').allTextContents();
+ async function keyword(value){await search.fill(value);await search.press('Enter');}
+ await search.fill('内燃机');await search.dispatchEvent('keydown',{key:'Enter',isComposing:true});assert.equal(await keywords.count(),0);
+ await search.press('Enter');assert.equal(await keywords.count(),1);assert.equal(await search.inputValue(),'');
+ await keyword('热效率');assert.equal(await keywords.count(),2);
+ let found=await stems();assert.equal(found.length,4);
+ assert.ok(found.slice(0,2).every(stem=>stem.includes('内燃机')&&stem.includes('热效率')));
+ assert.ok(found.slice(2).every(stem=>stem.includes('内燃机')!==stem.includes('热效率')));
+ await keyword('冷却液');assert.match((await stems())[0],/冷却液/);assert.equal(await keywords.count(),3);
+ await page.getByRole('button',{name:'移除关键词 冷却液'}).click();
+ await page.getByRole('button',{name:'编辑关键词 热效率'}).click();
+ const editor=page.getByRole('textbox',{name:'修改关键词'});
+ await editor.fill('尾气');await editor.press('Escape');assert.equal(await page.getByRole('button',{name:'编辑关键词 热效率'}).count(),1);
+ await page.getByRole('button',{name:'编辑关键词 热效率'}).click();
+ await editor.fill('尾气');await editor.press('Enter');assert.equal(await keywords.count(),2);assert.match((await stems())[0],/尾气/);
+ await keyword('内燃机');assert.equal(await keywords.count(),2);
+ await page.setViewportSize({width:390,height:844});
+ await keyword('这是一条用于验证窄屏换行的较长检索词');
+ assert.equal(await page.locator('#bankSearchField').evaluate(field=>field.scrollWidth>field.clientWidth+1),false);
+ await page.click('#resetFiltersBtn');assert.equal(await keywords.count(),0);assert.equal(await search.inputValue(),'');
  for(const viewport of [{width:1366,height:768},{width:390,height:844}]){await page.setViewportSize(viewport);if(process.env.MANAGEMENT_SCREENSHOT_DIR)await page.screenshot({path:path.join(process.env.MANAGEMENT_SCREENSHOT_DIR,'home-'+viewport.width+'.png')});await page.click('#bankManageBtn');assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);const bounds=await page.locator('#bankManageDialog').boundingBox();assert.ok(bounds.x>=0&&bounds.x+bounds.width<=viewport.width+1);if(process.env.MANAGEMENT_SCREENSHOT_DIR){fs.mkdirSync(process.env.MANAGEMENT_SCREENSHOT_DIR,{recursive:true});await page.screenshot({path:path.join(process.env.MANAGEMENT_SCREENSHOT_DIR,'manage-'+viewport.width+'.png')})}await page.keyboard.press('Escape')}
  assert.deepEqual(errors,[]);console.log('PASS: consolidated actions, DOCX preview/import, duplicate sources, title edit/search, protected update, backup/restore/history, safe merge, invalid file and narrow screens');
  }finally{await browser.close();server.close()}

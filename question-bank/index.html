@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>题库 · 学情可视化</title>
 <link rel="stylesheet" href="./teacher-editor.css?v=remove-picture">
-<link rel="stylesheet" href="./style.css?v=local-practice-diagnostic">
+<link rel="stylesheet" href="./style.css?v=search-keywords">
 <link rel="stylesheet" href="./quality-review.css?v=duplicate-layout">
 <script src="../jszip.min.js"></script>
 <script src="./workspace.js?v=export-history"></script>
@@ -40,10 +40,11 @@
 <section class="bank-query-panel workflow-section" aria-label="题库检索与筛选">
   <div class="workflow-heading"><div class="workflow-step"><span aria-hidden="true">01</span><div><h2>检索与筛选</h2><p>先定位知识点，再选择合适的练习题</p></div></div><span class="workflow-side-note">题库管理</span></div>
   <div class="bank-query-main">
-    <label class="bank-search-field" for="search">
+    <div class="bank-search-field" id="bankSearchField">
       <span class="bank-search-icon" aria-hidden="true">⌕</span>
-      <input id="search" type="search" placeholder="搜索题干、知识点、别名、考法、题号或来源" autocomplete="off" aria-label="搜索题库">
-    </label>
+      <span id="searchKeywords"></span>
+      <input id="search" type="search" placeholder="搜索题干、知识点、别名、考法、题号或来源，回车添加关键词" autocomplete="off" aria-label="搜索题库" enterkeyhint="enter">
+    </div>
     <div class="bank-query-actions">
       <select id="typeFilter" aria-label="题型"><option value="">全部题型</option>
         <option>选择题</option><option>填空题</option><option>实验题</option><option>作图题</option><option>计算题</option><option>综合题</option><option>其他</option>
@@ -311,7 +312,7 @@
 <script src="../practice-api.js?v=practice-recommendation"></script>
 <script src="../practice-panel.js?v=batch-pagination"></script>
 <script src="./practice-diagnostics.js?v=1"></script>
-<script src="./app.js?v=local-practice-diagnostic"></script>
+<script src="./app.js?v=search-keywords"></script>
 </body>
 </html>
 

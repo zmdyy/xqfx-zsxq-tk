@@ -148,18 +148,31 @@
 .bank-more-button[aria-expanded="true"] .bank-more-arrow{transform:translateY(2px) rotate(225deg)}
 .bank-import-button{min-width:147px;min-height:44px;white-space:nowrap;font-size:13px;cursor:pointer}
 .bank-search-field{
-  display:flex;align-items:center;position:relative;min-width:0;min-height:44px;
+  display:flex;flex-wrap:wrap;align-items:center;gap:5px;position:relative;min-width:0;min-height:44px;
+  padding:4px 10px 4px 42px;border:1px solid #c7d4e2;border-radius:8px;background:#f9fbfe;
 }
+.bank-search-field:focus-within{background:white;border-color:#377aa9;box-shadow:0 0 0 3px #dfeff9}
 .bank-search-icon{
-  position:absolute;left:14px;pointer-events:none;color:#687b90;font-size:23px;line-height:1;
-  font-weight:400;transform:translateY(-1px)
+  position:absolute;left:14px;top:9px;pointer-events:none;color:#687b90;font-size:23px;line-height:1;font-weight:400;
 }
+#searchKeywords{display:contents}
 .bank-query-panel #search{
-  display:block;min-width:0;max-width:none;width:100%;height:44px;flex:none;
-  padding:0 15px 0 43px;border:1px solid #c7d4e2;border-radius:8px;
-  background:#f9fbfe;font-size:14px;outline:none;box-shadow:none;
+  display:block;min-width:0;max-width:none;width:auto;height:34px;flex:1 1 130px;
+  padding:0 3px;border:0;background:transparent;font-size:14px;outline:none;box-shadow:none;
 }
-.bank-query-panel #search:focus{background:white;border-color:#377aa9;box-shadow:0 0 0 3px #dfeff9}
+.bank-search-keyword{
+  display:flex;align-items:center;min-width:0;max-width:100%;border:1px solid #adc8df;
+  border-radius:6px;background:#e8f3fc;color:#234d72;
+}
+.bank-search-keyword button{
+  min-width:0;min-height:28px;border:0;border-radius:4px;background:transparent;color:inherit;font-size:13px;padding:3px 7px;
+}
+.bank-search-keyword button:hover{background:#dceefa}
+.bank-search-keyword button:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bank-search-keyword button:last-child{flex:none;padding-inline:6px}
+.bank-search-keyword .bank-keyword-editor{
+  width:13em;max-width:100%;min-width:0;height:28px;border:0;border-radius:4px;padding:3px 7px;background:white;color:inherit;font-size:13px;
+}
 .bank-reset-button{
   min-height:44px;padding:0 18px;border-color:#d4dee9;color:#547086;
   background:#fff;font-size:13px;font-weight:600;white-space:nowrap;
