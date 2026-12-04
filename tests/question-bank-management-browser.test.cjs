@@ -3,6 +3,18 @@ const fs=require('fs'),path=require('path'),http=require('http'),assert=require(
 const root=path.resolve(__dirname,'..'),JSZip=require(path.join(root,'jszip.min.js'));
 const server=http.createServer((req,res)=>{const u=decodeURIComponent(req.url.split('?')[0]),p=path.resolve(root,'.'+u+(u.endsWith('/')?'index.html':''));if(!p.startsWith(root+path.sep))return res.writeHead(403).end();fs.readFile(p,(e,d)=>{if(e)return res.writeHead(404).end();res.setHeader('Content-Type',({'.html':'text/html;charset=utf-8','.js':'application/javascript','.css':'text/css','.json':'application/json'}[path.extname(p)]||'application/octet-stream'));res.end(d)})});
 async function word(){const z=new JSZip();z.file('word/document.xml','<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'+['1．测量物质的密度需要测出物体的质量和体积。','2．水吸收热量时温度变化与比热容有关。','答案解析部分','1．【答案】质量和体积','2．【答案】比热容'].map(t=>'<w:p><w:r><w:t>'+t+'</w:t></w:r></w:p>').join('')+'</w:body></w:document>');return z.generateAsync({type:'nodebuffer'})}
+async function illustratedWord(index){
+ const zip=new JSZip(),name='批量含图试卷'+index+'.docx';
+ const image=Buffer.concat([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL/nwAAAABJRU5ErkJggg==','base64'),Buffer.alloc(256*1024,index)]);
+ zip.file('word/media/figure.png',image);
+ zip.file('word/_rels/document.xml.rels','<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/figure.png"/></Relationships>');
+ zip.file('word/document.xml',`<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>
+  <w:p><w:r><w:t>1．如图装置编号 ${index}，写出观察现象。</w:t></w:r></w:p>
+  <w:p><w:r><w:drawing><a:blip r:embed="rId1"/></w:drawing></w:r></w:p>
+  <w:p><w:r><w:t>2．量筒编号 ${index}，写出其分度值。</w:t></w:r></w:p>
+ </w:body></w:document>`);
+ return {name,mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',buffer:await zip.generateAsync({type:'nodebuffer'})};
+}
 (async()=>{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch({executablePath:process.env.CHROME_EXECUTABLE,args:['--no-sandbox','--disable-dev-shm-usage']});
  try{
@@ -117,6 +129,36 @@ async function word(){const z=new JSZip();z.file('word/document.xml','<w:documen
  await page.click('#resetFiltersBtn');assert.equal(await keywords.count(),0);assert.equal(await search.inputValue(),'');
  for(const viewport of [{width:1366,height:768},{width:390,height:844}]){await page.setViewportSize(viewport);if(process.env.MANAGEMENT_SCREENSHOT_DIR)await page.screenshot({path:path.join(process.env.MANAGEMENT_SCREENSHOT_DIR,'home-'+viewport.width+'.png')});await page.click('#bankManageBtn');assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);const bounds=await page.locator('#bankManageDialog').boundingBox();assert.ok(bounds.x>=0&&bounds.x+bounds.width<=viewport.width+1);if(process.env.MANAGEMENT_SCREENSHOT_DIR){fs.mkdirSync(process.env.MANAGEMENT_SCREENSHOT_DIR,{recursive:true});await page.screenshot({path:path.join(process.env.MANAGEMENT_SCREENSHOT_DIR,'manage-'+viewport.width+'.png')})}await page.keyboard.press('Escape')}
  await page.setViewportSize({width:1440,height:960});
+ const papers=await Promise.all([1,2,3,4,5,6].map(illustratedWord));
+ await page.evaluate(()=>{
+  const table=IDBObjectStore.prototype,readAll=table.getAll,put=table.put,openZip=JSZip.loadAsync;
+  window.importProbe={wholeBankReads:0,docxReads:0,failFile:''};
+  table.getAll=function(...args){if(this.name==='questions')window.importProbe.wholeBankReads++;return readAll.apply(this,args);};
+  table.put=function(record,...args){
+   if(this.name==='questions'&&record.source===window.importProbe.failFile&&String(record.sourceNo)==='2')throw new Error('模拟单份试卷写入失败');
+   return put.call(this,record,...args);
+  };
+  JSZip.loadAsync=function(...args){window.importProbe.docxReads++;return openZip.apply(this,args);};
+  window.restoreImportProbe=()=>{table.getAll=readAll;table.put=put;JSZip.loadAsync=openZip;return window.importProbe;};
+ });
+ await preview(papers.slice(0,4));
+ await page.getByRole('button',{name:'移除此文件：'+papers[1].name}).click();
+ await apply();
+ assert.deepEqual(await page.locator('#bmResult h3').allTextContents(),[papers[0].name,papers[2].name,papers[3].name]);
+ await page.click('[data-bm-close="bankImportDialog"]');
+ await preview(papers.slice(4));
+ await page.evaluate(name=>{window.importProbe.failFile=name;},papers[5].name);
+ await page.click('#bmApply');
+ await page.getByText('部分处理未完成，请查看上方结果。',{exact:true}).waitFor();
+ assert.match(await page.locator('#bmResult').innerText(),/模拟单份试卷写入失败/);
+ const probe=await page.evaluate(()=>window.restoreImportProbe());
+ assert.equal(probe.wholeBankReads,0,'import must not reload the whole set of questions');
+ assert.equal(probe.docxReads,11,'check each selected file, then reopen just the files that reach import');
+ const savedPapers=(await readAll('questions')).filter(q=>q.source.startsWith('批量含图试卷'));
+ assert.equal(savedPapers.length,8);
+ assert.equal(savedPapers.filter(q=>q.images?.[0]?.data?.length>300000).length,4);
+ assert.ok(savedPapers.every(q=>q.source!==papers[1].name&&q.source!==papers[5].name),'removed file is skipped and failed file rolls back');
+ await page.click('[data-bm-close="bankImportDialog"]');
  await page.evaluate(()=>new Promise((resolve,reject)=>{
   const open=indexedDB.open(PhysicsBankWorkspace.current().dbName);
   open.onerror=()=>reject(open.error);

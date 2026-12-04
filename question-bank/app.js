@@ -432,15 +432,25 @@ function parkQuestions(ids){
 }
 
 function renderUsage(){let cls=$('classFilter').value.trim(),scope=scoreAssignmentScope();let list=state.events.filter(e=>e.status==='assigned'&&matchesAssignmentScope(e,scope)&&(!cls||e.className===cls)).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,12);$('usageSummary').innerHTML=list.length?list.map(e=>'<div class="event"><b>'+esc(e.className)+'</b> · '+esc(e.date.slice(0,10))+' · '+e.items.length+'题<br>'+esc(e.title||'精准练习')+'<br><button class="small" data-feedback-event="'+esc(e.id)+'">录入反馈</button> <button class="small" data-cancel-event="'+esc(e.id)+'">撤回布置</button>'+(e.feedback?'<br>'+esc(e.feedback.note||'已反馈'):'')+'</div>').join(''):'<p class="hint">本班尚无已确认的使用记录。</p>'}
-function applyIndex(q,meta=state.meta){for(let r of q.sourceRefs||[{file:q.source,no:q.sourceNo}]){let d=meta[sourceBase(r.file)]?.[r.no];if(!d)continue;q.difficulty=q.difficulty||d.difficulty;q.type=q.type==='其他'?d.type:q.type;q.tags=q.tags?.length?q.tags:d.tags;applyConcepts(q);return true}return false}
+function indexEntry(q,meta){
+ for(const {file,no} of q.sourceRefs||[{file:q.source,no:q.sourceNo}]){
+  const entry=meta[sourceBase(file)]?.[no];if(entry)return entry;
+ }
+}
+function applyIndex(q,meta=state.meta){
+ const entry=indexEntry(q,meta);if(!entry)return false;
+ q.difficulty=q.difficulty||entry.difficulty;q.type=q.type==='其他'?entry.type:q.type;
+ q.tags=q.tags?.length?q.tags:entry.tags;applyConcepts(q);return true;
+}
 async function parseDocIndex(file){
  const buf=await file.arrayBuffer();let txt=new TextDecoder('utf-8').decode(buf);if((txt.match(/�/g)||[]).length>15)txt=new TextDecoder('gb18030').decode(buf);
  if(!/<table/i.test(txt))throw Error('旧版二进制 DOC 请先另存为 DOCX。');
  const doc=new DOMParser().parseFromString(txt,'text/html'),base=sourceBase(file.name),previous=await getOne('settings','meta'),meta=window.PhysicsBankPackage.clone(previous?.value||{});let section='',count=0;
  meta[base]=meta[base]||{};
  for(const tr of doc.querySelectorAll('tr')){const cells=tr.querySelectorAll('td');if(cells.length===1){section=cells[0].textContent;continue}if(cells.length<3)continue;const no=cells[0].textContent.trim();if(!/^\d+$/.test(no))continue;meta[base][no]={difficulty:cells[1].textContent.trim(),tags:uniqueTags(cells[2].textContent),type:inferType(section)};count++}
- const original=await getAll('questions'),working=window.PhysicsBankPackage.clone(original),changed=working.filter(q=>applyIndex(q,meta));
- await commitImportedQuestions(changed,original,[{record:{id:'meta',value:meta},previous:previous||null}]);state.questions=working;state.meta=meta;
+ const original=await readImportQuestions(state.questions.filter(q=>indexEntry(q,meta)).map(q=>q.id));
+ const changed=original.map(q=>({...q})).filter(q=>applyIndex(q,meta));
+ await commitImportedQuestions(changed,original,[{record:{id:'meta',value:meta},previous:previous||null}]);mergeImportedRows(changed);state.meta=meta;
  return {summary:'目录导入：识别 '+count+' 条；更新现有原题 '+changed.length+' 条。'};
 }
 
@@ -863,7 +873,7 @@ function textPatchPlan(patches,questions){
  return {updates,conflicts,alreadyApplied};
 }
 async function applyTextPatch(patches){
- const original=await getAll('questions');
+ const original=await readImportQuestions(patches.map(patch=>patch.id));
  const {updates,conflicts,alreadyApplied}=textPatchPlan(patches,original),at=now();
  const changes=updates.map(({question,fields})=>{
   const before=Object.fromEntries(fields.map(([field,value])=>[field,value.before]));
@@ -875,15 +885,14 @@ async function applyTextPatch(patches){
  });
  if(changes.length){
   await commitImportedQuestions(changes,original);
-  const byId=new Map(changes.map(q=>[q.id,q]));
-  state.questions=original.map(q=>byId.get(q.id)||q);
+  mergeImportedRows(changes);
  }
  return {updated:changes.length,conflicts:conflicts.length,
   summary:'文字已修订 '+changes.length+' 道，已是修订版 '+alreadyApplied+' 道，冲突跳过 '+conflicts.length+' 道。'+
    (conflicts.length?'请核对题目ID：'+conflicts.join('、')+'。':'')};
 }
 async function prepareImportFile(file){
- if(/\.docx$/i.test(file.name)){const questions=await prepareDocx(file);await window.PhysicsBankPackage.read({format:'physics-training-bank-v1',questions});return {file,kind:'docx',questions,plan:estimateMerge(questions),description:'Word试卷：识别 '+questions.length+' 题，匹配答案 '+questions.filter(q=>q.answer.trim()||q.answerImages.length).length+' 题。'+(questions.importWarnings?.length?' 预检提示：'+questions.importWarnings.join('；')+'。':' 题号预检无异常。')+' 导入后请核对公式与图片。'}}
+ if(/\.docx$/i.test(file.name)){const questions=await prepareDocx(file);window.PhysicsBankPackage.validate({questions},'update');return {file,kind:'docx',questions,plan:estimateMerge(questions),description:'Word试卷：识别 '+questions.length+' 题，匹配答案 '+questions.filter(q=>q.answer.trim()||q.answerImages.length).length+' 题。'+(questions.importWarnings?.length?' 预检提示：'+questions.importWarnings.join('；')+'。':' 题号预检无异常。')+' 导入后请核对公式与图片。'}}
  if(/\.doc$/i.test(file.name)){const text=new TextDecoder().decode(await file.arrayBuffer());if(!/<table/i.test(text))throw Error('旧版二进制 DOC 请先另存为 DOCX。');return {file,kind:'index',description:'配套题目目录：补充现有题目的知识点、难度和题型，不作为完整试卷导入。'}}
  let j;
  if(/\.zip$/i.test(file.name))return preparePackage(file,await window.PhysicsBankPackage.read(file,{previewChunks:true}));
@@ -913,16 +922,47 @@ function preparePackage(file,pkg){
  const diff=window.PhysicsBankVersionUpdate.compare(state.questions,j.questions);
  return {file,kind:'update',questions:j.questions,package:pkg,plan:{added:diff.added.length,existing:j.questions.length-diff.added.length-diff.conflicts.length,conflicts:diff.conflicts.length},description:'题库更新包'+description+'：添加新题，按修订规则更新旧题；教师修改受保护。'};
 }
+function readImportQuestions(ids){
+ const keys=[...new Set(ids)];
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction('questions'),store=tx.objectStore('questions'),rows=[];
+  let index=0;
+  tx.oncomplete=()=>resolve(rows);
+  tx.onabort=()=>reject(tx.error||Error('读取导入对照题失败。'));
+  const next=()=>{
+   if(index===keys.length)return;
+   const request=store.get(keys[index++]);
+   request.onsuccess=()=>{if(request.result)rows.push(request.result);next();};
+  };
+  next();
+ });
+}
+function mergeImportedRows(rows){
+ const byId=new Map(state.questions.map(q=>[q.id,q]));
+ for(const q of rows)byId.set(q.id,q);
+ state.questions=[...byId.values()];
+}
 async function commitImportedQuestions(changes,original,settings=[]){
  const expected=new Map(original.map(q=>[q.id,q]));
- await new Promise((yes,no)=>{
-  const tx=db.transaction(['questions','settings'],'readwrite'),store=tx.objectStore('questions');let failure;
-  const abort=error=>{failure=error;try{tx.abort()}catch(e){}};
-  tx.oncomplete=yes;tx.onabort=()=>no(failure||tx.error||Error('导入事务失败，已回滚。'));tx.onerror=()=>{};
-  try{
-   for(const q of changes){const req=store.get(q.id);req.onsuccess=()=>{if(failure)return;try{if(!window.PhysicsBankPackage.equal(req.result||null,expected.get(q.id)||null))throw Error('题库已被其他操作修改，已取消本次导入，请重新选择文件。');store.put(q)}catch(e){abort(e)}}}
-   for(const item of settings){const settingsStore=tx.objectStore('settings'),req=settingsStore.get(item.record.id);req.onsuccess=()=>{if(failure)return;try{if(!window.PhysicsBankPackage.equal(req.result||null,item.previous))throw Error('题库目录已被其他操作修改，已取消导入。');settingsStore.put(item.record)}catch(e){abort(e)}}}
-  }catch(e){abort(e)}
+ const items=[...changes.map(record=>({table:'questions',record,previous:expected.get(record.id)||null})),
+  ...settings.map(item=>({...item,table:'settings'}))];
+ await new Promise((resolve,reject)=>{
+  const tx=db.transaction(['questions','settings'],'readwrite');let failure,index=0;
+  const abort=error=>{failure=error;tx.abort();};
+  tx.oncomplete=resolve;
+  tx.onabort=()=>reject(failure||tx.error||Error('导入事务失败，已回滚。'));
+  function next(){
+   if(index===items.length)return;
+   const {table,record,previous}=items[index++],store=tx.objectStore(table);
+   const request=store.get(record.id);
+   request.onsuccess=()=>{
+    try{
+     if(!window.PhysicsBankPackage.equal(request.result||null,previous))throw Error('题库已被其他操作修改，已取消本次导入，请重新选择文件。');
+     store.put(record).onsuccess=next;
+    }catch(error){abort(error);}
+   };
+  }
+  try{next();}catch(error){abort(error);}
  });
 }
 
@@ -930,8 +970,8 @@ async function applyPreparedImport(p,mode){
  if(p.kind==='text-patch')return applyTextPatch(p.patches);
  if(p.kind==='index')return parseDocIndex(p.file);
  if(p.kind==='update'){
-  const original=await getAll('questions'),working=window.PhysicsBankPackage.clone(original);
-  const r=await window.PhysicsBankVersionUpdate.update(p.file,{db,getQuestions:()=>working,expectedQuestions:original,setQuestions:items=>{state.questions=items},getSetting:bankSetting,package:p.package,onChange:()=>{invalidateWordDownload();render()}});
+  const original=await readImportQuestions(p.questions.map(q=>q.id));
+  const r=await window.PhysicsBankVersionUpdate.update(p.file,{db,getQuestions:()=>original,expectedQuestions:original,setQuestions:mergeImportedRows,getSetting:bankSetting,package:p.package});
   return {...r,summary:'新增 '+r.added+' 道，更新 '+r.updated+' 道，同步审核信息 '+r.metadataSynced+' 道，冲突保留 '+r.conflicts+' 道。'};
  }
  if(p.kind==='backup'&&mode==='restore'){
@@ -944,9 +984,13 @@ async function applyPreparedImport(p,mode){
   for await(const {row} of p.package.records(['questions']))questions.push(row);
  }
  window.PhysicsBankPackage.validate({questions},p.kind==='backup'?'backup':'update');
- const original=await getAll('questions'),working=window.PhysicsBankPackage.clone(original),changes=new Map();
- const r=await window.QuestionBankMerge.mergeQuestions(window.PhysicsBankPackage.clone(questions),{questions:working,save:async q=>{changes.set(q.id,q)},updateConcepts:applyConcepts,now,hash});
- await commitImportedQuestions([...changes.values()],original);state.questions=working;
+ const merge=window.QuestionBankMerge;
+ const ids=new Set(questions.map(q=>q.id)),stems=new Set(questions.map(q=>merge.normalizeStem(q.stem)));
+ // The workspace holds an exclusive write lock. Fetch only the existing records that can match this file.
+ for(const q of state.questions)if(stems.has(merge.normalizeStem(q.stem)))ids.add(q.id);
+ const original=await readImportQuestions(ids),working=window.PhysicsBankPackage.clone(original),changes=new Map();
+ const r=await merge.mergeQuestions(questions,{questions:working,save:async q=>{changes.set(q.id,q)},updateConcepts:applyConcepts,now,hash});
+ await commitImportedQuestions([...changes.values()],original);mergeImportedRows(changes.values());
 
  return {...r,updated:r.qualityUpdated,summary:'新增 '+r.added+' 道，合并重复 '+r.merged+' 道，质量修订 '+r.qualityUpdated+' 道，疑似变式保留 '+r.suspected+' 道。'+(p.kind==='docx'?'请核对答案、公式和图片。':'')};
 }

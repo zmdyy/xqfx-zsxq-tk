@@ -6,11 +6,20 @@ let api,prepared=[],busy=false,history=[];
 const historyKey='bankImportHistoryV1';
 function message(text,error=false){$('bmImportStatus').textContent=text;$('bmImportStatus').classList.toggle('error',error)}
 function lock(value){busy=value;$('bankImportDialog').querySelectorAll('button,input,select').forEach(n=>n.disabled=value)}
+async function previewFile(file){
+ const p=await api.prepare(file);
+ return {file:p.file,kind:p.kind,description:p.description,plan:p.plan,count:p.questions?.length,
+  backup:p.kind==='backup'?p:null};
+}
 function summary(){
- const ids=new Set(api.questions().map(q=>q.id));
  $('bmPreview').innerHTML=prepared.map((p,index)=>{
-  const counts=p.questions?'<p data-merge-plan>识别 '+p.questions.length+' 道题；'+(p.plan.byId?'按题目 ID 预计新增 '+p.plan.added+' 道，导入时还会检查内容重复':'预计新增 '+p.plan.added+' 道，合并或更新 '+p.plan.existing+' 道'+(p.plan.conflicts?'，冲突保留 '+p.plan.conflicts+' 道':''))+'。</p>':'';
-  const restore=p.kind==='backup'?'<label>处理方式 <select data-backup-mode><option value="merge">只添加题目，保留现有修改和使用记录</option><option value="restore">恢复完整备份，同ID记录将覆盖</option></select></label><p data-restore-plan hidden>恢复将写入 '+p.questions.length+' 道题，其中 '+p.questions.filter(q=>ids.has(q.id)).length+' 道与当前ID相同，将使用备份内容覆盖；含 '+(p.eventCount??p.data.events?.length??0)+' 条使用记录。</p><p class="hint">恢复会读取审核、草稿、修改历史和使用记录；当前其他题目仍保留。</p>':'';
+  const counts=p.count!==undefined?'<p data-merge-plan>识别 '+p.count+' 道题；'+(p.plan.byId?'按题目 ID 预计新增 '+p.plan.added+' 道，导入时还会检查内容重复':'预计新增 '+p.plan.added+' 道，合并或更新 '+p.plan.existing+' 道'+(p.plan.conflicts?'，冲突保留 '+p.plan.conflicts+' 道':''))+'。</p>':'';
+  let restore='';
+  if(p.backup){
+   const ids=new Set(api.questions().map(q=>q.id)),backup=p.backup;
+   const matched=backup.questions.filter(q=>ids.has(q.id)).length;
+   restore='<label>处理方式 <select data-backup-mode><option value="merge">只添加题目，保留现有修改和使用记录</option><option value="restore">恢复完整备份，同ID记录将覆盖</option></select></label><p data-restore-plan hidden>恢复将写入 '+p.count+' 道题，其中 '+matched+' 道与当前ID相同，将使用备份内容覆盖；含 '+(backup.eventCount??backup.data.events?.length??0)+' 条使用记录。</p><p class="hint">恢复会读取审核、草稿、修改历史和使用记录；当前其他题目仍保留。</p>';
+  }
   const remove='<button type="button" class="bm-remove-file" data-bm-remove-file="'+index+'" aria-label="'+E('移除此文件：'+p.file.name)+'">移除此文件</button>';
   return '<section class="bm-summary"><div class="bm-summary-heading"><h3>'+E(p.file.name)+'</h3>'+remove+'</div><p>'+E(p.description)+'</p>'+counts+restore+'</section>';
  }).join('');
@@ -45,11 +54,13 @@ async function choose(files,restoreOnly=false){
  prepared=[];$('bmResult').innerHTML='';$('bmViewAdded').hidden=true;summary();lock(true);message('正在读取文件并准备导入摘要…');
  try{
   const list=[];
-  for(const file of files){message('正在检查：'+file.name);const p=await api.prepare(file);
+  for(const [index,file] of files.entries()){
+   message('正在检查 '+(index+1)+' / '+files.length+'：'+file.name);
+   const p=await previewFile(file);
    if(restoreOnly&&p.kind!=='backup')throw Error('这个文件是题目或更新包。请从“添加题目”导入；恢复需要个人完整备份。');
+   if(p.backup&&files.length!==1)throw Error('个人备份请单独选择，便于核对恢复范围。');
    list.push(p);
   }
-  if(list.some(p=>p.kind==='backup')&&list.length!==1)throw Error('个人备份请单独选择，便于核对恢复范围。');
   prepared=list;summary();
   if(restoreOnly){const select=$('bmPreview').querySelector('[data-backup-mode]');select.value='restore';select.onchange();$('bmAddTitle').textContent='恢复个人备份'}
   message(pendingMessage());
@@ -63,18 +74,19 @@ async function refreshHistory(){
 async function execute(){
  if(busy||!prepared.length)return;
  const mode=$('bmPreview').querySelector('[data-backup-mode]')?.value||'merge';
- if(mode==='restore'){const source=prepared.find(p=>p.kind==='backup')?.data?.workspaceInfo,target=api.workspaceInfo;const from=source?.name||[source?.academicYear,source?.grade].filter(Boolean).join(' · ')||'未标注来源',to=target?.name||[target?.academicYear,target?.grade].filter(Boolean).join(' · ')||'当前工作区';const mismatch=source&&(source.academicYear!==target?.academicYear||source.grade!==target?.grade);const warning=mismatch?'\n\n注意：备份来源为「'+from+'」，当前恢复目标为「'+to+'」。这会把备份内容恢复到当前工作区，不会自动切换或覆盖来源工作区。':'';if(!confirm('恢复备份会覆盖同ID的题目、草稿和记录，当前其他题目仍保留。'+warning+'\n确定继续？'))return;}
+ if(mode==='restore'){const source=prepared[0]?.backup?.data?.workspaceInfo,target=api.workspaceInfo;const from=source?.name||[source?.academicYear,source?.grade].filter(Boolean).join(' · ')||'未标注来源',to=target?.name||[target?.academicYear,target?.grade].filter(Boolean).join(' · ')||'当前工作区';const mismatch=source&&(source.academicYear!==target?.academicYear||source.grade!==target?.grade);const warning=mismatch?'\n\n注意：备份来源为「'+from+'」，当前恢复目标为「'+to+'」。这会把备份内容恢复到当前工作区，不会自动切换或覆盖来源工作区。':'';if(!confirm('恢复备份会覆盖同ID的题目、草稿和记录，当前其他题目仍保留。'+warning+'\n确定继续？'))return;}
  lock(true);message('正在导入，请等待处理结果…');let records=[],last=null;
  try{
-  for(const p of prepared){
+  for(const [index,p] of prepared.entries()){
+   message('正在导入 '+(index+1)+' / '+prepared.length+'：'+p.file.name);
    const before=new Set(api.questions().map(q=>q.id));let result,error;
-   try{result=await api.apply(p,mode)}catch(e){error=e}
+   try{result=await api.apply(p.backup||await api.prepare(p.file),mode)}catch(e){error=e}
    const addedIds=api.questions().filter(q=>!before.has(q.id)).map(q=>q.id);
    const text=error?'未全部完成：'+error.message:result.summary;
    const record={id:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2),at:new Date().toISOString(),fileName:p.file.name,action:mode==='restore'?'恢复完整备份':p.kind==='update'?'更新题库':p.kind==='index'?'补充目录':p.kind==='text-patch'?'文字修订':'添加题目',status:error?'failed':'done',added:addedIds.length,addedIds,merged:result?.merged||0,updated:result?.updated||0,conflicts:result?.conflicts||0,summary:text};
    records.push(record);if(addedIds.length)last=record;
    try{const stored=await api.getSetting(historyKey)||[];await api.setSetting(historyKey,[...stored,record])}catch(e){record.summary+='；导入记录保存失败：'+e.message}
-   if(addedIds.length)api.rememberAdded?.(record);api.onChange();if(error)break;
+   if(addedIds.length)api.rememberAdded?.(record);if(error)break;
   }
   $('bmResult').innerHTML=records.map(r=>'<section class="bm-record"><h3>'+E(r.fileName)+'</h3><p class="'+(r.status==='failed'?'error':'')+'">'+E(r.summary)+'</p></section>').join('');
   if(last&&records.length>1)last={fileName:'本次导入的 '+records.length+' 个文件',addedIds:[...new Set(records.flatMap(r=>r.addedIds))]};
@@ -86,7 +98,7 @@ async function execute(){
   }
   $('bmViewAdded').onclick=()=>{api.viewAdded(last);$('bankImportDialog').close()};
   message(records.some(r=>r.status==='failed')?'部分处理未完成，请查看上方结果。':'处理完成。'+(last?'可以直接查看本次新增题目。':''));
-  prepared=[];summary();await refreshHistory();
+  prepared=[];summary();api.onChange();await refreshHistory();
  }catch(e){message(e.message,true)}finally{lock(false)}
 }
 let backupBusy=false,lastBackup=null,storageSequence=0;
@@ -153,6 +165,7 @@ function init(options){
  $('bankManageBtn').onclick=async()=>{if(busy)return;$('bmHistory').textContent='正在读取记录…';$('bankManageDialog').showModal();refreshStorage();try{await refreshHistory()}catch(e){$('bmHistory').textContent='读取失败：'+e.message}};
  document.querySelectorAll('[data-bm-close]').forEach(b=>b.onclick=()=>{if(!busy)$(b.dataset.bmClose).close()});
  $('bankImportDialog').addEventListener('cancel',e=>{if(busy)e.preventDefault()});
+ $('bankImportDialog').addEventListener('close',event=>{if(!busy&&!event.currentTarget.open){prepared=[];summary();}});
  $('fileInput').onchange=e=>{const files=Array.from(e.target.files||[]);e.target.value='';choose(files)};
  $('restoreInput').onchange=e=>{const files=Array.from(e.target.files||[]);e.target.value='';if(!files.length)return;$('bankManageDialog').close();openAdd();choose(files,true)};
  $('newQuestionBtn').onclick=()=>{$('bankImportDialog').close();api.newQuestion()};
