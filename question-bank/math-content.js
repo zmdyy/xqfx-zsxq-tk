@@ -4,7 +4,20 @@
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sub='₀₁₂₃₄₅₆₇₈₉',sup='⁰¹²³⁴⁵⁶⁷⁸⁹';
 function tokens(text){const out=[],re=/\\\(([\s\S]*?)\\\)/g;let at=0,m;while((m=re.exec(String(text||'')))){if(m.index>at)out.push({type:'text',text:text.slice(at,m.index)});out.push({type:'math',text:m[1]});at=re.lastIndex}if(at<text.length)out.push({type:'text',text:text.slice(at)});return out;}
-function renderTex(tex){return String(tex||'').replace(/\\(text|mathrm|operatorname)\{([^{}]*℃[^{}]*)\}/g,(_,cmd,body)=>body.split('℃').map(s=>s?'\\'+cmd+'{'+s+'}':'').join('{}^{\\circ}\\mathrm{C}')).replace(/\\(?:text|mathrm|operatorname)\{(?:[^{}]|\{[^{}]*\})*\}|[\u2005\u2009\u200B∅′″‘∆℃①②③④⑤⑥、：．（）。，＜＞《》～＝＋－％•△]/g,c=>{if(c.startsWith('\\'))return c;if(/[\u2005\u2009]/.test(c))return '\\,';if(c==='\u200B')return '';if(c==='∆')return '\\Delta ';if(c==='℃')return '{}^{\\circ}\\mathrm{C}';if(c==='•')return '\\cdot ';if(c==='△')return '\\triangle ';if(c==='％')return '\\%';if(c==='′')return "'";if(c==='″')return "''";const punctuation={'：':':','．':'.','（':'(', '）':')','，':',','＜':'<','＞':'>','＝':'=','＋':'+','－':'-'};return punctuation[c]||'\\text{'+c+'}';});}
+
+ // Only repair split signed numeric scripts and the observed numeric+Chinese
+ // qualifier form. Do not flatten arbitrary chained exponents.
+ function repairTex(tex){
+  return String(tex||'').replace(/(\d)\^\{([+\-−－＋])\}\^\{(\d+)\}/g,(_,base,sign,digits)=>base+'^{'+(/[+\uFF0B]/.test(sign)?'+':'-')+digits+'}')
+   .replace(/_\{(\d+)\}_\{(\\text\{[大小]\})\}/g,'_{$1$2}');
+ }
+ function repairText(value){
+  return String(value??'').replace(/\\\(\{\}\^\{([+\-−－＋])\}\\\)([⁰¹²³⁴⁵⁶⁷⁸⁹]+)/g,(_,sign,digits)=>(/[+\uFF0B]/.test(sign)?'⁺':'⁻')+digits)
+   .replace(/([₀-₉]+)\\\(\{\}_\{(\\text\{[大小]\})\}\\\)/g,(_,digits,qualifier)=>'\\({}_{'+[...digits].map(c=>sub.indexOf(c)).join('')+qualifier+'}\\)')
+   .replace(/\\\(([\s\S]*?)\\\)/g,(_,tex)=>'\\('+repairTex(tex)+'\\)');
+ }
+
+function renderTex(tex){return repairTex(tex).replace(/\\(text|mathrm|operatorname)\{([^{}]*℃[^{}]*)\}/g,(_,cmd,body)=>body.split('℃').map(s=>s?'\\'+cmd+'{'+s+'}':'').join('{}^{\\circ}\\mathrm{C}')).replace(/\\(?:text|mathrm|operatorname)\{(?:[^{}]|\{[^{}]*\})*\}|[\u2005\u2009\u200B∅′″‘∆℃①②③④⑤⑥、：．（）。，＜＞《》～＝＋－％•△]/g,c=>{if(c.startsWith('\\'))return c;if(/[\u2005\u2009]/.test(c))return '\\,';if(c==='\u200B')return '';if(c==='∆')return '\\Delta ';if(c==='℃')return '{}^{\\circ}\\mathrm{C}';if(c==='•')return '\\cdot ';if(c==='△')return '\\triangle ';if(c==='％')return '\\%';if(c==='′')return "'";if(c==='″')return "''";const punctuation={'：':':','．':'.','（':'(', '）':')','，':',','＜':'<','＞':'>','＝':'=','＋':'+','－':'-'};return punctuation[c]||'\\text{'+c+'}';});}
 function mathml(tex){if(!root.katex)throw Error('数学渲染模块未加载');const s=root.katex.renderToString(renderTex(tex),{output:'mathml',throwOnError:true,trust:false,strict:'warn'});const m=s.match(/<math[\s\S]*?<\/math>/);if(!m)throw Error('公式没有生成MathML');return m[0];}
 function inline(text){return tokens(String(text||'')).map(t=>{if(t.type==='text')return esc(t.text);try{return '<span class="physics-math">'+mathml(t.text)+'</span>'}catch(e){return '<span class="physics-math-error" title="'+esc(e.message)+'">'+esc('公式待核对：'+t.text)+'</span>'}}).join('');}
 function preview(text,limit=600){let out='';for(const t of tokens(String(text||''))){const piece=t.type==='math'?'\\('+t.text+'\\)':t.text;if(out.length+piece.length>limit){out+=t.type==='math'?piece:t.text.slice(0,Math.max(0,limit-out.length));return out+'…';}out+=piece;}return out;}
@@ -35,17 +48,22 @@ function fromWordNode(node,{skipGraphics=false}={}){
   if(!m||runs.some(run=>Array.from(run.children||[]).some(p=>name(p)==='fldChar'&&p.getAttribute('w:fldCharType')==='begin')))return '[公式占位：旧式EQ域需核对]';
   const begin=raw.indexOf('(',raw.search(/\\f/i))+1,comma=raw.indexOf(',',begin),end=raw.lastIndexOf(')');
   function segment(start,stop){
-   let offset=0,out='';
+   let offset=0;
+   const spans=[];
    for(const p of pieces){
     const a=Math.max(start,offset),b=Math.min(stop,offset+p.value.length);
     if(a<b){
      const value=p.value.slice(a-offset,b-offset);
-     const converted=tx(value).replace(/＋/g,'+').replace(/－/g,'-').replace(/（/g,'(').replace(/）/g,')').replace(/Ω/g,'\\Omega ').replace(/ρ/g,'\\rho ').replace(/η/g,'\\eta ').replace(/′/g,"'").replace(/\s+/g,'\\,');
-     out+=['subscript','superscript'].includes(p.align)?(p.align==='subscript'?'_{':'^{')+converted+'}':converted;
+     const previous=spans.at(-1);
+     if(previous&&previous.align===p.align)previous.value+=value;
+     else spans.push({value,align:p.align});
     }
     offset+=p.value.length;
    }
-   return out;
+   return spans.map(p=>{
+    const converted=tx(p.value).replace(/＋/g,'+').replace(/－/g,'-').replace(/（/g,'(').replace(/）/g,')').replace(/Ω/g,'\\Omega ').replace(/ρ/g,'\\rho ').replace(/η/g,'\\eta ').replace(/′/g,"'").replace(/\s+/g,'\\,');
+    return ['subscript','superscript'].includes(p.align)?(p.align==='subscript'?'_{':'^{')+converted+'}':converted;
+   }).join('');
   }
   return '\\(\\frac{'+segment(begin,comma)+'}{'+segment(comma+1,end)+'}\\)';
  }
@@ -53,7 +71,24 @@ function fromWordNode(node,{skipGraphics=false}={}){
   const children=Array.from(n.children||[]),out=[];
   for(let i=0;i<children.length;i++){
    const run=children[i],begin=Array.from(run.children||[]).find(p=>name(p)==='fldChar'&&p.getAttribute('w:fldCharType')==='begin');
-   if(!begin){out.push(walk(run));continue;}
+   if(!begin){
+    const script=child(child(run,'rPr'),'vertAlign')?.getAttribute('w:val');
+    const plainScript=r=>name(r)==='r'&&Array.from(r.children||[]).some(p=>name(p)==='t')&&Array.from(r.children||[]).every(p=>['rPr','t'].includes(name(p)));
+    if(['subscript','superscript'].includes(script)&&plainScript(run)){
+     let j=i,value='';
+     while(j<children.length&&plainScript(children[j])&&child(child(children[j],'rPr'),'vertAlign')?.getAttribute('w:val')===script){
+      value+=Array.from(children[j].children).filter(p=>name(p)==='t').map(text).join('');j++;
+     }
+     if(j>i+1){
+      value=value.replace(/[−－﹣]/g,'-').replace(/＋/g,'+');
+      if(script==='superscript'&&/^[+-]?\d+$/.test(value))out.push([...value].map(c=>c==='-'?'⁻':c==='+'?'⁺':sup[Number(c)]).join(''));
+      else if(script==='subscript'&&/^\d+$/.test(value))out.push([...value].map(c=>sub[Number(c)]).join(''));
+      else out.push('\\({}'+(script==='subscript'?'_':'^')+'{'+tx(value)+'}\\)');
+      i=j-1;continue;
+     }
+    }
+    out.push(walk(run));continue;
+   }
    let depth=1,j=i+1;
    for(;j<children.length&&depth;j++){
     for(const part of Array.from(children[j].children||[])){
@@ -71,6 +106,6 @@ function fromWordNode(node,{skipGraphics=false}={}){
  const walk=n=>{const k=name(n);if(k==='p')return paragraph(n);if(['oMath','oMathPara'].includes(k))return '\\('+math(n)+'\\)';if(k==='t')return text(n);if(k==='tab')return ' ';if(k==='br')return '\n';if(k==='OLEObject')return '[嵌入对象/公式]';if(skipGraphics&&['drawing','pict','txbxContent'].includes(k))return '';if(k==='rPr'||k==='pPr')return '';if(k==='r'){const content=Array.from(n.children||[]).filter(c=>name(c)!=='rPr').map(walk).join(''),align=child(child(n,'rPr'),'vertAlign')?.getAttribute('w:val'),underline=child(child(n,'rPr'),'u');if(underline&&underline.getAttribute('w:val')!=='none'&&/^[ \t\u00a0\u3000]+$/.test(content))return '_'.repeat(Math.max(6,Math.min(20,content.length)));if(['subscript','superscript'].includes(align)){if(/^\d+$/.test(content))return [...content].map(c=>(align==='subscript'?sub:sup)[Number(c)]).join('');return '\\({}'+(align==='subscript'?'_':'^')+'{'+tx(content)+'}\\)';}return content;}return Array.from(n.children||[]).map(walk).join('');};
  if(name(node)==='tbl')return Array.from(node.children).filter(n=>name(n)==='tr').map(row=>Array.from(row.children).filter(n=>name(n)==='tc').map(cell=>Array.from(cell.children).filter(n=>name(n)==='p').map(walk).join('；')).join(' | ')).join('\n');return walk(node);
 }
-root.PhysicsMathContent={tokens,mathml,inline,blocks,html,normalize,validate,unicodeRuns,fromWordNode,preview};
+root.PhysicsMathContent={tokens,mathml,inline,blocks,html,normalize,validate,unicodeRuns,fromWordNode,preview,repairTex,repairText};
 if(typeof module!=='undefined'&&module.exports)module.exports=root.PhysicsMathContent;
 })(typeof window!=='undefined'?window:globalThis);
