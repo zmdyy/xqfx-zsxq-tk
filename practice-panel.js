@@ -110,7 +110,7 @@ async function show(host,query,bank,scope={}){
     }
     const basket=()=>bank.basket?bank.basket():root.PracticeBasket.selected(bank.id);
     let shown=[],request,related=false;
-    const excluded=new Set(),excludedRelated=new Set();
+    const excluded=new Set(),excludedRelated=new Set(),localResults=new Map();
     const more=button('换一批',()=>{const skipped=related?excludedRelated:excluded;for(const row of shown)skipped.add(row.q.id);void refresh();});
     const relatedToggle=button('查看同知识点题',()=>{related=!related;void refresh();});
     relatedToggle.hidden=true;head.append(more,relatedToggle);
@@ -121,11 +121,16 @@ async function show(host,query,bank,scope={}){
         if(scope.batchId)url.searchParams.set('scoreBatch',scope.batchId);
         link.href=url.href;link.target='_blank';link.rel='noopener';head.append(link);
     }
-    setup(head,bank,()=>{related=false;return refresh();});life.signal.addEventListener('abort',()=>request?.abort());
+    setup(head,bank,()=>{localResults.clear();related=false;return refresh();});life.signal.addEventListener('abort',()=>request?.abort());
     function render(rows){
-        for(const {q,target,matched,reason} of rows){
+        for(const {q,target,matched,reason,alignment} of rows){
             const article=el('article'),top=el('div',null,'practice-bar'),stem=el('div');
-            top.append(el('strong',[q.source||'题库',q.sourceNo?'第'+q.sourceNo+'题':'',matched?'匹配小问 '+matched:'',target?'对应原题 '+target:'',reason?'同考法：'+reason:''].filter(Boolean).join(' · ')));
+            const matches=alignment?.length>1?[
+                '匹配小问 '+alignment.map(pair=>pair.matched).join('、'),
+                '对应原题 '+alignment.map(pair=>pair.target).join('、'),
+                '同考法：'+[...new Set(alignment.map(pair=>pair.reason))].join('、')
+            ]:[matched?'匹配小问 '+matched:'',target?'对应原题 '+target:'',reason?'同考法：'+reason:''];
+            top.append(el('strong',[q.source||'题库',q.sourceNo?'第'+q.sourceNo+'题':'',...matches].filter(Boolean).join(' · ')));
             const plus=button('＋加入试题篮',()=>{try{
                 if(!root.PracticeBasket.blocked(basket(),q.id)){if(bank.add)bank.add(q.id);else root.PracticeBasket.add(bank.id,q.id);}
                 plus.textContent='已入篮';plus.disabled=true;
@@ -135,21 +140,37 @@ async function show(host,query,bank,scope={}){
             answer.append(el('summary','答案与解析'),text);images(answer,q.answerImages);article.append(answer);list.append(article);
         }
     }
+    function display({rows,selected,caption,source,hasEvidence,hasConcepts},skipped){
+        const inBasket=new Set(basket().map(id=>id.split('::')[0]));
+        const available=rows.filter(row=>!skipped.has(row.q.id)&&!inBasket.has(row.q.id));
+        shown=selected?selected.filter(row=>!inBasket.has(row.q.id)):available.slice(0,3);
+        const empty=related?'暂无同知识点题':source==='ai'?'暂无合适题':hasEvidence?'暂无同考法题':'原题缺少可用文字或考法标注';
+        list.replaceChildren();render(shown);
+        status.textContent=shown.length?caption:related?empty:caption+' · '+empty;
+        if(shown.length)delete status.dataset.empty;
+        else status.dataset.empty='true';
+        relatedToggle.textContent=related?'返回同考法推荐':'查看同知识点题';
+        relatedToggle.hidden=!related&&(source==='ai'||shown.length>0||!hasConcepts);
+        more.disabled=!shown.length||available.length<=shown.length;
+        if(skipped.size&&more.disabled)list.append(button('查看首批',()=>{skipped.clear();void refresh();}));
+    }
     async function refresh(){
+        const skipped=related?excludedRelated:excluded;
+        const cached=localResults.get(related);
+        if(cached){display(cached,skipped);return;}
         request?.abort();request=new AbortController();const signal=request.signal;
         const alive=()=>!signal.aborted&&!life.signal.aborted&&host.isConnected;
         const rank=(target,options)=>match.rankAsync(bank.id,bank.questions,target,options,signal,({stage,done,total})=>{
             const label=stage==='prepare'?'正在整理候选题':'正在匹配相似题';
             feedback.update(label,done,total);
         });
-        const skipped=related?excludedRelated:excluded;
         list.replaceChildren();shown=[];more.disabled=true;relatedToggle.disabled=true;delete status.dataset.empty;
         status.textContent='';list.setAttribute('aria-busy','true');
         feedback.update('正在读取题库信息…');list.before(feedback.node);
         try{
             const mode=localStorage.getItem(modeKey)||'local',notes=await api.profiles(bank).catch(()=>new Map());
             if(!alive())return;
-            const options={annotations:notes,exclude:new Set([...basket().map(id=>id.split('::')[0]),...skipped]),recent:recentIds(bank.events,scope)};
+            const options={annotations:notes,recent:recentIds(bank.events,scope)};
             let target=query;
             if(notes.has(query.id)){
                 const units=match.units(query,notes.get(query.id));
@@ -163,24 +184,18 @@ async function show(host,query,bank,scope={}){
                 if(!query.stem&&!query.images?.length&&!query.units?.some(u=>u.stem||u.task))throw Error('缺少原题文字或已确认题图');
                 const input={...target,images:query.images};
                 const units=await api.targetUnits(bank,input,notes,cfg,signal),enriched={...input,units};
-                rows=await rank(enriched,{...options,broad:true});
+                const exclude=new Set([...basket().map(id=>id.split('::')[0]),...skipped]);
+                rows=await rank(enriched,{...options,exclude,broad:true});
                 feedback.update('AI 正在从候选中筛选练习…');
                 selected=await api.select(bank,enriched,rows,cfg,signal);caption='AI 推荐';source='ai';
             }catch(e){if(!alive())return;caption='本地推荐 · '+e.message;}
             const hasEvidence=match.hasTaskEvidence(target);
-            if(!selected){
-                rows=related||hasEvidence?await rank(target,{...options,related}):[];
-                selected=rows.slice(0,3);
-            }
+            if(!selected)rows=related||hasEvidence?await rank(target,{...options,related}):[];
             if(!alive())return;
             if(related)caption='同知识点题';
-            const empty=related?'暂无同知识点题':source==='ai'?'暂无合适题':hasEvidence?'暂无同考法题':'原题缺少可用文字或考法标注';
-            shown=selected;render(shown);status.textContent=shown.length?caption:related?empty:caption+' · '+empty;
-            if(!shown.length)status.dataset.empty='true';
-            relatedToggle.textContent=related?'返回同考法推荐':'查看同知识点题';
-            relatedToggle.hidden=!related&&(source==='ai'||shown.length>0||!match.hasConcepts(target));
-            more.disabled=!shown.length||rows.length<=shown.length;
-            if(skipped.size&&more.disabled)list.append(button('查看首批',()=>{skipped.clear();void refresh();}));
+            const result={rows,selected,caption,source,hasEvidence,hasConcepts:source==='local'&&match.hasConcepts(target)};
+            if(source==='local')localResults.set(related,result);
+            display(result,skipped);
         }catch(e){if(alive())status.textContent='推荐失败 · '+e.message;}
         finally{if(alive()){relatedToggle.disabled=false;feedback.node.remove();list.removeAttribute('aria-busy');}}
     }

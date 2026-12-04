@@ -33,6 +33,35 @@ const engineRows=rank('thermal-engines',engines,engine);
 assert.deepEqual(engineRows.map(r=>r.q.id).sort(),['engine-conversion','engine-model']);
 assert.deepEqual(engineRows.filter(r=>r.q.id==='engine-conversion').map(r=>[r.target,r.reason]),
     [['（2）','判断热机中的能量转化']]);
+const modelExam={id:'exam-model',stem:`实验台上放着一台用蒸汽驱动的热机演示器。
+（1）按热机的结构比较，演示器的铜筒和滑块分别相当于哪些部件？
+（2）参考能量转化示意图，指出箭头甲、乙各表示哪一种能量转化。
+（3）按燃烧位置分类，这台演示器属于内燃机还是外燃机？`};
+const modelVariations=[
+    {id:'steam-model',source:'蒸汽驱动变式',stem:`蒸汽从锅炉进入右侧圆筒，促使推杆移动，带动桌面小车前进。
+（1）比较热机结构，圆筒和推杆对应什么部件？
+（2）推杆带动小车前进时，蒸汽的内能转化为小车的____能。
+（3）根据燃料在装置外燃烧这一点，判断它属于内燃机还是外燃机。`},
+    {id:'fuel-can-model',source:'缸内燃烧变式',stem:`另一台教学演示器把燃料放在缸体里面，燃烧产生的气体让滑块运动。
+（1）根据燃烧位置，判断这个装置属于____（填“内”或“外”）燃机。
+（ 2 ）滑块开始运动时，____能转换成____能，对应汽油机的____冲程。
+（3）填表对照演示器与四冲程汽油机。
+比较项目 | 演示器 | 四冲程汽油机
+燃料燃烧的位置 | ____ | 气缸内
+与活塞对应的部件 | ____ | 活塞`}
+];
+const modelBank=[...modelVariations,...Array.from({length:6},(_,i)=>({id:'single-model-'+i,source:'单项练习 '+i,
+    stem:`某校使用第${i+1}套热机模型，从热机结构看，容器相当于热机的____，挡块相当于____。`}))];
+const modelRows=rank('model-bank',modelBank,modelExam);
+assert.deepEqual(modelRows.slice(0,2).map(row=>row.q.id).sort(),['fuel-can-model','steam-model']);
+assert.deepEqual(modelRows.find(row=>row.q.id==='fuel-can-model').alignment.map(({target,matched})=>[target,matched]),
+    [['（1）','（3）'],['（2）','（2）'],['（3）','（1）']]);
+const tableNotInText={...modelVariations[1],stem:modelVariations[1].stem.split('\n比较项目')[0]};
+const withoutTable=rank('model-no-table',[tableNotInText],modelExam);
+assert.equal(withoutTable[0].alignment.length,2);
+assert.ok(withoutTable[0].alignment.some(pair=>pair.target==='（2）'&&pair.reason==='判断热机中的能量转化'));
+assert.deepEqual(rank('model-single',modelVariations,{...modelExam,units:[units(modelExam)[1]]}).map(row=>row.q.id).sort(),
+    ['fuel-can-model','steam-model']);
 const rows=[
     ['origin','两个电阻串联，电源电压6 V，两个电阻值分别为2 Ω、4 Ω，求电路的电流。','先算总电阻，再用欧姆定律。'],
     ['variant','两根电热丝串联，电源电压12 V，两个电阻值分别为4 Ω和8 Ω，求电路的电流。','I=U/(R1+R2)，结果是1A。'],
@@ -226,6 +255,28 @@ const server=http.createServer((req,res)=>{
         assert.equal(await related.locator('article').getByText(/同考法/).count(),0);
         await related.getByRole('button',{name:'返回同考法推荐'}).click();
         await related.getByText('本地推荐 · 暂无同考法题',{exact:true}).waitFor();
+        await score.evaluate(async({modelExam,modelBank})=>{
+            const rank=PracticeMatch.rankAsync,profiles=PracticeAPI.profiles;
+            window.modelSearches={ranks:0,reads:0,basket:[]};
+            PracticeMatch.rankAsync=(...args)=>{window.modelSearches.ranks++;return rank(...args);};
+            PracticeAPI.profiles=(...args)=>{window.modelSearches.reads++;return profiles(...args);};
+            const host=document.createElement('div');host.id='model-batch-test';document.body.append(host);
+            await PracticePanel.show(host,modelExam,{id:'model-batches',questions:modelBank,basket:()=>window.modelSearches.basket,
+                add:id=>window.modelSearches.basket.push(id)});
+            window.restoreModelSearch=()=>{PracticeMatch.rankAsync=rank;PracticeAPI.profiles=profiles;};
+        },{modelExam,modelBank});
+        const modelPanel=score.locator('#model-batch-test');
+        await modelPanel.locator('article').filter({hasText:'蒸汽驱动变式'}).getByRole('button',{name:'＋加入试题篮'}).click();
+        assert.match(await modelPanel.locator('article').filter({hasText:'缸内燃烧变式'}).locator('strong').innerText(),/对应原题 （1）、（2）、（3）/);
+        const next=modelPanel.getByRole('button',{name:'换一批'});
+        await next.click();
+        assert.equal(await modelPanel.locator('.practice-loading').count(),0);
+        assert.equal(await modelPanel.locator('article').filter({hasText:/蒸汽驱动变式|缸内燃烧变式/}).count(),0);
+        await next.click();
+        await modelPanel.getByRole('button',{name:'查看首批'}).click();
+        assert.equal(await modelPanel.locator('article').filter({hasText:'蒸汽驱动变式'}).count(),0);
+        assert.equal(await modelPanel.locator('article').filter({hasText:'缸内燃烧变式'}).count(),1);
+        assert.deepEqual(await score.evaluate(()=>{window.restoreModelSearch();return window.modelSearches;}),{ranks:1,reads:1,basket:['steam-model']});
         await bank.waitForFunction(()=>document.querySelector('#basketCount').textContent==='1道');
         await bank.click('#clearBasketBtn');
         await bank.locator('[data-similar="origin"]').click();

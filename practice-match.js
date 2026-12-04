@@ -90,6 +90,11 @@ const thermalLabels={
     engineStrokes:'辨识热机冲程',
     engineEfficiency:'分析热机效率'
 };
+const heatEngine=/热机|汽油机|柴油机|蒸汽机|蒸汽炮|内燃机|外燃机|汽轮机/;
+function hasHeatEngine(q){
+    if((q.sourceNos?.length||0)>1)return false;
+    return heatEngine.test(q.stem)||q.parts?.some(part=>heatEngine.test(part.stem));
+}
 const quantities=['机械效率','比热容','浮力','压强','电功率','功率','电能','机械功','热量','密度','质量','体积','速度','路程','距离','深度','高度','时间','电流','电压','电阻','压力','拉力','重力','摩擦力','温度','效率','电功','做功','功'];
 const quantitySource=quantities.join('|');
 const requestedQuantity=new RegExp('(?:求出?|计算|求解)[^。；;]{0,28}?('+quantitySource+')(?!(?:表|计|测量))');
@@ -175,7 +180,7 @@ function taskProfile(unit,body,ask,answer,context,assessmentIds,signals){
     const concepts=conceptSet(unit.conceptHints||unit.tags||[],explicit,body+' '+context,quantity);
     return {action,quantity:quantity==='机械效率'?'效率':quantity,steps,equations,instruments,explicit,concepts};
 }
-function thermalTasks(unit,body,ask,context,assessmentIds){
+function thermalTasks(unit,body,ask,context,assessmentIds,engineContext){
     const tasks=new Set(assessmentIds.map(id=>thermalAssessmentTasks[id]).filter(Boolean));
     const task=clean(unit.task).replace(/\s+/g,'');
     const prompt=body.replace(/\s+/g,''),question=ask.replace(/\s+/g,'');
@@ -194,19 +199,21 @@ function thermalTasks(unit,body,ask,context,assessmentIds){
         tasks.add('energyConcepts');
     }
     if(/热传递.{0,4}(?:方式|形式)|传导.{0,12}(?:对流|辐射)/.test(prompt+task))tasks.add('heatTransferMode');
-    const engine=/热机|汽油机|柴油机|蒸汽机|内燃机|外燃机|汽轮机/;
-    if(engine.test(context+prompt+task)||(unit.tags||[]).includes('therm_heat_engine')){
-        const conversion=/能量.{0,8}(?:转化|转换)|内能.{0,15}转化|转化为.{0,7}机械能/;
-        if(/热机.{0,5}结构|部件对应/.test(task)||/热机.{0,4}结构|相当于.{0,22}(?:气缸|汽缸|活塞)|(?:气缸|汽缸|活塞).{0,10}(?:对应|相当于)/.test(prompt)){
+    if(engineContext||heatEngine.test(context+prompt+task)||(unit.tags||[]).includes('therm_heat_engine')){
+        const conversion=/能量.{0,8}(?:转化|转换)|内能.{0,15}转化|转化为.{0,7}机械能|能(?:转化|转换)(?:为|成)[_\s—－-]{2,}能/;
+        const comparisonTable=/(?:完成|填[写入]?).{0,6}表|对照表|下表.{0,8}比较/.test(prompt);
+        if(/热机.{0,5}结构|部件对应/.test(task)||/热机.{0,4}结构|相当于.{0,22}(?:气缸|汽缸|活塞)|(?:气缸|汽缸|活塞).{0,10}(?:对应|相当于)/.test(prompt)||
+            comparisonTable&&/(?:活塞|曲轴|飞轮).{0,12}(?:部件|运动)|(?:部件|曲柄销).{0,12}(?:活塞|曲轴|气缸)/.test(prompt)){
             tasks.add('engineStructure');
         }
         if(conversion.test(prompt+task))tasks.add('engineConversion');
         if(/内燃.{0,8}外燃|外燃.{0,8}内燃/.test(prompt+task)||
-            /[内外][”"’']{0,1}(?:或|和|与|、)[“"‘']?[内外].{0,5}燃机|属于.{0,10}外燃机/.test(prompt)){
+            /[内外][”"’']{0,1}(?:或|和|与|、)[“"‘']?[内外].{0,5}燃机|(?:属于|归为).{0,10}(?:内燃机|外燃机|哪[种类]热机)/.test(prompt)||
+            comparisonTable&&/燃料燃烧的位置|热机类型/.test(prompt)){
             tasks.add('engineCombustion');
         }
-        if(/四冲程辨识/.test(task)||/(?:哪个|哪一|什么).{0,4}冲程|属于.{0,5}冲程/.test(question)||
-            !conversion.test(question)&&/(?:吸气|压缩|做功|排气)冲程|四(?:个)?冲程/.test(question)){
+        if(/四冲程辨识/.test(task)||/(?:哪个|哪一|什么).{0,4}冲程|属于.{0,5}冲程|[_—－-]{2,}冲程/.test(question)||
+            !conversion.test(question)&&/(?:吸气|压缩|做功|排气)冲程|四(?:个)?冲程(?!汽油机|柴油机|发动机)/.test(question)){
             tasks.add('engineStrokes');
         }
         if(/热机效率/.test(task)||/效率/.test(question))tasks.add('engineEfficiency');
@@ -224,7 +231,7 @@ function mappingFor(q,part,label){
     const id=part===q?'whole':part?.id;
     return parts.find(p=>id!=null&&String(p.part_id)===String(id))||parts.find(p=>label&&p.part_label===label);
 }
-function profile(unit,assessmentIds){
+function profile(unit,assessmentIds,engineContext){
     const text=clean(unit.stem),body=text.split(/(?:^|\s|[。？?])(?:\*\*)?A[.、)]/)[0];
     const ask=body.split(/[。；;]/).map(s=>s.trim()).filter(Boolean).at(-1)||body;
     const answer=clean(unit.answer),task=unit.task||'';
@@ -233,14 +240,14 @@ function profile(unit,assessmentIds){
     const engine=body+' '+task+' '+answer,context=clean(unit.context);
     const operations=matchSet(skills,engine.replace(/\s+/g,''));
     const shared=matchSet(skills,(context+' '+body).replace(/\s+/g,''));
-    const thermal=thermalTasks(unit,body,ask,context,assessmentIds);
+    const thermal=thermalTasks(unit,body,ask,context,assessmentIds,engineContext);
     const taskDetails=taskProfile(unit,body,ask,answer,context,assessmentIds,signals);
     return {target,signals,operations,shared,thermal,...taskDetails,ask:words(ask+' '+task),body:words(body+' '+context+' '+task),
         options:words(text.slice(body.length)),answer:words(answer),tags:new Set(unit.tags||[])};
 }
 function split(stem){
     stem=String(stem||'');
-    const marks=[...stem.matchAll(/(?:^|[\n。；;：:]|\s)(?:\*\*)?[（(](\d{1,2})[）)](?:\*\*)?/g)];
+    const marks=[...stem.matchAll(/(?:^|[\s。；;：:？?！!])(?:\*\*)?[（(][^\S\n]*(\d{1,2})[^\S\n]*[）)](?:\*\*)?/g)];
     if(marks.length<2||!marks.every((m,i)=>Number(m[1])===i+1))return [];
     return marks.map((m,i)=>({label:'（'+m[1]+'）',stem:stem.slice(m.index+m[0].length,marks[i+1]?.index??stem.length),sharedContext:stem.slice(0,marks[0].index)}));
 }
@@ -298,10 +305,32 @@ function taskCompatibility(a,b,topic,relation,terms,goal,operation){
     if(equalAction&&(operation||topic&&(goal||relation||terms>.24)||relation&&terms>.3))return {reason:actionLabels[a.action],score:27};
     return {conflict:false};
 }
+function matchSubquestions(matches){
+    const assigned=new Map();
+    function connect(targetIndex,visited){
+        for(const pair of matches[targetIndex]){
+            if(visited.has(pair.candidateIndex))continue;
+            visited.add(pair.candidateIndex);
+            const previous=assigned.get(pair.candidateIndex);
+            if(!previous||connect(previous.targetIndex,visited)){
+                assigned.set(pair.candidateIndex,pair);
+                return true;
+            }
+        }
+        return false;
+    }
+    for(const [targetIndex,pairs] of matches.entries()){
+        pairs.sort((a,b)=>b.score-a.score);
+        connect(targetIndex,new Set());
+    }
+    return [...assigned.values()].sort((a,b)=>a.targetIndex-b.targetIndex).map(({target,matched,reason})=>({target,matched,reason}));
+}
 function* ranking(workspace,questions,query,options){
     const cache=indexes.get(workspace)||new Map();indexes.delete(workspace);indexes.set(workspace,cache);
     if(indexes.size>2)indexes.delete(indexes.keys().next().value);
-    const targets=(query.units||units(query)).map((unit,i)=>({unit,p:profile(unit,assessmentsFor(query,unit,i))}));
+    const engineContext=hasHeatEngine(query);
+    const targets=(query.units||units(query)).map((unit,i)=>({unit,p:profile(unit,assessmentsFor(query,unit,i),engineContext)}));
+    const compareCoverage=!options.broad&&!options.related&&new Set(targets.map(({unit})=>unit.label||'整题')).size>1;
     const df=new Map(),rows=[],ids=new Set();
     for(const [i,q] of questions.entries()){
         if(i%48===0)yield {stage:'prepare',done:i,total:questions.length};
@@ -309,7 +338,8 @@ function* ranking(workspace,questions,query,options){
         const notes=options.annotations?.get(q.id)||[],key=matchingKey(q,notes);
         let row=cache.get(q.id);
         if(row?.key!==key){
-            const fields=units(q,notes).map((unit,i)=>({unit,p:profile(unit,assessmentsFor(q,unit,i))}));
+            const engineContext=hasHeatEngine(q);
+            const fields=units(q,notes).map((unit,i)=>({unit,p:profile(unit,assessmentsFor(q,unit,i),engineContext)}));
             row={key,fields,duplicate:duplicateKey(q.stem),terms:new Set(fields.flatMap(f=>[...f.p.body]))};cache.set(q.id,row);
         }
         ids.add(q.id);rows.push({q,row});
@@ -324,7 +354,8 @@ function* ranking(workspace,questions,query,options){
             root.WrongQuestionRecommendations?.sameOriginal(q,{stem:query.stem,sourceFile:query.source,questionNo})))continue;
         if((original.length>=80||!q.images?.length)&&sameText(original,row.duplicate))continue;
         let best;
-        for(const {unit:target,p:a} of targets)for(const {unit,p:b} of row.fields){
+        const pairs=compareCoverage?targets.map(()=>[]):null;
+        for(const [targetIndex,{unit:target,p:a}] of targets.entries())for(const [candidateIndex,{unit,p:b}] of row.fields.entries()){
             const sameTask=!options.broad&&!options.related&&[...a.thermal].find(task=>b.thermal.has(task));
             if(!options.broad&&!options.related&&a.thermal.size&&b.thermal.size&&!sameTask)continue;
             const goal=overlap(a.target,b.target),relation=overlap(a.signals,b.signals);
@@ -343,15 +374,17 @@ function* ranking(workspace,questions,query,options){
                 options.broad?(lexical>.1||tag||relation):(lexical>.33&&ask>.29||goal&&relation&&ask>.13||shared&&ask>.25));
             const score=(sameTask?60:0)+(detail.score||0)+(strong?70:0)+40*operation+14*shared+32*goal+24*relation+20*ask+
                 20*lexical+12*answer+8*tag+6*choice+(options.broad?0:12*topic)-(conflict?50:0)-(missingSeries?32:0);
-            if((enough||options.broad&&(lexical>.1||tag||relation))&&(!best||score>best.score)){
-                best={q,score,target:target.label,matched:unit.label,unit};
-                if(sameTask)best.reason=thermalLabels[sameTask];
-                else if(detail.reason)best.reason=detail.reason;
-            }
+            if(!enough&&!(options.broad&&(lexical>.1||tag||relation)))continue;
+            const reason=sameTask?thermalLabels[sameTask]:detail.reason;
+            if(!best||score>best.score)best={q,score,target:target.label,matched:unit.label,unit,reason};
+            if(pairs&&reason)pairs[targetIndex].push({targetIndex,candidateIndex,target:target.label||'整题',matched:unit.label||'整题',reason,score});
         }
-        if(best)result.push(best);
+        if(best){
+            if(pairs)best.alignment=matchSubquestions(pairs);
+            result.push(best);
+        }
     }
-    return result.sort((a,b)=>b.score-a.score||Number(options.recent?.has(a.q.id)||0)-Number(options.recent?.has(b.q.id)||0)||String(a.q.id).localeCompare(String(b.q.id))).filter(r=>{
+    return result.sort((a,b)=>(b.alignment?.length||0)-(a.alignment?.length||0)||b.score-a.score||Number(options.recent?.has(a.q.id)||0)-Number(options.recent?.has(b.q.id)||0)||String(a.q.id).localeCompare(String(b.q.id))).filter(r=>{
         const key=stemKey(r.q.stem);
         if(r.q.images?.length||!key)return true;
         if(seen.has(key))return false;
