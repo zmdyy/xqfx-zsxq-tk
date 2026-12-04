@@ -2,6 +2,84 @@
 (function(root){
 'use strict';
 const norm=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/\s+/g,'').replace(/[，。；:：、,.!?？！“”'"()（）【】]/g,'');
+const duplicateThreshold=90;
+const duplicateAnchorWidth=5;
+function duplicateStem(stem){
+ return norm(String(stem||'').normalize('NFKC')
+  .replace(/^\s*(?:第\s*)?\d{1,4}\s*(?:题\s*[.、:]?|[.、:](?!\d))\s*/,'')
+  .replace(/^\s*\(\s*\d+\s*分\s*\)/,'')
+  .replace(/!\[[^\]]*\]\([^)]*\)|<img\b[^>]*>/gi,'')
+  .replace(/\\(?:\(|\)|\[|\])/g,'').replace(/([a-z])_(?:\{(\d+)\}|(\d+))/gi,(_,symbol,braced,plain)=>symbol+(braced||plain)));
+}
+function editDistance(a,b,limit){
+ let first=0,lastA=a.length,lastB=b.length;
+ while(first<lastA&&first<lastB&&a[first]===b[first])first++;
+ while(lastA>first&&lastB>first&&a[lastA-1]===b[lastB-1]){lastA--;lastB--;}
+ const m=lastA-first,n=lastB-first;
+ if(!m||!n)return Math.max(m,n);
+ const outside=limit+1;
+ let previous=new Int32Array(n+1).fill(outside),current=new Int32Array(n+1);
+ for(let j=0;j<=Math.min(n,limit);j++)previous[j]=j;
+ for(let i=1;i<=m;i++){
+  const start=Math.max(1,i-limit),end=Math.min(n,i+limit);
+  current[start-1]=start===1?i:outside;
+  let minimum=current[start-1];
+  for(let j=start;j<=end;j++){
+   current[j]=Math.min(previous[j]+1,current[j-1]+1,previous[j-1]+Number(a[first+i-1]!==b[first+j-1]));
+   minimum=Math.min(minimum,current[j]);
+  }
+  if(minimum>limit)return outside;
+  if(end<n)current[end+1]=outside;
+  [previous,current]=[current,previous];
+ }
+ return previous[n];
+}
+function duplicateCandidates(questions){
+ const byText=new Map(),postings=new Map(),result=new Map();
+ for(const q of questions){
+  const text=duplicateStem(q.stem);
+  if(text.length<12)continue;
+  if(!byText.has(text))byText.set(text,[]);
+  byText.get(text).push(q.id);
+ }
+ const groups=[...byText].sort(([a],[b])=>a.length-b.length);
+ for(const [i,[text]] of groups.entries()){
+  const grams=new Set();
+  for(let start=0;start+duplicateAnchorWidth<=text.length;start++)grams.add(text.slice(start,start+duplicateAnchorWidth));
+  for(const gram of grams){
+   if(!postings.has(gram))postings.set(gram,[]);
+   postings.get(gram).push(i);
+  }
+ }
+ function addPair(a,b,score){
+  if(!result.has(a))result.set(a,[]);
+  if(!result.has(b))result.set(b,[]);
+  result.get(a).push({id:b,score});result.get(b).push({id:a,score});
+ }
+ for(const [i,[text,ids]] of groups.entries()){
+  for(let x=0;x<ids.length;x++)for(let y=0;y<x;y++)addPair(ids[x],ids[y],100);
+  const limit=Math.floor(text.length*(100-duplicateThreshold)/100),anchors=[];
+  for(let start=0;start+duplicateAnchorWidth<=text.length;start+=duplicateAnchorWidth)anchors.push(text.slice(start,start+duplicateAnchorWidth));
+  anchors.sort((a,b)=>postings.get(a).length-postings.get(b).length);
+  const candidates=new Map(),anchorCounts=new Map();
+  // Each edit can disrupt at most one disjoint anchor, so at least this many selected anchors must survive.
+  const minimum=Math.ceil((anchors.length-limit)/2);
+  for(const gram of anchors.slice(0,limit+minimum))anchorCounts.set(gram,(anchorCounts.get(gram)||0)+1);
+  for(const [gram,count] of anchorCounts)for(const j of postings.get(gram)){
+   if(j>=i)break;
+   if(text.length-groups[j][0].length<=limit)candidates.set(j,(candidates.get(j)||0)+count);
+  }
+  for(const [j,count] of candidates){
+   if(count<minimum)continue;
+   const [other,otherIds]=groups[j],distance=editDistance(text,other,limit);
+   if(distance>limit)continue;
+   const score=Math.floor((text.length-distance)*1000/text.length)/10;
+   for(const a of ids)for(const b of otherIds)addPair(a,b,score);
+  }
+ }
+ for(const pairs of result.values())pairs.sort((a,b)=>b.score-a.score);
+ return result;
+}
 function issue(id,dim,type,location,evidence,detail,source,start,end){
  return {id,dim,type,location,evidence,detail,source:source||'',start:Number.isInteger(start)?start:null,end:Number.isInteger(end)?end:null,precision:Number.isInteger(start)?'exact':'unlocated'};
 }
@@ -55,7 +133,7 @@ function scan(q,options){
  if(q.typeAudit20261011?.needsManualReview&&!q.typeAudit20261011?.teacherReview?.status)
   add('type','题型分类待核验','主类型','此前规则检测标记为人工复核候选','需按整道题主任务和次级考法确认','',null,null);
  const dup=options?.duplicates?.get(q.id);
- if(dup?.length)add('duplicate','疑似重复题','题干及题图','规范化题干与'+dup.length+'道题相同，尚未比较图片、答案和数值','只有逐项核对后才能判定真正重复','',null,null);
+ if(dup?.length)add('duplicate','疑似重复题','题干及题图','与'+dup.length+'道题的题干相似度达到'+duplicateThreshold+'%','请并排核对题图、选项、数值和答案，再确认是否重复。','',null,null);
  if(root.PhysicsMathContent)for(const [key,text]of [['stem',stem],['answer',answer]])for(const e of root.PhysicsMathContent.validate(text))add('formula',e.type,key==='stem'?'题干':'答案',e.detail||'数学结构核验',e.detail||'',key,e.start,e.end);
  if(!issues.some(x=>x.dim==='formula')&&q.hasMath&&!q.mathRecoveryV5&&/[=＝]/.test(stem+' '+answer))
   add('formula','数学内容需要抽查','题干与解析','题库原始记录带有数学公式标记，常规规则未精确定位异常','仅规则怀疑，尚未定位','',null,null);
@@ -73,5 +151,5 @@ function markText(text,issues,source,escape){
  }
  return result+escape(text.slice(at));
 }
-root.PhysicsQualityDiagnostics={scan,byDim,markText,norm};
+root.PhysicsQualityDiagnostics={scan,byDim,markText,norm,duplicateCandidates};
 })(typeof window!=='undefined'?window:globalThis);

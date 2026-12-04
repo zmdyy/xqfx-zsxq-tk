@@ -29,6 +29,18 @@ const normal=wordNode('r',[wordNode('t',[],'   ')]);assert.equal(M.fromWordNode(
 const a={id:'a',stem:'电路如图所示，判断正确的选项',images:[{contentHash:'sourceA'}]},b={...a,id:'b',images:[{contentHash:'sourceB'}]};
 const pair={verdict:'different',signatures:{a:R.signature(a,'duplicate'),b:R.signature(b,'duplicate')}};a.duplicatePairsV1={'a|b':pair};
 assert.ok(R.pairDecision(a,b));b.images=[{contentHash:'changed'}];assert.ok(!R.pairDecision(a,b),'changing the peer invalidates a pair verdict');
+const candidates=win.PhysicsQualityDiagnostics.duplicateCandidates([
+ {id:'base',stem:'abcdefghijklmnopqrst'},
+ {id:'at-threshold',stem:'abcdefghijklmnopqrxy'},
+ {id:'below-threshold',stem:'abcdefghijklmnopqxyz'},
+ {id:'formula-a',stem:'10. 已知 R_{0} 是定值电阻，求出开关闭合后的电流大小。'},
+ {id:'formula-b',stem:'11. 已知 R₀ 是定值电阻，求出开关闭合后的电流大小。'}
+]);
+assert.equal(candidates.get('base').length,1);
+assert.equal(candidates.get('base')[0].id,'at-threshold');
+assert.equal(candidates.get('base')[0].score,90);
+assert.equal(candidates.get('formula-a')[0].id,'formula-b');
+assert.equal(candidates.get('formula-a')[0].score,100);
 const accepted={id:'accepted',stem:'某物体重力G₁',answer:'2N',type:'填空题',tags:[],images:[],answerImages:[],qualityReviewV1:{formula:{status:'dismissed',reviewedAt:'2026-10-12'}}};
 accepted.qualityReviewV1.formula.signature=R.signature(accepted,'formula');
 assert.equal(R.audit(accepted,'formula').status,'dismissed');assert.equal(R.audit({...accepted,answer:'3N'},'formula').status,'stale');

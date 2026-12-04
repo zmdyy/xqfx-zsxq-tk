@@ -9,6 +9,7 @@ const STATUS={pending:'待核查',repair:'待修复',dismissed:'疑点已排除'
 let api,mode='overview',scope='risks',query='',id='',peerId='',queue=[],diag=new Map(),dupes=new Map(),drawer=false,selectedIssue='',message='',saving=false;
 let exportingQueue=false;
 let reviewActive=false,homeView=null,routeWork=Promise.resolve(),reviewVersion=null,returningHome=false;
+let duplicateStems=[],duplicateMatches=new Map();
 const D=()=>root.PhysicsQualityDiagnostics;
 const normalize=s=>D().norm(s);
 function signature(q,d){
@@ -31,14 +32,15 @@ function audit(q,d){
  return r;
 }
 function buildIndexes(){
- const questions=api.getQuestions(),byStem=new Map();dupes=new Map();diag=new Map();
- for(const q of questions){
-  const k=normalize(q.stem);
-  if(k.length<12)continue;
-  if(!byStem.has(k))byStem.set(k,[]);
-  byStem.get(k).push(q);
+ const questions=api.getQuestions(),byId=new Map(questions.map(q=>[q.id,q]));dupes=new Map();diag=new Map();
+ if(questions.length!==duplicateStems.length||questions.some((q,i)=>q.id!==duplicateStems[i].id||q.stem!==duplicateStems[i].stem)){
+  duplicateStems=questions.map(({id,stem})=>({id,stem}));
+  duplicateMatches=D().duplicateCandidates(duplicateStems);
  }
- for(const group of byStem.values())if(group.length>1)for(const q of group){const peers=group.filter(x=>x.id!==q.id&&!pairDecision(q,x));if(peers.length)dupes.set(q.id,peers);}
+ for(const q of questions){
+  const peers=(duplicateMatches.get(q.id)||[]).map(pair=>byId.get(pair.id)).filter(peer=>peer&&!pairDecision(q,peer));
+  if(peers.length)dupes.set(q.id,peers);
+ }
  for(const q of questions)diag.set(q.id,D().scan(q,{duplicates:dupes,catalogByName:api.catalogByName}));
 }
 function pairDecision(a,b){const key=[a.id,b.id].sort().join('|');const r=a.duplicatePairsV1?.[key]||b.duplicatePairsV1?.[key];if(!r)return false;return ['different','variation','same'].includes(r.verdict)&&r.signatures?.[a.id]===signature(a,'duplicate')&&r.signatures?.[b.id]===signature(b,'duplicate');}
@@ -177,7 +179,8 @@ function rendered(){
  if(mode==='duplicate'){
   const choices=(dupes.get(q.id)||[]).map(t=>'<option value="'+esc(t.id)+'"'+(t.id===peerId?' selected':'')+'>'+esc(t.id)+' · '+esc(t.sourceNo||'')+'题</option>').join('');
   left='<div class="qr-pair-header"><b>题目A（当前题）</b></div>'+left;
-  const right='<div class="qr-pair-header"><b>题目B（疑似重复）</b><select id="qrPeerPicker" aria-label="选择对照题">'+choices+'</select></div>'+original(peer,'题目B · '+peer.id,false);
+  const score=duplicateMatches.get(q.id)?.find(pair=>pair.id===peerId)?.score;
+  const right='<div class="qr-pair-header"><b>题目B（疑似重复）</b><span id="qrDuplicateScore">题干相似度 '+esc(score)+'%</span><select id="qrPeerPicker" aria-label="选择对照题">'+choices+'</select></div>'+original(peer,'题目B · '+peer.id,false);
   host.innerHTML='<div class="qr-duplicate-workspace"><div class="qr-review-layout qr-duplicate-mode"><section class="qr-evidence">'+left+'</section><section class="qr-evidence qr-evidence-b">'+right+'</section></div>'+
   '<div class="qr-duplicate-controls">'+special(q)+'<label>教师备注<textarea id="qrNote">'+esc(audit(q,mode).note||'')+'</textarea></label>'+actions(q)+'</div></div>';
   return;
@@ -266,7 +269,11 @@ async function resolveDuplicate(q){
  const at=new Date().toISOString(),key=[q.id,peer.id].sort().join('|'),survivor=$('qrDuplicateKeep')?.value==='peer'?peer:q,archived=survivor===q?peer:q;
  const record={pairId:key,questionIds:[q.id,peer.id],verdict,signatures:{[q.id]:signature(q,'duplicate'),[peer.id]:signature(peer,'duplicate')},survivorId:verdict==='same'?survivor.id:null,reviewedAt:at,note:$('qrNote')?.value||''};
  const next=[q,peer].map(x=>({...x,duplicatePairsV1:{...(x.duplicatePairsV1||{}),[key]:record},qualityReviewV1:{...(x.qualityReviewV1||{}),duplicate:{status:'resolved',verdict,signature:signature(x,'duplicate'),reviewedAt:at,peerId:x===q?peer.id:q.id}},qualityReviewEventsV2:[...(x.qualityReviewEventsV2||[]),{id:key+'|'+at+'|resolved',dim:'duplicate',action:'resolved',...record}]}));
- if(verdict==='same')next.find(x=>x.id===archived.id).archivedAsDuplicate={survivorId:survivor.id,at,reason:'教师对照确认完全重复',reversible:true};
+ if(verdict==='same'){
+  const sources=root.PhysicsQuestionSources;
+  if(sources)next.find(x=>x.id===survivor.id).sourceRefs=sources.refs({...survivor,sourceRefs:[...sources.refs(survivor),...sources.refs(archived)]});
+  next.find(x=>x.id===archived.id).archivedAsDuplicate={survivorId:survivor.id,at,reason:'教师对照确认完全重复',reversible:true};
+ }
  try{if(api.saveMany)await api.saveMany(next);else for(const x of next)await api.save(x);for(let i=0;i<next.length;i++)Object.assign([q,peer][i],next[i]);api.onChange?.();message=verdict==='same'?'已保留'+survivor.id+'，归档'+archived.id:'这对题的比较结论已保存';}catch(e){message='保存失败：'+e.message;}
 }
 async function decision(action){

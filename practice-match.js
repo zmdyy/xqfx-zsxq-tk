@@ -231,6 +231,29 @@ function mappingFor(q,part,label){
     const id=part===q?'whole':part?.id;
     return parts.find(p=>id!=null&&String(p.part_id)===String(id))||parts.find(p=>label&&p.part_label===label);
 }
+function circuitResponse(body,context,options){
+    const prompt=(context+body).replace(/\s+/g,'');
+    if(!/温度|水温|气温|湿度|盐度|液体浓度|光照|照度|压力|压强|气压/.test(prompt))return null;
+    if(!/电路|电源|电流|电压|通电|开关/.test(prompt))return null;
+    const output=prompt+options;
+    if(!/电流表|电压表|电表|示数|电流.{0,12}(?:变|增|减)|(?:工作|加热|保温|断电|接通|点亮|熄灭)|(?:下列|哪[种个]|设计).{0,12}电路/.test(output))return null;
+    const select=/下列.{0,6}电路|哪[种个].{0,5}电路|(?:选择|选出|设计).{0,12}电路/.test(prompt);
+    const graph=/阻值.{0,32}(?:曲线|图像|图线)|(?:曲线|图像|图线).{0,32}阻值/.test(prompt);
+    if(/温控开关|感温开关|压力开关|温控器|(?:低于|高于|达到|超过).{0,25}(?:闭合|断开).{0,45}(?:闭合|断开)/.test(prompt)){
+        return {mechanism:'switch',task:select?'circuit':'state'};
+    }
+    if(/热敏电阻|光敏电阻|湿敏电阻|压敏电阻|导电性|等效为.{0,10}电阻|阻值.{0,18}(?:随|与|变化).{0,14}(?:温度|湿度|盐度|压力|光照|压强)/.test(prompt)){
+        return {mechanism:'resistance',task:select?'circuit':graph?'graph':'trend'};
+    }
+    return null;
+}
+function circuitMatch(a,b){
+    if(!a||!b)return null;
+    if(a.mechanism!==b.mechanism)return {priority:1,reason:'环境变化引起电路响应'};
+    if(a.task!==b.task)return {priority:2,reason:a.mechanism==='resistance'?'环境变化改变电阻和电表示数':'环境变化控制开关通断'};
+    if(a.mechanism==='switch')return {priority:3,reason:'按环境条件判断开关通断'};
+    return {priority:3,reason:a.task==='graph'?'由电阻图像判断电表示数':'由等效电阻变化判断电表示数'};
+}
 function profile(unit,assessmentIds,engineContext){
     const text=clean(unit.stem),body=text.split(/(?:^|\s|[。？?])(?:\*\*)?A[.、)]/)[0];
     const ask=body.split(/[。；;]/).map(s=>s.trim()).filter(Boolean).at(-1)||body;
@@ -242,8 +265,9 @@ function profile(unit,assessmentIds,engineContext){
     const shared=matchSet(skills,(context+' '+body).replace(/\s+/g,''));
     const thermal=thermalTasks(unit,body,ask,context,assessmentIds,engineContext);
     const taskDetails=taskProfile(unit,body,ask,answer,context,assessmentIds,signals);
-    return {target,signals,operations,shared,thermal,...taskDetails,ask:words(ask+' '+task),body:words(body+' '+context+' '+task),
-        options:words(text.slice(body.length)),answer:words(answer),tags:new Set(unit.tags||[])};
+    const options=text.slice(body.length),response=circuitResponse(body,context,options);
+    return {target,signals,operations,shared,thermal,response,...taskDetails,ask:words(ask+' '+task),body:words(body+' '+context+' '+task),
+        options:words(options),answer:words(answer),tags:new Set(unit.tags||[])};
 }
 function split(stem){
     stem=String(stem||'');
@@ -356,35 +380,39 @@ function* ranking(workspace,questions,query,options){
         let best;
         const pairs=compareCoverage?targets.map(()=>[]):null;
         for(const [targetIndex,{unit:target,p:a}] of targets.entries())for(const [candidateIndex,{unit,p:b}] of row.fields.entries()){
+            const circuit=options.related?null:circuitMatch(a.response,b.response);
             const sameTask=!options.broad&&!options.related&&[...a.thermal].find(task=>b.thermal.has(task));
-            if(!options.broad&&!options.related&&a.thermal.size&&b.thermal.size&&!sameTask)continue;
+            if(!options.broad&&!options.related&&a.thermal.size&&b.thermal.size&&!sameTask&&!circuit)continue;
             const goal=overlap(a.target,b.target),relation=overlap(a.signals,b.signals);
             const lexical=overlap(a.body,b.body,weight),ask=overlap(a.ask,b.ask,weight);
             const answer=overlap(a.answer,b.answer,weight),tag=overlap(a.tags,b.tags),choice=overlap(a.options,b.options,weight);
             const operation=overlap(a.operations,b.operations),shared=overlap(a.shared,b.shared);
             const topic=overlap(a.concepts,b.concepts);
             if(options.related&&!topic)continue;
-            const detail=!options.broad&&!options.related&&!sameTask?taskCompatibility(a,b,topic,relation,Math.max(lexical,ask),goal,operation):{};
+            const detail=!options.broad&&!options.related&&!sameTask&&!circuit?taskCompatibility(a,b,topic,relation,Math.max(lexical,ask),goal,operation):{};
             if(detail.conflict)continue;
             const conflict=a.target.size&&b.target.size&&!goal;
             const missingSeries=a.signals.has('series')&&a.target.has('current')&&!b.signals.has('series')&&(options.broad||b.steps!=='chain');
             const taskSupported=operation>0&&(!a.target.size||goal||b.target.size===0||ask>.24);
             const strong=!conflict&&!missingSeries&&(sameTask||goal&&(relation||lexical>.25)||lexical>.48&&ask>.32||tag&&ask>.35||taskSupported);
-            const enough=options.related||sameTask||detail.reason||strong||!conflict&&!missingSeries&&(
+            const enough=options.related||sameTask||circuit||detail.reason||strong||!conflict&&!missingSeries&&(
                 options.broad?(lexical>.1||tag||relation):(lexical>.33&&ask>.29||goal&&relation&&ask>.13||shared&&ask>.25));
             const score=(sameTask?60:0)+(detail.score||0)+(strong?70:0)+40*operation+14*shared+32*goal+24*relation+20*ask+
                 20*lexical+12*answer+8*tag+6*choice+(options.broad?0:12*topic)-(conflict?50:0)-(missingSeries?32:0);
             if(!enough&&!(options.broad&&(lexical>.1||tag||relation)))continue;
-            const reason=sameTask?thermalLabels[sameTask]:detail.reason;
-            if(!best||score>best.score)best={q,score,target:target.label,matched:unit.label,unit,reason};
-            if(pairs&&reason)pairs[targetIndex].push({targetIndex,candidateIndex,target:target.label||'整题',matched:unit.label||'整题',reason,score});
+            const circuitPriority=circuit?.priority||0,transfer=!!circuit&&circuitPriority<3&&!sameTask;
+            const reason=sameTask?thermalLabels[sameTask]:circuit?.reason||detail.reason;
+            if(!best||circuitPriority>best.circuitPriority||circuitPriority===best.circuitPriority&&score>best.score){
+                best={q,score,target:target.label,matched:unit.label,unit,reason,circuitPriority,transfer};
+            }
+            if(pairs&&reason&&!transfer)pairs[targetIndex].push({targetIndex,candidateIndex,target:target.label||'整题',matched:unit.label||'整题',reason,score});
         }
         if(best){
             if(pairs)best.alignment=matchSubquestions(pairs);
             result.push(best);
         }
     }
-    return result.sort((a,b)=>(b.alignment?.length||0)-(a.alignment?.length||0)||b.score-a.score||Number(options.recent?.has(a.q.id)||0)-Number(options.recent?.has(b.q.id)||0)||String(a.q.id).localeCompare(String(b.q.id))).filter(r=>{
+    return result.sort((a,b)=>(b.alignment?.length||0)-(a.alignment?.length||0)||b.circuitPriority-a.circuitPriority||b.score-a.score||Number(options.recent?.has(a.q.id)||0)-Number(options.recent?.has(b.q.id)||0)||String(a.q.id).localeCompare(String(b.q.id))).filter(r=>{
         const key=stemKey(r.q.stem);
         if(r.q.images?.length||!key)return true;
         if(seen.has(key))return false;

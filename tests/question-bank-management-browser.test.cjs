@@ -116,6 +116,29 @@ async function word(){const z=new JSZip();z.file('word/document.xml','<w:documen
  assert.equal(await page.locator('#bankSearchField').evaluate(field=>field.scrollWidth>field.clientWidth+1),false);
  await page.click('#resetFiltersBtn');assert.equal(await keywords.count(),0);assert.equal(await search.inputValue(),'');
  for(const viewport of [{width:1366,height:768},{width:390,height:844}]){await page.setViewportSize(viewport);if(process.env.MANAGEMENT_SCREENSHOT_DIR)await page.screenshot({path:path.join(process.env.MANAGEMENT_SCREENSHOT_DIR,'home-'+viewport.width+'.png')});await page.click('#bankManageBtn');assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);const bounds=await page.locator('#bankManageDialog').boundingBox();assert.ok(bounds.x>=0&&bounds.x+bounds.width<=viewport.width+1);if(process.env.MANAGEMENT_SCREENSHOT_DIR){fs.mkdirSync(process.env.MANAGEMENT_SCREENSHOT_DIR,{recursive:true});await page.screenshot({path:path.join(process.env.MANAGEMENT_SCREENSHOT_DIR,'manage-'+viewport.width+'.png')})}await page.keyboard.press('Escape')}
- assert.deepEqual(errors,[]);console.log('PASS: consolidated actions, DOCX preview/import, duplicate sources, title edit/search, protected update, backup/restore/history, safe merge, invalid file and narrow screens');
+ await page.setViewportSize({width:1440,height:960});
+ await page.evaluate(()=>new Promise((resolve,reject)=>{
+  const open=indexedDB.open(PhysicsBankWorkspace.current().dbName);
+  open.onerror=()=>reject(open.error);
+  open.onsuccess=()=>{
+   const db=open.result,tx=db.transaction('questions','readwrite'),store=tx.objectStore('questions');
+   const stem='在阻值核验实验中，断开开关，核对电表量程后接通电路，比较两组数据并写出实验结论。';
+   store.put({id:'NEAR-A',source:'复核来源甲',sourceNo:'6',stem,answer:'略',type:'实验题'});
+   store.put({id:'NEAR-B',source:'复核来源乙',sourceNo:'8',stem:stem.replace('核对','检查'),answer:'略',type:'实验题'});
+   tx.oncomplete=()=>{db.close();resolve();};tx.onabort=()=>reject(tx.error);
+  };
+ }));
+ await page.reload();await page.locator('[data-edit="NEAR-A"]').waitFor();
+ await page.click('#qualityReviewBtn');await page.locator('[data-dim="duplicate"]').click();await page.fill('#qrSearch','阻值核验实验');
+ assert.equal(await page.locator('#qrList [data-id="NEAR-A"]').getAttribute('class'),'active');
+ assert.equal(await page.locator('#qrPeerPicker').inputValue(),'NEAR-B');
+ assert.match(await page.locator('#qrDuplicateScore').innerText(),/题干相似度 9\d\.\d%/);
+ assert.equal((await readAll('questions')).find(q=>q.id==='NEAR-B').archivedAsDuplicate,undefined);
+ await page.selectOption('#qrDuplicateVerdict','same');await page.locator('[data-save-all]').click();
+ await page.getByText('没有符合条件的疑似重复题',{exact:true}).waitFor();
+ const reviewed=await readAll('questions');
+ assert.equal(reviewed.find(q=>q.id==='NEAR-B').archivedAsDuplicate.survivorId,'NEAR-A');
+ assert.deepEqual(reviewed.find(q=>q.id==='NEAR-A').sourceRefs.map(ref=>[ref.file,ref.no]),[['复核来源甲','6'],['复核来源乙','8']]);
+ assert.deepEqual(errors,[]);console.log('PASS: consolidated actions, DOCX preview/import, protected update, backup/restore/history, search and 90% duplicate review with both sources');
  }finally{await browser.close();server.close()}
 })().catch(e=>{console.error(e);process.exitCode=1;server.close()});

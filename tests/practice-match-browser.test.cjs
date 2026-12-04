@@ -62,6 +62,19 @@ assert.equal(withoutTable[0].alignment.length,2);
 assert.ok(withoutTable[0].alignment.some(pair=>pair.target==='（2）'&&pair.reason==='判断热机中的能量转化'));
 assert.deepEqual(rank('model-single',modelVariations,{...modelExam,units:[units(modelExam)[1]]}).map(row=>row.q.id).sort(),
     ['fuel-can-model','steam-model']);
+const salinity={id:'concentration',stem:'食盐水的盐度越高，导电性越强。把盐水等效为一个电阻，设计测量电路。要求电表示数随盐度上升而增大，下列电路中错误的是（ ）'};
+const environmentCircuits=[
+    {id:'moisture',source:'湿度测量',stem:'原料含水量用湿度表示。湿度升高时，导电性增强，电源电压固定。下列各电路中，电压表示数随湿度升高而减小的是（ ）'},
+    {id:'heating',source:'温控开关',stem:'取暖器的温控开关在温度低于设定值时闭合，在高于设定值时断开，要求温度低时加热电阻工作。下列接线电路中正确的是（ ）'},
+    {id:'graph',source:'电阻图像',stem:'把定值电阻和湿敏电阻串联，阻值随湿度变化的曲线如图。电源电压不变，下列说法正确的是（ ）\nA. 湿度提高时，电流表示数增大\nB. 湿度提高时，电流表示数减小'},
+    {id:'static',source:'静态计算',stem:'将定值电阻接入电路，已知电源两端电压和电阻值，求电流表的示数。'}
+];
+const circuitRows=rank('environment-circuits',environmentCircuits,salinity);
+assert.deepEqual(circuitRows.slice(0,3).map(({q,transfer})=>[q.id,transfer]),[['moisture',false],['graph',true],['heating',true]]);
+assert.ok(rank('heating-transfer',environmentCircuits,environmentCircuits[1]).some(row=>row.q.id==='graph'&&row.transfer));
+assert.ok(rank('graph-transfer',environmentCircuits,environmentCircuits[2]).some(row=>row.q.id==='heating'&&row.transfer));
+assert.equal(rank('excluded-transfer',environmentCircuits,salinity,{exclude:new Set(['moisture'])}).some(row=>row.q.id==='moisture'),false);
+assert.equal(rank('archived-transfer',environmentCircuits.map(q=>q.id==='moisture'?{...q,archivedAsDuplicate:{survivorId:'graph'}}:q),salinity).some(row=>row.q.id==='moisture'),false);
 const rows=[
     ['origin','两个电阻串联，电源电压6 V，两个电阻值分别为2 Ω、4 Ω，求电路的电流。','先算总电阻，再用欧姆定律。'],
     ['variant','两根电热丝串联，电源电压12 V，两个电阻值分别为4 Ω和8 Ω，求电路的电流。','I=U/(R1+R2)，结果是1A。'],
@@ -241,6 +254,14 @@ const server=http.createServer((req,res)=>{
         const thermalRows=score.locator('#thermal-practice-test article');
         assert.equal(await thermalRows.count(),1);
         assert.match(await thermalRows.first().innerText(),/南京中考试题.*同考法：判断改变内能的方式/);
+        await score.evaluate(async({salinity,environmentCircuits})=>{
+            const host=document.createElement('div');host.id='environment-practice-test';document.body.append(host);
+            await PracticePanel.show(host,salinity,{id:'environment-ui',questions:environmentCircuits,basket:()=>[],add:()=>{}});
+        },{salinity,environmentCircuits});
+        const environmentRows=score.locator('#environment-practice-test article strong');
+        assert.match(await environmentRows.nth(0).innerText(),/湿度测量.*同考法/);
+        assert.match(await environmentRows.nth(1).innerText(),/电阻图像.*迁移练习/);
+        assert.match(await environmentRows.nth(2).innerText(),/温控开关.*迁移练习/);
         await score.evaluate(async({density,densityVariants})=>{
             const host=document.createElement('div');host.id='related-practice-test';document.body.append(host);
             const questions=densityVariants.filter(q=>q.id!=='direct');

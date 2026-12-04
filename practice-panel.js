@@ -123,13 +123,13 @@ async function show(host,query,bank,scope={}){
     }
     setup(head,bank,()=>{localResults.clear();related=false;return refresh();});life.signal.addEventListener('abort',()=>request?.abort());
     function render(rows){
-        for(const {q,target,matched,reason,alignment} of rows){
+        for(const {q,target,matched,reason,alignment,transfer} of rows){
             const article=el('article'),top=el('div',null,'practice-bar'),stem=el('div');
             const matches=alignment?.length>1?[
                 '匹配小问 '+alignment.map(pair=>pair.matched).join('、'),
                 '对应原题 '+alignment.map(pair=>pair.target).join('、'),
                 '同考法：'+[...new Set(alignment.map(pair=>pair.reason))].join('、')
-            ]:[matched?'匹配小问 '+matched:'',target?'对应原题 '+target:'',reason?'同考法：'+reason:''];
+            ]:[matched?'匹配小问 '+matched:'',target?'对应原题 '+target:'',reason?(transfer?'迁移练习：':'同考法：')+reason:''];
             top.append(el('strong',[q.source||'题库',q.sourceNo?'第'+q.sourceNo+'题':'',...matches].filter(Boolean).join(' · ')));
             const plus=button('＋加入试题篮',()=>{try{
                 if(!root.PracticeBasket.blocked(basket(),q.id)){if(bank.add)bank.add(q.id);else root.PracticeBasket.add(bank.id,q.id);}
