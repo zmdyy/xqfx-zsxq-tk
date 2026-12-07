@@ -41,7 +41,7 @@ function buildIndexes(){
   const peers=(duplicateMatches.get(q.id)||[]).map(pair=>byId.get(pair.id)).filter(peer=>peer&&!pairDecision(q,peer));
   if(peers.length)dupes.set(q.id,peers);
  }
- for(const q of questions)diag.set(q.id,D().scan(q,{duplicates:dupes,catalogByName:api.catalogByName}));
+ for(const q of questions)diag.set(q.id,D().scan(q,{duplicates:dupes,catalogByName:api.catalogByName,catalogById:api.catalogById}));
 }
 function pairDecision(a,b){const key=[a.id,b.id].sort().join('|');const r=a.duplicatePairsV1?.[key]||b.duplicatePairsV1?.[key];if(!r)return false;return ['different','variation','same'].includes(r.verdict)&&r.signatures?.[a.id]===signature(a,'duplicate')&&r.signatures?.[b.id]===signature(b,'duplicate');}
 function issues(q,d){const i=diag.get(q.id)||[];return d==='overview'?i:i.filter(x=>x.dim===d)}
@@ -70,6 +70,7 @@ function include(q){
  if(!relevant(q))return false;
  if(query&&!normalize([q.id,root.PhysicsQuestionSources?.search(q)||q.source,q.sourceNo,q.stem,(q.tags||[]).join(' ')].join(' ')).includes(normalize(query)))return false;
  const states=mode==='overview'?MODES.slice(1).map(([d])=>audit(q,d).status):[audit(q,mode).status];
+ if(scope==='knowledge-conflict')return mode==='knowledge'&&filteredIssue(q,'knowledge').some(x=>x.type===D().conflictType);
  if(scope==='all'||(mode==='duplicate'&&scope==='risks'))return true;
  if(scope==='repair')return states.includes('repair');
  if(scope==='approved')return mode==='overview'?overall(q).code==='screened'||overall(q).code==='teacher':states.includes('dismissed')||states.includes('approved');
@@ -121,7 +122,7 @@ function original(q,name,withRepair){
  gallery(q.answerImages||[],'答案图片',withRepair)+'</div>';
 }
 function diagnosticPanel(q){
- const items=issues(q,mode);
+ const items=scope==='knowledge-conflict'?filteredIssue(q,'knowledge').filter(x=>x.type===D().conflictType):issues(q,mode);
  if(!items.length)return '<p class="qr-no-issue">规则未发现此类异常；不代表物理正确性已确认。</p>';
  const types=Array.from(new Set(items.map(x=>x.type))).join('、');
  return '<section class="qr-diagnostics qr-diagnostics-group"><strong>'+esc(types)+(items.length>1?'（'+items.length+'处）':'')+'</strong>'+
@@ -310,7 +311,7 @@ async function decision(action){
  const q=api.getQuestions().find(x=>x.id===id);if(!q)return;
  if(mode==='duplicate')return;
  const verdict='';
- const outstanding=filteredIssue(q,mode),issue=issues(q,mode).find(x=>x.id===selectedIssue)||outstanding[0]||issues(q,mode)[0];
+ const outstanding=filteredIssue(q,mode),activeIssues=scope==='knowledge-conflict'?outstanding.filter(x=>x.type===D().conflictType):issues(q,mode),issue=activeIssues.find(x=>x.id===selectedIssue)||(scope==='knowledge-conflict'?activeIssues[0]:outstanding[0]||activeIssues[0]);
  const noteText=$('qrNote')?.value||'',at=new Date().toISOString();
  const current=q.qualityReviewV1||{},oldRecord=current[mode]||{};
  const signatureNow=signature(q,mode);
@@ -444,7 +445,7 @@ function init(options){
  $('qrDrawerClose').addEventListener('click',()=>drawerSet(false));$('qrDrawerBackdrop').addEventListener('click',()=>drawerSet(false));
  $('qrFocusToggle').addEventListener('click',()=>{const g=$('qrGrid'),enabled=!g.classList.contains('edit-focus');g.classList.toggle('edit-focus',enabled);$('qrFocusToggle').textContent=enabled?'恢复对照比例':'扩大编辑区'});
  $('qrTabs').addEventListener('click',e=>{const target=e.target.closest('[data-dim]');if(target)focusMode(target.dataset.dim)});
- $('qrScope').addEventListener('change',e=>{scope=e.target.value;id='';render()});
+ $('qrScope').addEventListener('change',e=>{scope=e.target.value;if(scope==='knowledge-conflict')mode='knowledge';id='';selectedIssue='';render()});
  $('qrSearch').addEventListener('input',e=>{query=e.target.value;id='';render()});
  $('qrList').addEventListener('click',e=>{const b=e.target.closest('[data-id]');if(!b)return;id=b.dataset.id;peerId='';drawerSet(false);render()});
  $('qrPrevious').addEventListener('click',()=>next(-1));$('qrFollowing').addEventListener('click',()=>next(1));

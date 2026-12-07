@@ -109,10 +109,11 @@ function searchTerms(){
  return [...new Set([...searchKeywords,$('search').value].map(norm).filter(Boolean))];
 }
 function searchHits(q,terms){
- const text=norm([q.stem,window.PhysicsQuestionSources?.search(q)||q.source,q.sourceNo,(q.tags||[]).join(' '),
-  (q.concept_ids||[]).map(id=>state.catalogById.get(id)?.name||id).join(' '),
-  window.PhysicsConceptAssessment?.methodNames(q.assessment_ids).join(' ')||'',q.type].join(' '));
- return terms.reduce((count,term)=>count+Number(text.includes(term)),0);
+ const direct=norm([q.stem,...(q.parts||[]).map(p=>p.stem),window.PhysicsQuestionSources?.search(q)||q.source,q.sourceNo,q.type].join(' '));
+ const labels=[...(q.tags||[]),...(q.parts||[]).flatMap(p=>p.tags||[]),...(q.concept_ids||[]).map(id=>state.catalogById.get(id)?.name||id),...(window.PhysicsConceptAssessment?.methodNames(q.assessment_ids)||[])];
+ const safe=window.PhysicsQualityDiagnostics?.safeKnowledgeLabels(q,labels,{catalogById:state.catalogById,catalogByName:state.catalogByName})||labels;
+ const knowledge=norm(safe.join(' '));
+ return terms.reduce((count,term)=>count+Number(direct.includes(term)||knowledge.includes(term)),0);
 }
 const isSearchComposition=event=>event.isComposing||event.keyCode===229;
 function renderSearchKeywords(){
