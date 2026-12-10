@@ -66,6 +66,7 @@
 .class-top-ten-rank { min-width:2ch; }
 .class-top-ten-score { margin-left:auto; }
 .class-top-ten-class { color:var(--text-secondary); font-size:11px; }
+.class-top-ten-grade, .ranking-total-grade { color:#245a85; font-size:12px; font-weight:700; }
 .sr-class-progress-scroll { margin-top:8px; max-height:none; }
 .sr-class-progress-table th, .sr-class-progress-table td { min-width:132px; }
 .sr-class-progress-table td { height:48px; }
@@ -103,6 +104,8 @@
 @media print { .sr-class-leaderboard-export { display:none !important; } }
 
 #rankingTableOutput .rank-display, #rankingTableOutput .score-display { display:block; }
+#rankingTableOutput td:nth-child(2) .score-display { white-space:nowrap; }
+.student-readable-report .sr-kpis { grid-template-columns:repeat(auto-fit, minmax(min(100%, 120px), 1fr)); }
 #rankingTableOutput td:has(> .personal-item-trigger) { padding:0; }
 .personal-item-trigger {
     appearance:none; display:block; width:100%; min-height:46px; padding:8px 5px;

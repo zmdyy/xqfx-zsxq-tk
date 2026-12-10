@@ -798,7 +798,7 @@
 @media (max-width:760px){.notebook-choice-grid--two{grid-template-columns:1fr}}
 </style>
     <link rel="stylesheet" href="seating.css">
-    <link rel="stylesheet" href="analysis-leaderboards.css?v=incorrect-options">
+    <link rel="stylesheet" href="analysis-leaderboards.css?v=score-grades">
 <link rel="stylesheet" href="practice-panel.css?v=precision-basket-20261204">
 </head>
 <body>
@@ -5294,10 +5294,18 @@ function getGradedSubjectNames(data, hds) {
     return getMergedSubjectNames(data, hds).filter(function(name) { return subjectHasGradeData(data, name); });
 }
 function getRankValue(sd, rt) { if (!sd) return null; let raw; if (rt==='校名') raw = sd.schoolRank; else if (rt==='班名') raw = sd.classRank; else raw = sd.gradeRank; const p = parseInt(raw, 10); return isNaN(p) ? null : p; }
+function findTotalScoreSubject(names) {
+    const compact = name => name.replace(/\s/g, '');
+    return names.find(name => compact(name) === '总分')
+        || names.find(name => /^(总分|总成绩|(考试|全科|综合|学科|文化课?|年级|原始|折算|赋分|校|区|市)总分)/.test(compact(name)))
+        || '';
+}
 function getTotalSubjectName(hds, data) {
-    var names = getMergedSubjectNames(data || [], hds || []);
-    var t = names.find(function(name) { return name && name.replace(/\s/g,'').includes('总分'); });
-    return t || '';
+    return findTotalScoreSubject(getMergedSubjectNames(data, hds));
+}
+function getScoreGrade(value) {
+    const grade = AppCore.grade(value).replace(/等级$/, '');
+    return AppCore.hasValue(grade) && grade !== 'N/A' ? grade : '';
 }
 function applyFallbackGradeRanks(data, hds) { const tn = getTotalSubjectName(hds, data); if (!tn) return; applyScoreRankingForSubject(data, tn, 'gradeRank'); }
 function calculateFallbackRanks(data, hds) {
@@ -5408,7 +5416,8 @@ function displayPersonalResults() {
         rankingTableOutput.innerHTML = '<div class="no-data">当前批次没有可分析的科目数据</div>';
         return;
     }
-    let anchorSubjName = getTotalSubjectName(allSubjectHeaders, combinedStudentData);
+    const totalSubjectName = findTotalScoreSubject(analysisSubjectNames);
+    let anchorSubjName = totalSubjectName;
     if (!anchorSubjName) {
         const scoredNames = getScoredSubjectNames(combinedStudentData, allSubjectHeaders);
         anchorSubjName = scoredNames.length ? scoredNames[0] : '';
@@ -5460,11 +5469,13 @@ function displayPersonalResults() {
         return bg ? `style="background-color:${bg};font-weight:bold;"` : '';
     };
     const itemDetails = window.PersonalItemDetail?.forRanking(combinedStudentData, allSubjectHeaders);
-    const rankingScore = (entry, subject, empty) => {
+    const rankingScore = (entry, subject, empty, showGrade = false) => {
         const {student,subjectData} = entry;
         const name = escapeHtml(getStudentDisplayName(student));
         const score = escapeHtml(subjectData.score ?? empty);
-        const contents = `<span class="rank-display">${name}</span><span class="score-display">${score}</span>`;
+        const grade = showGrade ? getScoreGrade(subjectData.grade) : '';
+        const gradeLabel = grade ? `<span class="ranking-total-grade" title="总分等级">${escapeHtml(grade)}</span> ` : '';
+        const contents = `<span class="rank-display">${name}</span><span class="score-display">${gradeLabel}${score}</span>`;
         return itemDetails?.cell(student, subject, contents) ?? contents;
     };
     let html = `<div class="info-section">${isSearching ? `<strong>检索模式：</strong> 正在显示学生 <strong>${escapeHtml(searchName)}</strong> 在总榜排名 ${anchorRank} 周围的上下文（第 ${startRank} 至 ${endRank} 名）。` : `<strong>排名模式：</strong> 显示第 ${startRank} 至 ${endRank} 名。`}</div><table><thead><tr><th>序号</th><th style="background:#2980b9;">姓名/${anchorSubjName||'总分'}</th><th>行政班级</th><th>科类/类型</th>`;
@@ -5476,7 +5487,7 @@ function displayPersonalResults() {
         html += `<tr><td>${dispRank}</td>`;
         if (ae) {
             const stl = getCellStyle(getStudentDisplayName(ae.student));
-            html += `<td ${stl}>${rankingScore(ae, '', '-')}</td><td>${escapeHtml(ae.student.class ?? '')}</td><td>${escapeHtml(ae.student.schoolType||ae.student.candidateType||'-')}</td>`;
+            html += `<td ${stl}>${rankingScore(ae, '', '-', Boolean(totalSubjectName))}</td><td>${escapeHtml(ae.student.class ?? '')}</td><td>${escapeHtml(ae.student.schoolType||ae.student.candidateType||'-')}</td>`;
         } else { html += '<td>-</td><td>-</td><td>-</td>'; }
         dispSubjHeaders.forEach(s => {
             const list = columnsFullDataMap[s.name], entry = list?.[di] || null;
@@ -12193,6 +12204,8 @@ function renderStudentReadableReport(studentName, thresholdVal) {
     if (!output || !content) return false;
     var totalName = getTotalSubjectName(allSubjectHeaders, combinedStudentData);
     var total = totalName && data.subjects[totalName] ? data.subjects[totalName] : null;
+    var currentStudentEntry = findStudentByNameOrDisplay(combinedStudentData, studentName);
+    var totalGrade = getScoreGrade(currentStudentEntry?.subjects?.[totalName]?.grade);
     var subjectFullMarks = data.subjectFullMarks || {};
     var subjects = Object.keys(data.subjects || {}).filter(function(sn) { return sn !== totalName; }).map(function(sn) {
         var sd = data.subjects[sn] || {};
@@ -12223,6 +12236,7 @@ function renderStudentReadableReport(studentName, thresholdVal) {
     html.push('<div class="sr-cover"><div class="sr-title"><h2>' + escapeHtml(reportTitle) + '</h2><p>基于当前成绩、小题得分和已保存批次趋势生成，可通过浏览器打印导出 PDF。</p></div>');
     html.push('<div class="sr-meta"><div><b>班级：</b>' + escapeHtml(data.class || '-') + '</div><div><b>批次：</b>' + escapeHtml(batch ? batch.label : '当前批次') + '</div><div><b>薄弱阈值：</b>' + escapeHtml(String(data.weakScoreRateThreshold || thresholdVal || 0.6)) + '</div><div><b>生成时间：</b>' + new Date().toLocaleString() + '</div></div></div>');
     html.push('<div class="sr-kpis">');
+    html.push('<div class="sr-kpi"><div class="sr-kpi-label">总分等级</div><div class="sr-kpi-value">' + escapeHtml(totalGrade || '—') + '</div></div>');
     html.push('<div class="sr-kpi"><div class="sr-kpi-label">总分</div><div class="sr-kpi-value">' + escapeHtml(total && hasDataValue(total.score) ? String(total.score) : '-') + '</div></div>');
     html.push('<div class="sr-kpi"><div class="sr-kpi-label">年级/校排名</div><div class="sr-kpi-value">' + escapeHtml(String(totalRank)) + '</div></div>');
     html.push('<div class="sr-kpi"><div class="sr-kpi-label">薄弱小题</div><div class="sr-kpi-value">' + weakItems.length + '</div></div>');
@@ -12241,7 +12255,6 @@ function renderStudentReadableReport(studentName, thresholdVal) {
 
     html.push('<h4 style="margin:12px 0 4px;color:#1e3a5f;">各科结构明细</h4>');
     html.push('<table class="sr-table"><thead><tr><th>科目</th><th>得分</th><th>满分参考</th><th>得分率</th><th>等级</th><th>年级/校排名</th><th>薄弱数</th><th>状态</th></tr></thead><tbody>');
-    var currentStudentEntry = findStudentByNameOrDisplay(combinedStudentData, studentName);
     var structuralPriorities = computeSubjectStructuralPriorities(currentStudentEntry, combinedStudentData, subjects, totalName);
     var savedBatchCount = DataPool && DataPool.batches ? DataPool.batches.length : 0;
     var showRankPrediction = canShowRankPrediction(savedBatchCount, combinedStudentData.length);
@@ -18890,7 +18903,7 @@ const dataStartupPromise = new Promise(resolve => document.addEventListener('DOM
 </script>
 <script src="app-core.js?v=workspace-removal"></script>
 <script src="workspace-manager.js?v=workspace-removal-confirmation"></script>
-<script src="analysis-leaderboards.js?v=incorrect-options"></script>
+<script src="analysis-leaderboards.js?v=score-grades"></script>
 <script src="personal-item-detail.js?v=practice-progress"></script>
 <script src="seating-data.js"></script>
 <script src="seating-engine.js"></script>

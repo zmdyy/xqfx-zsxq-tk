@@ -32,20 +32,24 @@ const root = path.resolve(__dirname, '..');
         page.on('pageerror', error => errors.push(error.message));
         await page.goto('http://127.0.0.1:' + server.address().port);
         await page.waitForFunction(() => typeof renderClassTopTenTable === 'function' && typeof AppCore === 'object');
+        await page.evaluate(() => dataStartupPromise);
         await page.evaluate(() => {
             const roster = Array.from({length:12}, (_, i) => ({
                 name:'学生' + String(i).padStart(2, '0'), class:'01班',
                 subjects:{
-                    总分:{score:500 - (i === 10 ? 9 : i), gradeRank:i === 0 ? 3 : i < 3 ? 10 : 20 + i},
-                    数学:{score:95 - i, gradeRank:95},
+                    总分:{score:500 - (i === 10 ? 9 : i), grade:i === 0 ? 'Ａ＋' : '', gradeRank:i === 0 ? 3 : i < 3 ? 10 : 20 + i},
+                    数学:{score:95 - i, grade:i === 0 ? 'B+' : '', gradeRank:95},
                     物理:{score:95 - i, grade:'B', subScores:{'1':{score:i === 2 ? 2 : 0,maxScore:2}}}
                 }
             }));
+            roster[0].subjects.英语总分 = {score:'',grade:'A'};
+            roster[0].subjects.英语合并 = {score:96,grade:'C+'};
+            roster[1].subjects.英语总分 = {score:92,grade:'A'};
             const other = {name:'学生01',class:'02班',subjects:{
                 总分:{score:600,gradeRank:1}, 数学:{score:100,gradeRank:1},
                 物理:{score:80,grade:'B',subScores:{'1':{score:0,maxScore:2}}}
             }};
-            const headers = [{name:'总分'}, {name:'数学'}, {name:'物理'}];
+            const headers = ['英语总分','总分','数学','物理','英语合并'].map(name => ({name}));
             const makeBatch = (id, label, students) => ({
                 id, label, combinedStudentData:students, allSubjectHeaders:headers, uploadedPdfs:[],
                 uploadedFilesData:{main:{fileType:'main', studentData:students.map(student => ({
@@ -66,16 +70,30 @@ const root = path.resolve(__dirname, '..');
 
         await page.click('[data-tab="tab-class-diff"]');
         await page.selectOption('#classDiffTopTenClass', '1');
-        assert.deepEqual(await page.locator('#classDiffTopTenTable th').allTextContents(), ['总分','数学','物理']);
+        assert.deepEqual(await page.locator('#classDiffTopTenTable th').allTextContents(), ['总分','英语','数学','物理']);
         assert.equal(await page.locator('#classDiffTopTenTable tbody tr').count(), 11);
         assert.equal(await page.locator('#classDiffTopTenTable td:first-child .class-top-ten-tie').last().textContent(), '并列第 10');
+        const topGrades = page.locator('#classDiffTopTenTable tbody tr').first().locator('.class-top-ten-grade');
+        await topGrades.first().waitFor({state:'hidden'});
         await page.click('#classDiffTopTenDetails');
         await page.locator('#classDiffTopTenTable .class-top-ten-score').first().waitFor({state:'visible'});
+        assert.deepEqual(await topGrades.allTextContents(), ['A+', 'C+', 'B+', 'B']);
+        const exportGrades = await page.evaluate(() => {
+            const svg = new DOMParser().parseFromString(getClassDiffTopTenImage().svg, 'image/svg+xml');
+            return Array.from(svg.querySelectorAll('text[font-size="12"]'), text => text.textContent);
+        });
+        assert.deepEqual(exportGrades.slice(0, 4), ['A+', 'C+', 'B+', 'B']);
         const topPng = page.waitForEvent('download');
         await page.click('#classDiffTopTenExport');
         const png = fs.readFileSync(await (await topPng).path());
         assert.equal(png.subarray(1,4).toString(), 'PNG');
         assert.ok(png.readUInt32BE(16) >= 1600, 'export uses final-size rasterization');
+
+        await page.click('[data-tab="tab-personal"]');
+        const personal = page.locator('#rankingTableOutput table');
+        assert.equal(await personal.locator('th').nth(1).textContent(), '姓名/总分');
+        assert.deepEqual(await personal.locator('tbody td:nth-child(2) .ranking-total-grade').allTextContents(), ['A+']);
+        assert.equal(await personal.locator('tbody td:nth-child(n+5) .ranking-total-grade').count(), 0);
 
         await page.click('[data-tab="tab-smart"]');
         await page.selectOption('#smartClassFilter', '01班');
@@ -93,6 +111,9 @@ const root = path.resolve(__dirname, '..');
         await page.fill('#smartNameSearch','学生00');
         await page.locator('#smartNameSuggest [data-display-name="学生00"]').click();
         await page.click('#smartIndividualBtn');
+        const diagnosisKpis = page.locator('#studentReadableReportContent .sr-kpis');
+        assert.deepEqual((await diagnosisKpis.locator('.sr-kpi-label').allTextContents()).slice(0, 2), ['总分等级','总分']);
+        assert.deepEqual((await diagnosisKpis.locator('.sr-kpi-value').allTextContents()).slice(0, 2), ['A+','500']);
         const color = await page.locator('#studentReportWeakCompareChart').evaluate(el => {
             const series = echarts.getInstanceByDom(el).getOption().series;
             return [series[0].color,series[1].color,series[0].data[0].label.backgroundColor];
@@ -144,7 +165,7 @@ const root = path.resolve(__dirname, '..');
         assert.deepEqual(trend[1].data, [2,null,1]);
         assert.equal(trend[1].connectNulls, false);
         assert.deepEqual(errors, []);
-        console.log('PASS analysis refinements: class filter, competition ties, 4x PNG, grade highlights and progress, weak-item contrast, heatmap roster, trend gaps');
+        console.log('PASS analysis refinements: class filter, competition ties, 4x PNG, grades in three views and SVG, grade highlights and progress, weak-item contrast, heatmap roster, trend gaps');
     } finally {
         await browser.close();
         await new Promise(resolve => server.close(resolve));
