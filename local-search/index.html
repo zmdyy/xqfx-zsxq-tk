@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>物理选题对比 · 本地推荐</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f8;color:#1a3347;font:15px/1.7 system-ui,"Microsoft Yahei",sans-serif}main{width:min(1110px,94vw);margin:24px auto 55px}header,.line,.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{justify-content:space-between;margin:14px 0}a{color:#116753;text-underline-offset:4px}h1,h2,p{margin:0}h1{font-size:24px;letter-spacing:.02em}h2{font-size:17px}section{background:#fff;border:1px solid #d5dfe6;border-radius:12px;padding:18px 22px}button,select,textarea{font:inherit;color:inherit;border:1px solid #bacbd5;background:white;border-radius:7px;padding:6px 12px}button,select,summary{cursor:pointer}button:hover,select:hover{border-color:#14755b}button[aria-pressed=true]{border-color:#166b53;color:#106047;background:#e7f5ee}button.primary{color:white;background:#12674e;border-color:#12674e;font-weight:650;padding-inline:22px}textarea{width:100%;display:block;margin:14px 0;resize:vertical;padding:12px;font-size:16px;background:#fbfcfd;min-height:78px}label{white-space:nowrap}select{margin-left:6px}small,footer,.note{font-size:13px;color:#596e7e}#status{margin:12px 2px;color:#40586a;font-size:14px;min-height:24px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.grid section{border-top:4px solid #8da3b4}.grid section:last-child{border-top-color:#1b8268}.grid .line{justify-content:space-between}article{padding:13px 0;border-top:1px solid #e5ebef;margin-top:13px}article+article{margin-top:0}article b{display:block;margin-bottom:6px;font-size:14px;color:#536677}.grid section:last-child b{color:#127458}summary{font-size:13px;color:#496373;margin:8px 0 0}details div{background:#f4f7fa;padding:10px;font-size:14px;white-space:pre-wrap}footer{margin-top:16px}#note{margin-left:auto}article p{overflow-wrap:anywhere;white-space:pre-wrap}article img{max-width:100%;max-height:210px}button:disabled{opacity:.62}
+@media(max-width:740px){.grid{grid-template-columns:1fr}section{padding:14px}h1{font-size:21px}main{margin-top:12px}.line,.actions{gap:6px}button,select{padding:6px 9px}#note{margin-left:0;flex-basis:100%}textarea{min-height:125px}.primary{flex:1}}
+</style>
+<main>
+<header><h1>物理选题对比</h1><a href="../">返回学情分析</a></header>
+<section><div class="line" id="samples"><b>试用原题</b></div>
+<textarea id="stem" rows="2" aria-label="原题题干" placeholder="粘贴一道物理题，比较两种排序"></textarea>
+<div class="actions">
+<label>题库<select id="bank"><option value="example">示例题库</option><option value="own">本机题库</option></select></label>
+<label>新版<select id="mode"><option value="fast">本地快速</option><option value="semantic">本地语义 · BGE</option></select></label>
+<button id="compare" class="primary">对比推荐</button><small id="note">仅在本机运行，无需 API Key</small></div>
+</section>
+<p id="status" role="status"></p>
+<div class="grid">
+<section><div class="line"><h2>原版推荐</h2><small id="beforeTime"></small></div><div id="before"></div></section>
+<section><div class="line"><h2 id="label">本地快速</h2><small id="afterTime"></small></div><div id="after"></div></section>
+</div>
+<footer>每列最多显示 3 道题。示例题为自编，切换到本机题库可对比自己的题目。仅比较文字与已有标注，图片供查看。计时包含首次建索引或加载模型，不含读取题库和绘制页面。</footer>
+</main>
+<script src="../data/knowledge/knowledge-db.js"></script>
+<script src="../data/knowledge/concept-assessment-data.js"></script>
+<script src="../data/knowledge/concept-assessment.js"></script>
+<script src="../question-bank/workspace.js"></script>
+<script src="../wrong-question-recommendations.js"></script>
+<script src="../practice-match.js?v=local-rank-1216"></script>
+<script src="minisearch.js"></script><script src="hybrid.js?v=1216"></script>
+<script src="compare.js"></script>
+</html>

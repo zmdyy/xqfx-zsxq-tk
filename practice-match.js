@@ -354,6 +354,12 @@ function* ranking(workspace,questions,query,options){
     if(indexes.size>2)indexes.delete(indexes.keys().next().value);
     const engineContext=hasHeatEngine(query);
     const targets=(query.units||units(query)).map((unit,i)=>({unit,p:profile(unit,assessmentsFor(query,unit,i),engineContext)}));
+    const method=options.method,methods=new Map();
+    const identify=unit=>{
+        if(!method)return '';
+        if(!methods.has(unit))methods.set(unit,method(unit));
+        return methods.get(unit);
+    };
     const compareCoverage=!options.broad&&!options.related&&new Set(targets.map(({unit})=>unit.label||'整题')).size>1;
     const df=new Map(),rows=[],ids=new Set();
     for(const [i,q] of questions.entries()){
@@ -369,7 +375,7 @@ function* ranking(workspace,questions,query,options){
         ids.add(q.id);rows.push({q,row});
         for(const word of row.terms)df.set(word,(df.get(word)||0)+1);
     }
-    for(const id of cache.keys())if(!ids.has(id))cache.delete(id);
+    for(const id of cache.keys())if(!(options.live||ids).has(id))cache.delete(id);
     const weight=term=>1+Math.log((rows.length+1)/((df.get(term)||0)+1));
     const original=duplicateKey(query.stem),result=[],seen=new Set();
     for(const [i,{q,row}] of rows.entries()){
@@ -380,6 +386,9 @@ function* ranking(workspace,questions,query,options){
         let best;
         const pairs=compareCoverage?targets.map(()=>[]):null;
         for(const [targetIndex,{unit:target,p:a}] of targets.entries())for(const [candidateIndex,{unit,p:b}] of row.fields.entries()){
+            const wanted=identify(target),actual=wanted?identify(unit):'';
+            const exactMethod=!!wanted&&wanted===actual;
+            if(wanted&&actual&&!exactMethod)continue;
             const circuit=options.related?null:circuitMatch(a.response,b.response);
             const sameTask=!options.broad&&!options.related&&[...a.thermal].find(task=>b.thermal.has(task));
             if(!options.broad&&!options.related&&a.thermal.size&&b.thermal.size&&!sameTask&&!circuit)continue;
@@ -390,20 +399,20 @@ function* ranking(workspace,questions,query,options){
             const topic=overlap(a.concepts,b.concepts);
             if(options.related&&!topic)continue;
             const detail=!options.broad&&!options.related&&!sameTask&&!circuit?taskCompatibility(a,b,topic,relation,Math.max(lexical,ask),goal,operation):{};
-            if(detail.conflict)continue;
+            if(detail.conflict&&!exactMethod)continue;
             const conflict=a.target.size&&b.target.size&&!goal;
             const missingSeries=a.signals.has('series')&&a.target.has('current')&&!b.signals.has('series')&&(options.broad||b.steps!=='chain');
             const taskSupported=operation>0&&(!a.target.size||goal||b.target.size===0||ask>.24);
             const strong=!conflict&&!missingSeries&&(sameTask||goal&&(relation||lexical>.25)||lexical>.48&&ask>.32||tag&&ask>.35||taskSupported);
-            const enough=options.related||sameTask||circuit||detail.reason||strong||!conflict&&!missingSeries&&(
+            const enough=exactMethod||options.related||sameTask||circuit||detail.reason||strong||!conflict&&!missingSeries&&(
                 options.broad?(lexical>.1||tag||relation):(lexical>.33&&ask>.29||goal&&relation&&ask>.13||shared&&ask>.25));
-            const score=(sameTask?60:0)+(detail.score||0)+(strong?70:0)+40*operation+14*shared+32*goal+24*relation+20*ask+
+            const score=(exactMethod?115:0)+(sameTask?60:0)+(detail.score||0)+(strong?70:0)+40*operation+14*shared+32*goal+24*relation+20*ask+
                 20*lexical+12*answer+8*tag+6*choice+(options.broad?0:12*topic)-(conflict?50:0)-(missingSeries?32:0);
             if(!enough&&!(options.broad&&(lexical>.1||tag||relation)))continue;
             const circuitPriority=circuit?.priority||0,transfer=!!circuit&&circuitPriority<3&&!sameTask;
-            const reason=sameTask?thermalLabels[sameTask]:circuit?.reason||detail.reason;
+            const reason=exactMethod?wanted.split('·')[1]:sameTask?thermalLabels[sameTask]:circuit?.reason||detail.reason;
             if(!best||circuitPriority>best.circuitPriority||circuitPriority===best.circuitPriority&&score>best.score){
-                best={q,score,target:target.label,matched:unit.label,unit,reason,circuitPriority,transfer};
+                best={q,score,target:target.label,matched:unit.label,unit,reason,circuitPriority,transfer,exactMethod};
             }
             if(pairs&&reason&&!transfer)pairs[targetIndex].push({targetIndex,candidateIndex,target:target.label||'整题',matched:unit.label||'整题',reason,score});
         }
@@ -443,6 +452,6 @@ async function rankAsync(workspace,questions,query,options={},signal,onProgress)
     }
     return step.value;
 }
-root.PracticeMatch={rank,rankAsync,units,split,contentKey,clean,assessmentsFor,hasTaskEvidence,hasConcepts};
+root.PracticeMatch={rank,rankAsync,units,split,contentKey,matchingKey,clean,assessmentsFor,hasTaskEvidence,hasConcepts};
 if(typeof module!=='undefined')module.exports=root.PracticeMatch;
 })(typeof window==='undefined'?globalThis:window);

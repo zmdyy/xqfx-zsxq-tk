@@ -1,6 +1,8 @@
 (function(root){
 'use strict';
 const match=root.PracticeMatch,api=root.PracticeAPI,core=root.AiPracticeCore,indexing=new Map();
+const scriptRoot=new URL('./',document.currentScript?.src||document.baseURI);
+const isLocal=mode=>mode==='local'||mode==='semantic';
 const modeKey='physics-practice:mode';
 const el=(tag,text,cls)=>{const node=document.createElement(tag);if(text)node.textContent=text;if(cls)node.className=cls;return node;};
 function button(text,action){const node=el('button',text);node.type='button';node.onclick=action;return node;}
@@ -37,24 +39,28 @@ function images(host,list){for(const src of api.media(list)){const image=el('img
 function setup(host,bank,refresh,title='推荐设置'){
     const details=el('details'),form=el('div',null,'practice-settings');
     details.append(el('summary',title),form);host.append(details);
-    const mode=el('select');option(mode,'local','本地推荐');
+    const mode=el('select');option(mode,'local','本地快速');
+    if(root.LocalPractice)option(mode,'semantic','本地语义 · BGE');
     for(const [id,preset] of Object.entries(core.presets))option(mode,id,preset.label);
     option(mode,'custom','自定义 API');label(form,'方式',mode);mode.value=localStorage.getItem(modeKey)||'local';
     const base=el('input'),model=el('input'),vision=el('input'),key=el('input');
     vision.type='checkbox';key.type='password';key.autocomplete='off';
     const custom=el('span');label(custom,'地址',base);label(custom,'模型',model);label(custom,'支持图片',vision);form.append(custom);
-    const credential=label(form,'API Key',key),status=el('span');status.role='status';
+    const credential=label(form,'API Key',key),status=el('span');
+    const hint=el('small','首次加载约 35 MB，在本机分析文字，无需密钥。');form.append(hint);status.role='status';
+    const compare=el('a','对比推荐效果');
+    compare.href=new URL('local-search/',scriptRoot).href;compare.target='_blank';compare.rel='noopener';form.append(compare);
     let serial=0;
     async function fields(){
         const current=++serial,preset=core.presets[mode.value]||api.config();
         base.value=preset.baseUrl;model.value=preset.model;vision.checked=preset.vision;
-        custom.hidden=mode.value!=='custom';credential.hidden=mode.value==='local';key.value='';
+        compare.hidden=!isLocal(mode.value);custom.hidden=mode.value!=='custom';credential.hidden=isLocal(mode.value);hint.hidden=mode.value!=='semantic';key.value='';if(isLocal(mode.value))return;
         const cfg=await api.sessionConfig();
         try{if(current===serial&&!key.value&&new URL(cfg.baseUrl).origin===new URL(base.value).origin)key.value=cfg.apiKey;}catch{}
     }
     mode.onchange=fields;base.oninput=()=>{serial++;key.value='';};void fields();
     function apply(){
-        if(mode.value!=='local'){
+        if(!isLocal(mode.value)){
             const url=new URL(base.value);
             if(!/^https?:$/.test(url.protocol)||url.username||url.password||url.search||url.hash||!key.value.trim()||!model.value.trim())throw Error('请核对接口地址、模型和密钥');
             api.remember({baseUrl:url.href.replace(/\/$/,''),model:model.value.trim(),vision:vision.checked,apiKey:key.value.trim()});
@@ -71,7 +77,7 @@ function setup(host,bank,refresh,title='推荐设置'){
             let job;
             function update(text){status.textContent=text;bank.indexStatus?.(text,indexing.get(bank.id)?.controller);}
             try{
-                if(mode.value==='local')throw Error('请选择 AI 模型');
+                if(isLocal(mode.value))throw Error('批量识别细致考点需选择 API 模型，本地推荐无需此步骤。');
                 const items=(scope.value==='batch'?bank.indexItems:bank.questions).filter(q=>!q.archivedAsDuplicate);
                 if(!items.length)throw Error('当前范围没有可识别的题目');
                 apply();job={controller:new AbortController()};indexing.set(bank.id,job);start.textContent='暂停识别';
@@ -83,6 +89,8 @@ function setup(host,bank,refresh,title='推荐设置'){
         });
         details.addEventListener('toggle',()=>{start.textContent=indexing.has(bank.id)?'暂停识别':'识别细致考点';});
         form.append(scope,start);
+        const sync=()=>{scope.hidden=start.hidden=isLocal(mode.value)&&!indexing.has(bank.id);};
+        mode.addEventListener('change',sync);sync();
     }
     form.append(status);return details;
 }
@@ -127,7 +135,8 @@ async function show(host,query,bank,scope={}){
     }
     setup(head,bank,()=>{localResults.clear();related=false;return refresh();});life.signal.addEventListener('abort',()=>request?.abort());
     function render(rows){
-        for(const {q,target,matched,reason,alignment,transfer} of rows){
+        for(const row of rows){
+            const {q,target,matched,reason,alignment,transfer}=row;
             const article=el('article'),top=el('div',null,'practice-bar'),stem=el('div');
             const matches=alignment?.length>1?[
                 '匹配小问 '+alignment.map(pair=>pair.matched).join('、'),
@@ -138,9 +147,10 @@ async function show(host,query,bank,scope={}){
             const plus=button(precision?'＋加入精准布置篮':'＋加入试题篮',()=>{try{
                 if(precision){
                     const result=precision.add({bankId:bank.id??null,bankName:bank.name,workspace:scope.workspace,batchId:scope.batchId,batchLabel:scope.batchLabel,subject:scope.subject,itemName:scope.itemName,groupLabel:scope.groupLabel,question:q,people:scope.getPeople?scope.getPeople():scope.people});
+                    if(result.added)root.LocalPractice?.learn(row,rows);
                     plus.textContent='已入精准篮 · '+result.count+'人';status.textContent=result.added?'已为 '+result.added+' 人添加练习':'所选学生已有该题';return;
                 }
-                if(!root.PracticeBasket.blocked(basket(),q.id)){if(bank.add)bank.add(q.id);else root.PracticeBasket.add(bank.id,q.id);}
+                if(!root.PracticeBasket.blocked(basket(),q.id)){if(bank.add)bank.add(q.id);else root.PracticeBasket.add(bank.id,q.id);root.LocalPractice?.learn(row,rows);}
                 plus.textContent='已入篮';plus.disabled=true;
             }catch(e){status.textContent=e.message;}});
             if(precision)plus.dataset.precisionAdd='';
@@ -186,7 +196,7 @@ async function show(host,query,bank,scope={}){
                 target={...query,units:query.units?query.units.map(unit=>units.find(entry=>entry.partId===unit.partId)||unit):units};
             }
             let rows,selected,caption='本地推荐',source='local';
-            if(!related&&mode!=='local')try{
+            if(!related&&!isLocal(mode))try{
                 feedback.update('AI 正在分析原题…');
                 const cfg=await api.sessionConfig();
                 if(query.loadImages&&!query.images)query.images=await query.loadImages();
@@ -199,7 +209,21 @@ async function show(host,query,bank,scope={}){
                 selected=await api.select(bank,enriched,rows,cfg,signal);caption='AI 推荐';source='ai';
             }catch(e){if(!alive())return;caption='本地推荐 · '+e.message;}
             const hasEvidence=match.hasTaskEvidence(target);
-            if(!selected)rows=related||hasEvidence?await rank(target,{...options,related}):[];
+            if(!selected&&isLocal(mode)&&root.LocalPractice&&(related||hasEvidence)){
+                try{
+                    const {rows:matches,stats}=await root.LocalPractice.recommend(bank.id,bank.questions,target,
+                        {...options,related,group:scope.groupLabel||'',semantic:mode==='semantic'},signal,({stage,done,total})=>{
+                            feedback.update(({index:'建立本地索引',prepare:'正在整理候选题',model:'正在加载本地语义模型',semantic:'正在比较题意'})[stage]||'正在匹配相似题',done,total);
+                        });
+                    rows=matches;
+                    if(stats.fallback)caption='语义模型不可用 · 已用本地快速';
+                    else if(stats.semantic)caption='本地语义 · BGE';
+                    else if(rows.length)caption='本地快速';
+                }catch(e){
+                    if(!alive())return;
+                    rows=await rank(target,{...options,related});caption='已用原版匹配';
+                }
+            }else if(!selected)rows=related||hasEvidence?await rank(target,{...options,related}):[];
             if(!alive())return;
             if(related)caption='同知识点题';
             const result={rows,selected,caption,source,hasEvidence,hasConcepts:source==='local'&&match.hasConcepts(target)};

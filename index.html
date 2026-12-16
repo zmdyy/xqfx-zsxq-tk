@@ -7735,7 +7735,7 @@ function showCollectiveHeatmapCellDetail(questionIndex, rowIndex, model = collec
 
     window.AiPracticeUI?.prepare({batchId:model.batchId,subject:model.subjectName,itemName:qm.q.title,scoreHeader:qm.q.scoreHeader||'',groupLabel:rowInfo.label},students);
     html += '<div class="collective-practice-actions">' + recommendButton
-        + '<button type="button" class="upload-btn" data-ai-start>按人生成AI练习（需api）</button>'
+        + '<button type="button" class="upload-btn" data-ai-start>AI 个性练习</button>'
         + (physicsPractice ? '<button type="button" class="upload-btn precision-entry" data-precision-open>精准布置篮（0人）</button>' : '');
     html += '</div><div class="collective-practice-actions"><button type="button" class="filter-btn" data-roster-toggle>全选</button>'
         + '<strong data-selected-count aria-live="polite"></strong><span style="font-size:12px">'
@@ -19060,12 +19060,14 @@ function closeStudentListModal() {
 <script src="ai-practice-audit.js?v=20261105personal6"></script>
 <script src="question-bank/workspace.js?v=export-history"></script>
 <script src="question-bank/export-history.js?v=export-counts"></script>
-<script src="practice-match.js?v=environment-circuit"></script>
+<script src="practice-match.js?v=local-rank-1216"></script>
+<script src="local-search/minisearch.js"></script>
+<script src="local-search/hybrid.js?v=1216"></script>
 <script src="practice-basket.js?v=practice-recommendation"></script>
 <script src="practice-api.js?v=practice-recommendation"></script>
 <script src="precision-practice.js?v=print-space-1216"></script>
-<script src="practice-panel.js?v=precision-basket-20261204"></script>
-<script src="ai-practice-ui.js?v=auto-map-20261216"></script>
+<script src="practice-panel.js?v=local-rank-1216"></script>
+<script src="ai-practice-ui.js?v=local-rank-1216"></script>
 </body>
 </html>
 

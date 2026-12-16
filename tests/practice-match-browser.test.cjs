@@ -227,7 +227,7 @@ const server=http.createServer((req,res)=>{
             showCollectiveHeatmapCellDetail(0,0);
         });
         const practiceActions=score.locator('#studentListModal .collective-detail-roster .collective-practice-actions');
-        assert.deepEqual(await practiceActions.getByRole('button').allTextContents(),['推荐练习','按人生成AI练习（需api）','精准布置篮（0人）','取消全选']);
+        assert.deepEqual(await practiceActions.getByRole('button').allTextContents(),['推荐练习','AI 个性练习','精准布置篮（0人）','取消全选']);
         await holdBankRead();
         const recommend=practiceActions.getByRole('button',{name:'推荐练习',exact:true});
         await recommend.click();
@@ -334,6 +334,10 @@ const server=http.createServer((req,res)=>{
         await rec.locator('article').first().waitFor();
         await rec.getByText('推荐设置',{exact:true}).click();
         const settings=rec.locator('.practice-settings');
+        assert.equal(new URL(await settings.locator('a').getAttribute('href')).pathname,'/local-search/');
+        await settings.locator('select').first().selectOption('semantic');
+        assert(await settings.locator('input[type=password]').isHidden());
+        assert(await settings.getByText(/首次加载约 35 MB/).isVisible());
         await settings.locator('select').first().selectOption('glm-5.3-flash');
         await settings.locator('input[type=password]').fill('MOCK-KEY');
         await settings.getByRole('button',{name:'应用'}).click();
