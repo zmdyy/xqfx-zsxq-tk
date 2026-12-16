@@ -227,7 +227,7 @@ const server=http.createServer((req,res)=>{
             showCollectiveHeatmapCellDetail(0,0);
         });
         const practiceActions=score.locator('#studentListModal .collective-detail-roster .collective-practice-actions');
-        assert.deepEqual(await practiceActions.getByRole('button').allTextContents(),['推荐练习','按人生成AI练习（需api）','精准布置篮（0人）']);
+        assert.deepEqual(await practiceActions.getByRole('button').allTextContents(),['推荐练习','按人生成AI练习（需api）','精准布置篮（0人）','取消全选']);
         await holdBankRead();
         const recommend=practiceActions.getByRole('button',{name:'推荐练习',exact:true});
         await recommend.click();
@@ -248,7 +248,32 @@ const server=http.createServer((req,res)=>{
         const heatStatus=score.locator('[data-heat-results] > .practice-panel > .practice-bar > [role="status"]');
         assert.equal(await heatStatus.innerText(),'已为 1 人添加练习');
         assert.equal(await heatStatus.getAttribute('data-empty'),null);
-        await score.evaluate(()=>closeStudentListModal());
+        // Exercise the real score header, catalog, batch serializer and detail view.
+        let annotated=0;
+        await score.route('**/ai/chat',async route=>{
+            const data=JSON.parse(route.request().postDataJSON().messages[1].content[0].text);
+            if(data.task==='annotate_score_item'){
+                annotated++;
+                assert(!JSON.stringify(data).includes('校验学生'));
+                const concept=data.catalog.find(c=>c[1]==='欧姆定律');
+                const value={target:data.target,confidence:'high',conceptIds:[concept[0]],basis:'计算电流'};
+                return route.fulfill({json:{content:JSON.stringify(value)}});
+            }
+            return route.fulfill({status:503,json:{error:'模拟补标后服务中断'}});
+        });
+        await practiceActions.locator('[data-ai-start]').click();
+        await score.locator('[data-key]').fill('MOCK-KEY');
+        assert.equal(annotated,0);
+        await score.locator('[data-run]').click();
+        await score.waitForFunction(()=>document.querySelector('[data-status]').textContent.startsWith('已生成 ')&&document.querySelector('[data-cancel]').disabled);
+        assert.equal(annotated,1,await score.locator('[data-results]').innerText());
+        assert.equal(await score.evaluate(()=>qkGetMappingParts('1','物理_1（2分）','物理')[0].source),'practice_ai');
+        assert.equal(await score.evaluate(()=>localStorage.getItem('physics-practice:mode')||'local'),'local');
+        await score.locator('[data-close]').click();
+        await score.locator('.ai-practice-dialog').waitFor({state:'detached'});
+        assert.match(await score.locator('[data-detail-mapping]').innerText(),/AI 补标.*欧姆定律/);
+        await score.unroute('**/ai/chat');
+        await score.evaluate(()=>{closeStudentListModal();});
         await score.evaluate(async({heatOriginal,heatCandidates})=>{
             const host=document.createElement('div');
             host.id='thermal-practice-test';
@@ -302,8 +327,8 @@ const server=http.createServer((req,res)=>{
         assert.equal(await modelPanel.locator('article').filter({hasText:'蒸汽驱动变式'}).count(),0);
         assert.equal(await modelPanel.locator('article').filter({hasText:'缸内燃烧变式'}).count(),1);
         assert.deepEqual(await score.evaluate(()=>{window.restoreModelSearch();return window.modelSearches;}),{ranks:1,reads:1,basket:['steam-model']});
-        await bank.waitForFunction(()=>document.querySelector('#basketCount').textContent==='1道');
-        await bank.click('#clearBasketBtn');
+        // Heatmap recipients belong in the precision basket, not the general basket.
+        assert.equal(await bank.locator('#basketCount').innerText(),'0道');
         await bank.locator('[data-similar="origin"]').click();
         const rec=bank.locator('.similar-results .practice-panel').first();
         await rec.locator('article').first().waitFor();

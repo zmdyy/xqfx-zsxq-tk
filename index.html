@@ -7680,7 +7680,7 @@ function showCollectiveHeatmapCellDetail(questionIndex, rowIndex, model = collec
     if (qm.commonEntry) {
         html += '<div style="margin-bottom:9px;padding:7px 9px;border-radius:7px;background:#fff1f2;color:#9f1239;font-size:12px;font-weight:700;">该题全班平均得分率低于当前阈值，属于共性异常。</div>';
     }
-    html += '<div style="margin-bottom:10px;font-size:12px;color:#475569;"><b>知识点：</b>' + qkRenderCell(qm.q.title, qm.q.scoreHeader || '', model.subjectName) + '</div>';
+    html += '<div style="margin-bottom:10px;font-size:12px;color:#475569;"><b>知识点：</b><span data-detail-mapping>' + qkRenderCell(qm.q.title, qm.q.scoreHeader || '', model.subjectName) + '</span></div>';
 
     var physicsPractice = /物理/.test(model.subjectName);
     var recommendButton = physicsPractice ? '<button type="button" class="upload-btn" data-heat-practice>推荐练习</button>' : '';
@@ -8044,7 +8044,7 @@ function qkRenderCell(questionTitle, scoreHeader, subject) {
         return '<a class="qk-main-badge link" target="_blank" rel="noopener" href="' + escapeHtml(qkKnowledgeUrl(mapping)) + '" title="'
             + escapeHtml((p.part_label || '') + ' · ' + p.primary_concept_id) + '">'
             + (parts.length > 1 ? '<span class="qk-part-label">' + escapeHtml(p.part_label || '') + '</span>' : '')
-            + escapeHtml(label) + ' ↗' + mark + '</a>'+((p.assessment_ids||[]).length?'<span class="qk-assessment"> · '+escapeHtml(window.PhysicsConceptAssessment?.methodNames(p.assessment_ids).join('；')||'')+'</span>':'');
+            + (p.source === 'practice_ai' ? '<span class="qk-part-label">AI 补标</span>' : '') + escapeHtml(label) + ' ↗' + mark + '</a>'+((p.assessment_ids||[]).length?'<span class="qk-assessment"> · '+escapeHtml(window.PhysicsConceptAssessment?.methodNames(p.assessment_ids).join('；')||'')+'</span>':'');
     }).join('');
     return '<div class="qk-badge-stack">' + html + '</div>';
 }
@@ -19055,7 +19055,7 @@ function closeStudentListModal() {
 <script src="question-bank/word-export.js?v=print-space-1216"></script>
 <script src="ai-practice-diagnostics.js?v=6"></script>
 <script src="ai-practice-rules.js?v=20261105personal6"></script>
-<script src="ai-practice-core.js?v=20261105personal6"></script>
+<script src="ai-practice-core.js?v=auto-map-20261216"></script>
 <script src="ai-practice-preview.js?v=3"></script>
 <script src="ai-practice-audit.js?v=20261105personal6"></script>
 <script src="question-bank/workspace.js?v=export-history"></script>
@@ -19065,7 +19065,7 @@ function closeStudentListModal() {
 <script src="practice-api.js?v=practice-recommendation"></script>
 <script src="precision-practice.js?v=print-space-1216"></script>
 <script src="practice-panel.js?v=precision-basket-20261204"></script>
-<script src="ai-practice-ui.js?v=practice-recommendation"></script>
+<script src="ai-practice-ui.js?v=auto-map-20261216"></script>
 </body>
 </html>
 

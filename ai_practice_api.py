@@ -112,6 +112,8 @@ def register_ai_practice(app):
                     payload['model'] = 'deepseek-flash'
                 payload.update(response_format={'type': 'json_object'}, thinking={'type': 'disabled'})
                 meta.update(thinking='disabled', jsonMode=True)
+            if url.hostname == 'dashscope.aliyuncs.com' and model == 'qwen3.7-flash':
+                payload.update(enable_thinking=False)
             if url.hostname == 'open.bigmodel.cn' and model.lower() in ('glm-5.3-flash', 'glm-5.3-flashx'):
                 payload.update(model=model.lower(), max_tokens=16384, thinking={'type': 'enabled'}, reasoning_effort='low', stream=False)
                 meta.update(maxTokens=16384, thinking='enabled', reasoningEffort='low')

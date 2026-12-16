@@ -56,6 +56,14 @@ class TestApi(unittest.TestCase):
         with patch.object(module.socket,'getaddrinfo',return_value=[(2,1,6,'',('8.8.8.8',443))]),patch.object(module.requests,'post',return_value=response) as post:
             r=self.client.post('/ai/chat',json=self.payload());self.assertEqual(r.status_code,200)
             payload=post.call_args.kwargs['json'];self.assertEqual(payload['model'],'deepseek-flash');self.assertEqual(payload['response_format'],{'type':'json_object'});self.assertEqual(payload['thinking'],{'type':'disabled'});self.assertEqual(payload['max_tokens'],8192)
+    def test_qwen_flash_non_thinking(self):
+        self.config.update(baseUrl='https://dashscope.aliyuncs.com/compatible-mode/v1',model='qwen3.7-flash')
+        response=Mock(ok=True,status_code=200)
+        response.json.return_value={'choices':[{'finish_reason':'stop','message':{'content':'{"ok":true}'}}]}
+        with patch.object(module.socket,'getaddrinfo',return_value=[(2,1,6,'',('8.8.8.8',443))]),patch.object(module.requests,'post',return_value=response) as post:
+            self.assertEqual(self.client.post('/ai/chat',json=self.payload()).status_code,200)
+            self.assertFalse(post.call_args.kwargs['json']['enable_thinking'])
+
     def test_bad_input_is_actionable_and_safe(self):
         for payload in [[],{'config':[]},None]:
             r=self.client.post('/ai/chat',json=payload);self.assertEqual(r.status_code,400);self.assertIn('配置格式',r.json['error'])
