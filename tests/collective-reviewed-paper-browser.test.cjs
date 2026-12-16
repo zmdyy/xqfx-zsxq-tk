@@ -18,15 +18,18 @@ const server=http.createServer((req,res)=>{
   await page.evaluate(()=>dataStartupPromise);
   const palette=page.locator('[data-heat-palette]');
   assert.equal(await palette.count(),2);
-  assert.deepEqual(await palette.first().locator('option').allTextContents(),['Viridis','Jet']);
+  assert.deepEqual(await palette.first().locator('option').allTextContents(),['经典配色（原版）','Viridis']);
   const choose=(i,value)=>palette.nth(i).evaluate((select,key)=>{
    select.value=key;select.dispatchEvent(new Event('change'));
   },value);
-  await choose(0,'jet');
-  assert.equal(await palette.last().inputValue(),'jet');
-  assert.ok(await page.evaluate(()=>buildHeatmapReportSvg('物理','__all__',[{label:'低',students:[]},{label:'高',students:[{name:'样本',score:1}]}],1).includes('#000080')));
+  assert.equal(await palette.first().inputValue(),'classic');
+  await page.evaluate(()=>localStorage.setItem('heatPalette','jet'));
   await page.reload();await page.evaluate(()=>dataStartupPromise);
-  assert.equal(await palette.first().inputValue(),'jet');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('heatPalette')),'classic');
+  assert.equal(await palette.last().inputValue(),'classic');
+  assert.ok(await page.evaluate(()=>buildHeatmapReportSvg('物理','__all__',[{label:'低',students:[]},{label:'高',students:[{name:'样本',score:1}]}],1).includes('#053061')));
+  await page.reload();await page.evaluate(()=>dataStartupPromise);
+  assert.equal(await palette.first().inputValue(),'classic');
   await choose(1,'viridis');assert.equal(await palette.first().inputValue(),'viridis');
   await page.evaluate(()=>{
    const h='物理_17（6分）';
@@ -42,8 +45,11 @@ const server=http.createServer((req,res)=>{
    return [colors[0],colors.at(-1)];
   }));
   assert.deepEqual(await chartColors(),Array(2).fill(['#440154','#fde725']));
-  await choose(1,'jet');
-  assert.deepEqual(await chartColors(),Array(2).fill(['#000080','#800000']));
+  await choose(1,'classic');
+  assert.deepEqual(await chartColors(),[['#053061','#67001f'],['#b91c1c','#2563eb']]);
+  await page.evaluate(()=>{document.getElementById('collectiveHeatmapMode').value='anomaly';renderCollectiveHeatmap();});
+  assert.deepEqual((await chartColors())[1],['#f8fafc','#7f1d1d']);
+  await page.evaluate(()=>document.getElementById('collectiveHeatmapMode').value='rate');
   await choose(0,'viridis');
   assert.deepEqual(await chartColors(),Array(2).fill(['#440154','#fde725']));
   await page.reload();await page.evaluate(()=>dataStartupPromise);

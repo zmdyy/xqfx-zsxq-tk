@@ -991,7 +991,7 @@
                 <option value="15">15%</option>
                 <option value="20">20%</option>
             </select>
-            <label style="font-size:13px">色带 <select data-heat-palette class="filter-bar-select" style="width:96px"><option value="viridis">Viridis</option><option value="jet">Jet</option></select></label>
+            <label style="font-size:13px">色带 <select data-heat-palette class="filter-bar-select" style="width:158px"><option value="classic">经典配色（原版）</option><option value="viridis">Viridis</option></select></label>
             <span style="display:flex;align-items:center;gap:4px;font-size:12px;color:#555;margin-left:auto;">
                 <span>稀疏</span>
                 <span style="display:inline-block;width:80px;height:12px;border-radius:3px;border:1px solid #ccc;" id="densityColorBar"></span>
@@ -1158,7 +1158,7 @@
                     <option value="20">20% 梯度</option>
                 </select>
             </label>
-            <label style="font-size:13px">色带 <select data-heat-palette class="filter-bar-select" style="width:96px"><option value="viridis">Viridis</option><option value="jet">Jet</option></select></label>
+            <label style="font-size:13px">色带 <select data-heat-palette class="filter-bar-select" style="width:158px"><option value="classic">经典配色（原版）</option><option value="viridis">Viridis</option></select></label>
             <select id="collectiveHeatmapMode" class="filter-bar-select" style="width:140px;">
                 <option value="anomaly">异常度</option>
                 <option value="rate" selected>得分率</option>
@@ -6767,13 +6767,19 @@ function renderCollectiveDiagnosisLane(type, title, desc, list, fd, subjectName)
 var collectiveHeatmapContext = null;
 // Share a single preference across both heatmap views.
 const collectiveViridis = ['#440154', '#470d60', '#48186a', '#482374', '#472d7b', '#453781', '#424086', '#3e4989', '#3b528b', '#375b8d', '#33638d', '#2f6b8e', '#2c728e', '#297a8e', '#26828e', '#23898e', '#21918c', '#1f988b', '#1fa088', '#22a785', '#28ae80', '#32b67a', '#3fbc73', '#4ec36b', '#5ec962', '#70cf57', '#84d44b', '#98d83e', '#addc30', '#c2df23', '#d8e219', '#ece51b', '#fde725'];
-const heatJet = ['#000080', '#000092', '#0000a4', '#0000b6', '#0000c8', '#0000da', '#0000ed', '#0000ff', '#0000ff', '#0010ff', '#0020ff', '#0030ff', '#0040ff', '#0050ff', '#0060ff', '#0070ff', '#0080ff', '#0090ff', '#00a0ff', '#00b0ff', '#00c0ff', '#00d0ff', '#00e0fb', '#09f0ee', '#16ffe1', '#23ffd4', '#30ffc7', '#3cffba', '#49ffad', '#56ffa0', '#63ff94', '#70ff87', '#7dff7a', '#8aff6d', '#97ff60', '#a4ff53', '#b1ff46', '#beff39', '#caff2c', '#d7ff1f', '#e4ff13', '#f1fc06', '#feed00', '#ffde00', '#ffd000', '#ffc100', '#ffb200', '#ffa300', '#ff9400', '#ff8600', '#ff7700', '#ff6800', '#ff5900', '#ff4a00', '#ff3b00', '#ff2d00', '#ff1e00', '#fa0f00', '#e80000', '#d60000', '#c40000', '#b20000', '#9f0000', '#8d0000', '#800000'];
-let heatPalette=collectiveViridis;
+const classicHeat = {
+    density:['#053061','#2166ac','#4393c3','#1a9850','#66bd63','#d9ef8b','#fee08b','#fdae61','#f46d43','#d73027','#67001f'],
+    rate:['#b91c1c','#f97316','#fde68a','#bfdbfe','#2563eb'],
+    anomaly:['#f8fafc','#ffedd5','#fdba74','#f97316','#dc2626','#7f1d1d'],
+    report:['#053061','#2c7fb8','#2ca25f','#74c476','#fee08b','#fdae61','#f46d43','#d73027','#67001f','#225ea8']
+};
+const viridisHeat = {density:collectiveViridis,rate:collectiveViridis,anomaly:collectiveViridis.slice().reverse()};
+let heatPalette=classicHeat;
 function selectHeatPalette(key,refresh=false){
-    const jet=key==='jet';
-    heatPalette=jet?heatJet:collectiveViridis;
-    document.querySelectorAll('[data-heat-palette]').forEach(el=>el.value=jet?'jet':'viridis');
-    document.getElementById('densityColorBar').style.background='linear-gradient(to right,'+heatPalette.join(',')+')';
+    key=key==='viridis'?'viridis':'classic';
+    heatPalette=key==='classic'?classicHeat:viridisHeat;
+    document.querySelectorAll('[data-heat-palette]').forEach(el=>el.value=key);
+    document.getElementById('densityColorBar').style.background='linear-gradient(to right,'+heatPalette.density.join(',')+')';
     if(!refresh)return;
     try{localStorage.setItem('heatPalette',key)}catch{}
     if(document.getElementById('classDiffHeatmapChart').__chart)reRenderHeatmap();
@@ -6782,11 +6788,14 @@ function selectHeatPalette(key,refresh=false){
 let savedPalette;
 try{savedPalette=localStorage.getItem('heatPalette')}catch{}
 selectHeatPalette(savedPalette);
+if(savedPalette==='jet')try{localStorage.setItem('heatPalette','classic')}catch{}
 document.querySelectorAll('[data-heat-palette]').forEach(el=>el.addEventListener('change',()=>selectHeatPalette(el.value,true)));
 function collectiveHeatLabel(value, mode) {
     if(value<0)return '#64748b';
-    const t=(mode==='rate'?value:100-value)*(heatPalette.length-1)/100;
-    const rgb=heatPalette[Math.round(t)].slice(1).match(/../g).map(h=>parseInt(h,16)/255);
+    const stops=heatPalette[mode];
+    const t=Math.min(100,value)*(stops.length-1)/100;
+    const i=Math.floor(t),f=t-i;
+    const rgb=[1,3,5].map(k=>(parseInt(stops[i].slice(k,k+2),16)*(1-f)+parseInt(stops[Math.ceil(t)].slice(k,k+2),16)*f)/255);
     const linear=rgb.map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4);
     return .2126*linear[0]+.7152*linear[1]+.0722*linear[2]>.18?'#000000':'#ffffff';
 }
@@ -7303,8 +7312,8 @@ function renderCollectiveHeatmap() {
     }
     if (legendEl) {
         legendEl.textContent = mode === 'anomaly'
-            ? (heatPalette===heatJet?'蓝色表示高异常，红色表示低异常。':'异常度越高，颜色越深。')+'全班按低于阈值或个性异常的比例计算，各组按个性异常占比计算'
-            : (heatPalette===heatJet?'得分率：蓝色表示低分，红色表示高分':'得分率：深紫色表示低分，亮黄色表示高分');
+            ? (heatPalette===classicHeat?'颜色越红，异常度越高。':'异常度越高，颜色越深。')+'全班按低于阈值或个性异常的比例计算，各组按个性异常占比计算'
+            : (heatPalette===classicHeat?'得分率：红色表示低分，蓝色表示高分':'得分率：深紫色表示低分，亮黄色表示高分');
     }
 
     if (!questions.length) {
@@ -7336,9 +7345,7 @@ function renderCollectiveHeatmap() {
     resetCollectiveHeatmapChart(chartEl);
     var chart = AppCore.charts.initWithCopy(chartEl, null, {renderer:'svg'});
     chartEl.__chart = chart;
-    var colors = mode === 'anomaly'
-        ? heatPalette.slice().reverse()
-        : heatPalette;
+    var colors = heatPalette[mode];
 
     chart.setOption({
         title:{
@@ -7494,7 +7501,7 @@ function renderCollectiveStudentOverviewHeatmap(model, onlyAbnormal, chartEl, sc
             + (onlyAbnormal ? ' · 仅显示异常题' : '') + getCollectiveHeatmapGroupingText(model);
     }
     if (legendEl) {
-        legendEl.textContent = '学生 × 小题：颜色表示本题低于该生其余小题平均的幅度；'+(heatPalette===heatJet?'蓝色表示高偏离，红色表示低偏离':'颜色越深，偏离越大');
+        legendEl.textContent = '学生 × 小题：颜色表示本题低于该生其余小题平均的幅度；'+(heatPalette===classicHeat?'颜色越红，偏离越大':'颜色越深，偏离越大');
     }
 
     resetCollectiveHeatmapChart(chartEl);
@@ -7535,7 +7542,7 @@ function renderCollectiveStudentOverviewHeatmap(model, onlyAbnormal, chartEl, sc
         visualMap:{
             min:0,max:maxVal,orient:'horizontal',left:'center',bottom:18,calculable:false,
             text:['高偏离','低偏离'],textStyle:{fontSize:11,color:'#000000'},
-            inRange:{color:heatPalette.slice().reverse()}
+            inRange:{color:heatPalette.anomaly}
         },
         series:[{
             type:'heatmap',data:data,progressive:0,label:{show:false},
@@ -18069,7 +18076,7 @@ function renderClassDiffHeatmap(stats, classNames, displaySubjects) {
         visualMap: {
             min: 0, max: 1, show: false,
             inRange: {
-                color: heatPalette
+                color: heatPalette.density
             }
         },
         series: [{
@@ -18167,7 +18174,7 @@ function buildHeatmapReportSvg(subjectName, selectedClass, buckets, total) {
     chartBuckets.forEach(function(bucket, i) {
         var x = left + i * colW;
         const fraction=maxCount>minCount?(bucket.students.length-minCount)/(maxCount-minCount):.5;
-        const color=heatPalette[Math.round(fraction*(heatPalette.length-1))];
+        const color=heatPalette.report?heatPalette.report[i%heatPalette.report.length]:heatPalette.density[Math.round(fraction*(heatPalette.density.length-1))];
         parts.push('<rect x="' + x + '" y="' + top + '" width="' + colW + '" height="' + bandH + '" fill="' + color + '" stroke="#ffffff" stroke-width="1"/>');
         parts.push('<text x="' + (x + colW / 2) + '" y="' + (top + bandH + 50) + '" text-anchor="middle" font-size="30" font-weight="800" fill="#64748b">' + escapeHtml(bucket.label) + '</text>');
         parts.push('<text x="' + (x + colW / 2) + '" y="' + (top + bandH + 100) + '" text-anchor="middle" font-size="34" font-weight="800" fill="#0f172a">' + bucket.students.length + '人</text>');
