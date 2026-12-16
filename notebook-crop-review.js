@@ -14,7 +14,7 @@
   function getRecords(item) {
     const batch=findBatch(item.batchId);if(!batch)return [];
     const ids=window.ScoreUnitRelations?.targets(batch,item.subjectName,item.lookupItemName||item.itemName)||[notebookMajorFromItem(item.lookupItemName||item.itemName)].filter(Boolean);
-    return ids.map(major=>{const rec=batch.notebookCropReviews?.[key(item.subjectName,major)];
+    return ids.filter(major=>item.paperMajor==null||String(major)===String(item.paperMajor)).map(major=>{const rec=batch.notebookCropReviews?.[key(item.subjectName,major)];
       return mappingValid(rec,major)&&(!rec.manualScoreBinding||rec.scoreColumns.includes(item.lookupItemName||item.itemName))?rec:null;});
   }
   window.notebookReviewStatus = function(item){
@@ -70,6 +70,40 @@
       for(const doc of docs.values())if(doc.destroy)await doc.destroy();
     }
   }
+  // Read only the teacher-confirmed paper regions. One major can span several crops.
+  window.notebookReviewedText = async function(item){
+    const batch=findBatch(item.batchId),engine=window.PaperCropEngine;
+    if(!engine||!window.notebookReviewStatus(item))return '';
+    const lines=[];
+    for(const rec of getRecords(item)){
+      const pdf=batch.uploadedPdfs.find(p=>p.id===rec.fileId&&p.fileName===rec.fileName);
+      const layout=engine.normalize(pdf.mineruLayout).blocks;
+      let doc;
+      const pages=new Map();
+      try{
+        for(const box of rec.regions){
+          const inside=b=>b.page===box.page&&b.x+b.w/2>=box.x&&b.x+b.w/2<=box.x+box.w&&
+            b.y+b.h/2>=box.y&&b.y+b.h/2<=box.y+box.h&&String(b.text||'').trim();
+          let blocks=layout.filter(inside);
+          if(!blocks.length&&window.pdfjsLib){
+            doc??=await pdfjsLib.getDocument({data:notebookPdfBytes(pdf).slice(),disableWorker:true}).promise;
+            if(!pages.has(box.page)){
+              const page=await doc.getPage(box.page),v=page.getViewport({scale:1});
+              const tc=await page.getTextContent();
+              pages.set(box.page,(tc.items||[]).filter(t=>t.str?.trim()).map(t=>{
+                const [x,y]=v.convertToViewportPoint(t.transform[4],t.transform[5]);
+                const height=Math.abs(t.height||t.transform[3]||10);
+                return {page:box.page,x:x/v.width,y:(y-height)/v.height,w:Math.abs(t.width||10)/v.width,h:height/v.height,text:t.str};
+              }));
+            }
+            blocks=engine.groupNativeBlocks(pages.get(box.page).filter(inside));
+          }
+          lines.push(...blocks.sort((a,b)=>a.y-b.y||a.x-b.x).map(b=>b.text));
+        }
+      }finally{await doc?.destroy?.();}
+    }
+    return lines.join('\n').trim();
+  };
   window.notebookReviewedSnapshots = renderReviewedCrops;
   window.notebookRenderReviewedCrops = (item,width) => renderReviewedCrops(item,{width,canvases:true});
   // Use all visible question anchors to set boundaries, even when a question has no score column.

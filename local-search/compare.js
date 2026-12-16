@@ -13,7 +13,17 @@ const examples=[
 ['一物体浸没在水中，排开水的体积为200立方厘米，求物体受到的浮力。',[
 ['实心金属块完全浸入水中，体积为100立方厘米。求水对该金属块的浮力。','取 g=10 N/kg，根据阿基米德原理，F浮=ρ水gV排=1 N。'],
 ['一物体浸没在水中，弹簧测力计示数为2N，空气中示数为5N，求物体受到的浮力。','F浮=G-F示=3N。'],
-['一个物体浸没在水中，排开水的体积为200立方厘米，下表面距水面0.5米，求物体下表面受到水的压强。','取 g=10 N/kg，p=ρgh=5000 Pa。']]]
+['一个物体浸没在水中，排开水的体积为200立方厘米，下表面距水面0.5米，求物体下表面受到水的压强。','取 g=10 N/kg，p=ρgh=5000 Pa。']]],
+['音乐公路上有一排等间距的凹槽。汽车驶过时因车轮上下____而发出声音；车速越快，音调越____。若凹槽间距为0.05 m，车速为10 m/s，声音的频率为____Hz。',[
+['拨动伸出桌面的钢尺，钢尺振动越快，声音的音调越____。','频率越高，音调越高。'],
+['齿轮有40个齿，每秒转5圈。每个齿使接触它的纸片振动一次，纸片发出声音的频率为多少赫兹？','每秒振动 40×5=200 次，频率为 200 Hz。'],
+['说话时用手轻触喉咙会感到颤动。人说话的声音是声带的____产生的。','振动。'],
+['公路旁安装隔音板，这是在哪个环节减弱噪声？','在传播过程中减弱噪声。']]],
+['厨房中的瓶装液化石油气用什么方法使气体液化？在冰上撒盐如何改变冰的熔点？冰箱冷冻室里的白霜是水蒸气发生了哪种物态变化？',[
+['钢瓶中储存的液化石油气，是通过什么方式变为液态的？','在适当温度下压缩体积。'],
+['冬天在路面积雪上撒盐，目的是改变雪的什么性质？','降低熔点，使冰雪更易熔化。'],
+['冬季窗玻璃上的冰花，是水蒸气发生了哪种物态变化？','水蒸气直接变成冰，属于凝华。'],
+['厨房中的水沸腾时，持续加热，水的温度如何变化？','气压不变时，水沸腾过程中温度保持不变。']]]
 ];
 const sampleBank=examples.flatMap(([,questions],i)=>questions.map(([stem,answer],j)=>({id:'sample-'+i+'-'+j,stem,answer})));
 const byId=id=>document.getElementById(id);
@@ -22,9 +32,9 @@ function render(side,rows,time){
  const host=byId(side);host.replaceChildren();
  byId(side+'Time').textContent=Math.round(time)+' ms';
  if(!rows.length)host.append(node('p','暂无合适题目'));
- rows.slice(0,3).forEach(({q,reason,matched,transfer},i)=>{
+ rows.slice(0,3).forEach(({q,reason,matched,transfer,probe},i)=>{
   const card=node('article','');
-  card.append(node('b',[String(i+1).padStart(2,'0'),matched,reason?(transfer?'迁移 · ':'')+reason:'文字与考点匹配'].filter(Boolean).join('  /  ')),node('p',PracticeMatch.clean(q.stem)));
+  card.append(node('b',[String(i+1).padStart(2,'0'),matched,probe?'语义相近 · 请核对考法':reason?(transfer?'迁移 · ':'')+reason:'文字与考点匹配'].filter(Boolean).join('  /  ')),node('p',PracticeMatch.clean(q.stem)));
   for(const m of q.images||[]){
    const src=m.data||m.src||'';
    if(/^data:image\//.test(src)){const img=document.createElement('img');img.src=src;img.alt='题图';card.append(img);}
@@ -50,7 +60,7 @@ async function compare(){
   signal.throwIfAborted();
   if(!bank.questions.length){statusLine.textContent='本浏览器暂无可用题目。请切换到示例题库，或先在题库页导入题目。';return;}
   const start=performance.now();
-  const prev=await PracticeMatch.rankAsync('baseline:'+bank.id,bank.questions,query,{},signal);
+  const prev=await PracticeMatch.rankAsync('baseline:'+bank.id,bank.questions,query,{legacy:true},signal);
   signal.throwIfAborted();render('before',prev,performance.now()-start);
   const {rows,stats}=await LocalPractice.recommend(bank.id,bank.questions,query,{semantic},signal,({stage,done,total})=>{
    statusLine.textContent=({model:'加载本地语义模型，首次约 35 MB…',semantic:'比较题意 '+done+' / '+total,index:'建立索引 '+done+' / '+total})[stage]||'正在匹配考法…';
@@ -64,10 +74,10 @@ function choose(index){
  for(const btn of document.querySelectorAll('#samples button'))btn.setAttribute('aria-pressed',String(Number(btn.dataset.index)===index));
  stem.value=examples[index][0];compare();
 }
-for(const [i,text]of ['串联电路','凸透镜成像','浮力计算'].entries()){
+for(const [i,text]of ['串联电路','凸透镜成像','浮力计算','音乐公路','厨房物态变化'].entries()){
  const btn=node('button',text);btn.dataset.index=i;btn.onclick=()=>choose(i);byId('samples').append(btn);
 }
 stem.oninput=()=>{controller?.abort();for(const btn of document.querySelectorAll('#samples button'))btn.setAttribute('aria-pressed','false');statusLine.textContent='题干已修改，点击「对比推荐」更新结果。';};
 byId('compare').onclick=byId('bank').onchange=compare;
 mode.onchange=()=>{byId('note').textContent=mode.value==='semantic'?'首次加载约 35 MB，无需 API Key':'仅在本机运行，无需 API Key';compare();};
-choose(1);
+choose(({sound:3,phase:4})[new URLSearchParams(location.search).get('example')]??1);

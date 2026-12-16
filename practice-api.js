@@ -76,11 +76,12 @@ async function describe(q,cfg,signal){
     }
     return result.parts.map(p=>({task:p.task.slice(0,600),steps:p.steps.slice(0,8).map(step=>step.slice(0,350)),evidence:p.evidence.slice(0,600),image_required:!!p.image_required}));
 }
-async function targetUnits(bank,q,notes,cfg,signal){
+async function targetUnits(bank,q,notes,cfg,signal,{cacheOnly=false}={}){
     const units=q.units||match.units(q,notes.get(q.id));
     if(notes.has(q.id)||units.every(u=>u.task?.trim()))return units;
     const key=[scope(bank),'target',core.hash([signature(q),units,cfg.model,cfg.baseUrl,cfg.vision])];
     let parts=await read('results',key);
+    if(!parts&&cacheOnly)return null;
     if(!parts){parts=await describe({...q,units},cfg,signal);await save('results',key,parts);}
     return units.map((unit,i)=>({...unit,task:[parts[i].task,...parts[i].steps].join(' ')}));
 }

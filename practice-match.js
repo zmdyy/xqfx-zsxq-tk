@@ -254,6 +254,24 @@ function circuitMatch(a,b){
     if(a.mechanism==='switch')return {priority:3,reason:'按环境条件判断开关通断'};
     return {priority:3,reason:a.task==='graph'?'由电阻图像判断电表示数':'由等效电阻变化判断电表示数'};
 }
+// A fill-in question can test several operations without numbered subparts.
+// Keep each independent cue. A shared context (e.g. a car) alone is not evidence.
+function focuses(unit){
+    const text=clean([unit.stem,unit.task].filter(Boolean).join(' ')).replace(/\s/g,'');
+    const found=[];
+    if(/发声|发出声音|声音的产生|声带|声音是|声音由|振动.{0,9}(?:声|音)|声源/.test(text)&&
+       /振动|声带|声音(?:是|由)|上下[_…]+|发声的原因|声音的产生|发声体/.test(text))found.push('声音由振动产生');
+    if(/音调|声音的高低|声音越(?:高|低)|声音变(?:高|低)|声音的哪个特性/.test(text)&&
+       /振动|频率|快慢|越快|越慢|高低|粗细|音调.{0,10}(?:越|较|更|变|有关|取决)|音调和/.test(text))found.push('频率与音调');
+    if(/频率|赫兹|hz/i.test(text)&&/(?:\d|每秒|周期|次数)/.test(text)&&/振动|声音|声波|发声|音叉|音调|齿轮|凹槽|音频/.test(text)&&
+       /求.{0,12}频率|频率.{0,12}(?:多大|多少|为[_…]+|是[_…]+|等于[_…]+)|[_…]+(?:赫兹|hz)|每秒.{0,8}(?:几|多少)次/i.test(text))found.push('计算振动频率');
+    if(/液化|气体变为液体|气态变为液态|压缩体积|变为液态|变成液体/.test(text)&&
+       /压缩|加压|增大压强|降低温度|一定温度|温度不变|钢瓶|装入瓶|液化(?:气|石油气|燃气)|使.{0,8}液化|液化的(?:方法|方式)/.test(text))found.push('使气体液化的方法');
+    if(/盐|融雪剂|杂质/.test(text)&&/冰|雪|熔点|凝固点/.test(text))found.push('杂质对熔点的影响');
+    if(/凝华|结霜|霜花|白霜|树挂|雾凇|冰花|霜是|霜的形成|霜.{0,10}物态|水蒸气.{0,12}(?:冰晶|固态|小冰)/.test(text)&&
+       /形成|出现|凝华|物态|水蒸气|变化|变成|产生/.test(text))found.push('辨认凝华现象');
+    return found;
+}
 function profile(unit,assessmentIds,engineContext){
     const text=clean(unit.stem),body=text.split(/(?:^|\s|[。？?])(?:\*\*)?A[.、)]/)[0];
     const ask=body.split(/[。；;]/).map(s=>s.trim()).filter(Boolean).at(-1)||body;
@@ -266,7 +284,7 @@ function profile(unit,assessmentIds,engineContext){
     const thermal=thermalTasks(unit,body,ask,context,assessmentIds,engineContext);
     const taskDetails=taskProfile(unit,body,ask,answer,context,assessmentIds,signals);
     const options=text.slice(body.length),response=circuitResponse(body,context,options);
-    return {target,signals,operations,shared,thermal,response,...taskDetails,ask:words(ask+' '+task),body:words(body+' '+context+' '+task),
+    return {focuses:focuses(unit),target,signals,operations,shared,thermal,response,...taskDetails,ask:words(ask+' '+task),body:words(body+' '+context+' '+task),
         options:words(options),answer:words(answer),tags:new Set(unit.tags||[])};
 }
 function split(stem){
@@ -387,7 +405,9 @@ function* ranking(workspace,questions,query,options){
         const pairs=compareCoverage?targets.map(()=>[]):null;
         for(const [targetIndex,{unit:target,p:a}] of targets.entries())for(const [candidateIndex,{unit,p:b}] of row.fields.entries()){
             const wanted=identify(target),actual=wanted?identify(unit):'';
-            const exactMethod=!!wanted&&wanted===actual;
+            const matches=options.related||options.legacy?[]:a.focuses.filter(f=>b.focuses.includes(f));
+            const exactMethod=matches.length>0||!!wanted&&wanted===actual;
+            if(!options.legacy&&!options.related&&!options.broad&&a.focuses.length&&b.focuses.length&&!exactMethod)continue;
             if(wanted&&actual&&!exactMethod)continue;
             const circuit=options.related?null:circuitMatch(a.response,b.response);
             const sameTask=!options.broad&&!options.related&&[...a.thermal].find(task=>b.thermal.has(task));
@@ -406,13 +426,14 @@ function* ranking(workspace,questions,query,options){
             const strong=!conflict&&!missingSeries&&(sameTask||goal&&(relation||lexical>.25)||lexical>.48&&ask>.32||tag&&ask>.35||taskSupported);
             const enough=exactMethod||options.related||sameTask||circuit||detail.reason||strong||!conflict&&!missingSeries&&(
                 options.broad?(lexical>.1||tag||relation):(lexical>.33&&ask>.29||goal&&relation&&ask>.13||shared&&ask>.25));
-            const score=(exactMethod?115:0)+(sameTask?60:0)+(detail.score||0)+(strong?70:0)+40*operation+14*shared+32*goal+24*relation+20*ask+
+            const score=(exactMethod?115:0)+Math.max(0,matches.length-1)*30+(sameTask?60:0)+(detail.score||0)+(strong?70:0)+40*operation+14*shared+32*goal+24*relation+20*ask+
                 20*lexical+12*answer+8*tag+6*choice+(options.broad?0:12*topic)-(conflict?50:0)-(missingSeries?32:0);
-            if(!enough&&!(options.broad&&(lexical>.1||tag||relation)))continue;
+            const probe=!enough&&!(options.broad&&(lexical>.1||tag||relation));
+            if(probe&&(!options.probeIds?.has(q.id)||conflict||missingSeries))continue;
             const circuitPriority=circuit?.priority||0,transfer=!!circuit&&circuitPriority<3&&!sameTask;
-            const reason=exactMethod?wanted.split('·')[1]:sameTask?thermalLabels[sameTask]:circuit?.reason||detail.reason;
-            if(!best||circuitPriority>best.circuitPriority||circuitPriority===best.circuitPriority&&score>best.score){
-                best={q,score,target:target.label,matched:unit.label,unit,reason,circuitPriority,transfer,exactMethod};
+            const reason=matches.length?matches.join('、'):exactMethod?wanted.split('·')[1]:sameTask?thermalLabels[sameTask]:circuit?.reason||detail.reason;
+            if(!best||best.probe&&!probe||best.probe===probe&&(circuitPriority>best.circuitPriority||circuitPriority===best.circuitPriority&&score>best.score)){
+                best={q,score,target:target.label,matched:unit.label,unit,reason,circuitPriority,transfer,exactMethod,probe};
             }
             if(pairs&&reason&&!transfer)pairs[targetIndex].push({targetIndex,candidateIndex,target:target.label||'整题',matched:unit.label||'整题',reason,score});
         }
@@ -421,7 +442,7 @@ function* ranking(workspace,questions,query,options){
             result.push(best);
         }
     }
-    return result.sort((a,b)=>(b.alignment?.length||0)-(a.alignment?.length||0)||b.circuitPriority-a.circuitPriority||b.score-a.score||Number(options.recent?.has(a.q.id)||0)-Number(options.recent?.has(b.q.id)||0)||String(a.q.id).localeCompare(String(b.q.id))).filter(r=>{
+    return result.sort((a,b)=>Number(a.probe)-Number(b.probe)||(b.alignment?.length||0)-(a.alignment?.length||0)||b.circuitPriority-a.circuitPriority||b.score-a.score||Number(options.recent?.has(a.q.id)||0)-Number(options.recent?.has(b.q.id)||0)||String(a.q.id).localeCompare(String(b.q.id))).filter(r=>{
         const key=stemKey(r.q.stem);
         if(r.q.images?.length||!key)return true;
         if(seen.has(key))return false;
@@ -452,6 +473,6 @@ async function rankAsync(workspace,questions,query,options={},signal,onProgress)
     }
     return step.value;
 }
-root.PracticeMatch={rank,rankAsync,units,split,contentKey,matchingKey,clean,assessmentsFor,hasTaskEvidence,hasConcepts};
+root.PracticeMatch={rank,rankAsync,units,split,contentKey,matchingKey,focuses,clean,assessmentsFor,hasTaskEvidence,hasConcepts};
 if(typeof module!=='undefined')module.exports=root.PracticeMatch;
 })(typeof window==='undefined'?globalThis:window);

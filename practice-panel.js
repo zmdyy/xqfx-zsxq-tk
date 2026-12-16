@@ -124,16 +124,28 @@ async function show(host,query,bank,scope={}){
     const more=button('换一批',()=>{const skipped=related?excludedRelated:excluded;for(const row of shown)skipped.add(row.q.id);void refresh();});
     const relatedToggle=button('查看同知识点题',()=>{related=!related;void refresh();});
     relatedToggle.hidden=true;head.append(more,relatedToggle);
-    if(precision){
+    if(precision&&!scope.grouped){
         const open=button('精准布置篮',()=>precision.open());open.dataset.precisionOpen='';open.onclick=null;head.append(open);precision.updateBadges();
-    }else if(!bank.add){
+    }else if(!precision&&!bank.add){
         const link=el('a','试题篮'),url=new URL('question-bank/index.html',location.href);
         url.searchParams.set('workspace',bank.id||'legacy-archive');
         if(scope.workspace)url.searchParams.set('scoreWorkspace',scope.workspace);
         if(scope.batchId)url.searchParams.set('scoreBatch',scope.batchId);
         link.href=url.href;link.target='_blank';link.rel='noopener';head.append(link);
     }
-    setup(head,bank,()=>{localResults.clear();related=false;return refresh();});life.signal.addEventListener('abort',()=>request?.abort());
+    if(!scope.grouped)setup(head,bank,()=>{localResults.clear();related=false;return refresh();});
+    life.signal.addEventListener('abort',()=>request?.abort());
+    function offerText(){
+        const field=el('textarea');field.rows=2;field.placeholder='粘贴本题题干或输入具体考法';
+        field.setAttribute('aria-label',scope.label+' · 补充原题');
+        const retry=button('本地检索',()=>{
+            const text=field.value.trim();
+            if(!text)return field.focus();
+            query.stem=text;query.units=[{stem:text,label:'',tags:[]}];query.assessmentsByUnit=[[]];
+            localResults.clear();related=false;excluded.clear();void refresh(true);
+        });
+        const block=el('div',null,'practice-bar');block.append(field,retry);list.append(block);
+    }
     function render(rows){
         for(const row of rows){
             const {q,target,matched,reason,alignment,transfer}=row;
@@ -166,6 +178,7 @@ async function show(host,query,bank,scope={}){
         const empty=related?'暂无同知识点题':source==='ai'?'暂无合适题':hasEvidence?'暂无同考法题':'原题缺少可用文字或考法标注';
         list.replaceChildren();render(shown);
         status.textContent=shown.length?caption:related?empty:caption+' · '+empty;
+        if(!shown.length&&!hasEvidence&&!related&&query.loadImages)offerText();
         if(shown.length)delete status.dataset.empty;
         else status.dataset.empty='true';
         relatedToggle.textContent=related?'返回同考法推荐':'查看同知识点题';
@@ -173,7 +186,7 @@ async function show(host,query,bank,scope={}){
         more.disabled=!shown.length||available.length<=shown.length;
         if(skipped.size&&more.disabled)list.append(button('查看首批',()=>{skipped.clear();void refresh();}));
     }
-    async function refresh(){
+    async function refresh(forceLocal=false){
         const skipped=related?excludedRelated:excluded;
         const cached=localResults.get(related);
         if(cached){display(cached,skipped);return;}
@@ -187,7 +200,7 @@ async function show(host,query,bank,scope={}){
         status.textContent='';list.setAttribute('aria-busy','true');
         feedback.update('正在读取题库信息…');list.before(feedback.node);
         try{
-            const mode=localStorage.getItem(modeKey)||'local',notes=await api.profiles(bank).catch(()=>new Map());
+            const mode=forceLocal?'local':localStorage.getItem(modeKey)||'local',notes=scope.profiles||await api.profiles(bank).catch(()=>new Map());
             if(!alive())return;
             const options={annotations:notes,recent:recentIds(bank.events,scope)};
             let target=query;
@@ -196,6 +209,17 @@ async function show(host,query,bank,scope={}){
                 target={...query,units:query.units?query.units.map(unit=>units.find(entry=>entry.partId===unit.partId)||unit):units};
             }
             let rows,selected,caption='本地推荐',source='local';
+            let reused=false;
+            if(isLocal(mode)&&query.loadImages&&!match.hasTaskEvidence(target)){
+                // Only read previously identified tasks for the exact same text and images.
+                // No connection, key lookup or automatic API request in local modes.
+                try{
+                    query.images??=await query.loadImages();
+                    const units=await api.targetUnits(bank,{...target,images:query.images},notes,api.config(),signal,{cacheOnly:true});
+                    if(units&&alive()){target={...target,units};reused=true;}
+                }catch{}
+                if(!alive())return;
+            }
             if(!related&&!isLocal(mode))try{
                 feedback.update('AI 正在分析原题…');
                 const cfg=await api.sessionConfig();
@@ -203,10 +227,14 @@ async function show(host,query,bank,scope={}){
                 if(!query.stem&&!query.images?.length&&!query.units?.some(u=>u.stem||u.task))throw Error('缺少原题文字或已确认题图');
                 const input={...target,images:query.images};
                 const units=await api.targetUnits(bank,input,notes,cfg,signal),enriched={...input,units};
+                target=enriched;
                 const exclude=new Set([...excludedBasket().map(id=>id.split('::')[0]),...skipped]);
                 rows=await rank(enriched,{...options,exclude,broad:true});
                 feedback.update('AI 正在从候选中筛选练习…');
                 selected=await api.select(bank,enriched,rows,cfg,signal);caption='AI 推荐';source='ai';
+                if(scope.grouped&&!selected.length){
+                    selected=undefined;source='local';caption='AI 未选中 · 本地备选';
+                }
             }catch(e){if(!alive())return;caption='本地推荐 · '+e.message;}
             const hasEvidence=match.hasTaskEvidence(target);
             if(!selected&&isLocal(mode)&&root.LocalPractice&&(related||hasEvidence)){
@@ -217,7 +245,7 @@ async function show(host,query,bank,scope={}){
                         });
                     rows=matches;
                     if(stats.fallback)caption='语义模型不可用 · 已用本地快速';
-                    else if(stats.semantic)caption='本地语义 · BGE';
+                    else if(stats.semantic)caption=rows[0]?.probe?'BGE 语义相近 · 请核对考法':'本地语义 · BGE';
                     else if(rows.length)caption='本地快速';
                 }catch(e){
                     if(!alive())return;
@@ -226,6 +254,7 @@ async function show(host,query,bank,scope={}){
             }else if(!selected)rows=related||hasEvidence?await rank(target,{...options,related}):[];
             if(!alive())return;
             if(related)caption='同知识点题';
+            if(reused)caption+=' · 复用已识别考点';
             const result={rows,selected,caption,source,hasEvidence,hasConcepts:source==='local'&&match.hasConcepts(target)};
             if(source==='local')localResults.set(related,result);
             display(result,skipped);
@@ -260,6 +289,89 @@ function showExamOriginal(host,item,query,feedback){
     void load();
     return results;
 }
+function splitExamText(text,number){
+    // Some PDF parsers join consecutive numbered questions on one line.
+    const value=String(text||'');
+    const marks=[...value.matchAll(/(?:^|[\n。！？]|\s)(?:[#*]+\s*)?(?:第\s*)?(\d{1,3})\s*(?:题|[.．、](?!\d))(?=\s*(?:[（(]\s*\d+\s*分|[\u3400-\u9fff]))/g)];
+    const at=marks.findIndex(m=>Number(m[1])===Number(number));
+    if(at<0)return marks.length?'':value;
+    return value.slice(marks[at].index,marks[at+1]?.index).trim();
+}
+async function examQuery(batch,item,key,major,majors,original,exact,minors,context){
+    const grouped=majors.length>1;
+    const ref=grouped?{...item,paperMajor:String(major)}:item;
+    const question=grouped?String(major):key;
+    const labels=grouped?[question]:item.recommendationItemNames?.length?item.recommendationItemNames:[key];
+    const tags=labels.flatMap(value=>root.AiPracticeUI?.helpers.tags(batch,item.subjectName,value)||[]);
+    let stem=original.text||(!grouped&&item.stemMarkdown)||'';
+    if(grouped)stem=splitExamText(stem,major);
+    const hasText=text=>/[\u3400-\u9fff]{2}/.test(match.clean(text).replace(/\s/g,'').replace(/如图所示|如图|见图/g,''));
+    if(!hasText(stem)&&major){
+        for(const pdf of batch.uploadedPdfs||[]){
+            if(!pdf.markdown||original.fileName&&pdf.fileName!==original.fileName||
+               pdf.detectedSubject&&!pdfSubjectMatches(pdf.detectedSubject,item.subjectName))continue;
+            const recovered=root.AiPracticeRules?.recovery(pdf.markdown,major);
+            if(hasText(recovered)){stem=splitExamText(recovered,major);break;}
+        }
+        if(!hasText(stem)&&root.notebookReviewedText){
+            try{
+                const recovered=await root.notebookReviewedText(ref);
+                if(hasText(recovered))stem=grouped?splitExamText(recovered,major):recovered;
+            }catch(error){console.warn('原题文字层无法读取',error.message);}
+        }
+    }
+    const parts=match.split(stem).filter((part,i)=>!exact||minors.has(i+1));
+    const record=batch.notebookCropReviews?.[JSON.stringify([item.subjectName,String(major)])];
+    let imageLoad;
+    const query={stem,source:original.fileName||record?.fileName||item.sourceFileName,sourceNo:major||context.questionNo,sourceNos:majors,
+        loadImages:()=>imageLoad??=Promise.resolve().then(async()=>root.notebookReviewStatus?.(ref)?await root.notebookReviewedSnapshots(ref)||[]:[])
+            .catch(error=>{imageLoad=null;throw error;})};
+    const conceptIds=grouped?tags.map(t=>t.conceptId):context.targets.map(t=>t.conceptId);
+    if(parts.length)query.units=parts.map(p=>{
+        const tag=tags.find(tag=>tag.part===p.label);
+        return {stem:p.stem,context:p.sharedContext,label:p.label,tags:tag?.conceptId?[tag.conceptId]:conceptIds,task:tag?.taskContext?.task||''};
+    });
+    else{
+        const focus=exact?labels.map(value=>extractQuestionTextFromPdf(batch,item.subjectName,value)).filter(Boolean).join('\n'):stem;
+        query.units=(tags.length?tags:[{}]).map(tag=>({label:tag.part||'',stem:focus||tag.taskContext?.task||'',context:exact?stem:'',
+            task:tag.taskContext?.task||'',tags:[tag.conceptId,...conceptIds].filter(Boolean)}));
+    }
+    query.assessmentsByUnit=query.units.map(unit=>{
+        const scoped=tags.filter(tag=>tag.part===unit.label);
+        return (scoped.length?scoped:query.units.length===1?tags:[]).flatMap(tag=>tag.assessmentIds||[]);
+    });
+    return query;
+}
+async function showGroup(host,queries,bank,scope){
+    const frame=el('section',null,'practice-panel'),head=el('div',null,'practice-bar'),grid=el('div',null,'practice-by-major');
+    frame.append(head,grid);host.replaceChildren(frame);
+    head.append(el('strong',scope.label),el('span','合并计分 · 按原题分别推荐'));
+    if(scope.precision&&root.PrecisionPractice){
+        const open=el('button','精准布置篮');open.dataset.precisionOpen='';head.append(open);root.PrecisionPractice.updateBadges();
+    }
+    let current;
+    const run=async()=>{
+        current?.abort();
+        const life=current=new AbortController();
+        const holders=queries.map(q=>{
+            const box=el('div','第'+q.sourceNo+'题 · 等待检索');
+            box.dataset.paperMajor=q.sourceNo;return box;
+        });
+        grid.replaceChildren(...holders);
+        // Sequential requests share the bank index and cannot saturate the API.
+        const profiles=await api.profiles(bank).catch(()=>new Map());
+        for(const [i,q]of queries.entries()){
+            if(life.signal.aborted||!host.isConnected)return;
+            try{
+                await show(holders[i],q,bank,{...scope,life,profiles,grouped:true,feedback:null,label:'第'+q.sourceNo+'题'});
+            }catch(error){if(!life.signal.aborted)holders[i].textContent='第'+q.sourceNo+'题 · '+error.message;}
+        }
+    };
+    scope.life.signal.addEventListener('abort',()=>current?.abort(),{once:true});
+    const settings=setup(head,bank,run);
+    settings.append(el('small','选择 API 时，各题会分别请求，可能按题计费。'));
+    await run();
+}
 async function fromExam(host,item,people=[],group='',{originalFirst=false,trigger,precision=false,getPeople}={}){
     host._practice?.abort();
     const life=new AbortController();host._practice=life;
@@ -280,36 +392,24 @@ async function fromExam(host,item,people=[],group='',{originalFirst=false,trigge
         const exact=!context.sharedScore&&!item.sharedScore&&refs.every(ref=>ref.isSubQuestion);
         const majors=root.ScoreUnitRelations?.targets(batch,item.subjectName,key)||[],keys=majors.length>1?majors:[key];
         const originals=keys.map(value=>extractCompleteQuestionTextFromPdf(batch,item.subjectName,value));
-        const stem=originals.map(row=>row.text).filter(Boolean).join('\n\n')||item.stemMarkdown||'';
-        const tags=selected.flatMap(value=>root.AiPracticeUI?.helpers.tags(batch,item.subjectName,value)||[]);
-        const parts=keys.length>1?originals.flatMap((row,i)=>{
-            const units=match.split(row.text);
-            return units.length?units.map(part=>({...part,label:keys[i]+part.label})):row.text?[{stem:row.text,label:keys[i]+'题'}]:[];
-        }):match.split(stem).filter((part,i)=>!exact||minors.has(i+1));
-        let imageLoad;
-        const query={stem,source:originals.find(row=>row.fileName)?.fileName||item.sourceFileName,sourceNo:context.questionNo,sourceNos:majors,
-            loadImages:()=>imageLoad??=Promise.resolve().then(async()=>root.notebookReviewStatus?.(item)?await root.notebookReviewedSnapshots(item)||[]:[])
-                .catch(error=>{imageLoad=null;throw error;})};
-        const conceptIds=context.targets.map(t=>t.conceptId);
-        if(parts.length)query.units=parts.map(p=>{
-            const tag=tags.find(tag=>tag.part===p.label);
-            return {stem:p.stem,context:p.sharedContext,label:p.label,tags:tag?.conceptId?[tag.conceptId]:conceptIds,task:tag?.taskContext?.task||''};
-        });
-        else{
-            const focus=exact?selected.map(value=>extractQuestionTextFromPdf(batch,item.subjectName,value)).filter(Boolean).join('\n'):stem;
-            query.units=(tags.length?tags:[{}]).map(tag=>({label:tag.part||'',stem:focus||tag.taskContext?.task||'',context:exact?stem:'',
-                task:tag.taskContext?.task||'',tags:[tag.conceptId,...conceptIds].filter(Boolean)}));
+        const queries=[];
+        for(const [i,original]of originals.entries()){
+            if(!alive())return;
+            queries.push(await examQuery(batch,item,key,majors[i],majors,original,exact,minors,context));
         }
-        query.assessmentsByUnit=query.units.map(unit=>{
-            const scoped=tags.filter(tag=>tag.part===unit.label);
-            return (scoped.length?scoped:query.units.length===1?tags:[]).flatMap(tag=>tag.assessmentIds||[]);
-        });
+        if(!alive())return;
+        const query=queries.length===1?queries[0]:{
+            stem:queries.map(q=>q.stem).filter(Boolean).join('\n\n'),sourceNos:majors,
+            loadImages:async()=>root.notebookReviewStatus?.(item)?await root.notebookReviewedSnapshots(item)||[]:[]
+        };
         feedback.update('正在读取题库…');
         if(originalFirst)results=showExamOriginal(host,item,query,feedback);
         const bank=await root.PhysicsBankWorkspace.readForPractice();
         if(!alive())return;
-        await show(results,query,bank,{people,workspace:root.AppCore?.storage.workspaceId?.(),batchId:item.batchId,originalShown:originalFirst,life,feedback,precision,getPeople,batchLabel:batch.label,subject:item.subjectName,itemName:item.itemName,groupLabel:group,
-            label:[originalFirst?'推荐练习':'',batch.label,item.itemName,group,people.length===1?people[0].name:people.length?people.length+'人':''].filter(Boolean).join(' · ')});
+        const scope={people,workspace:root.AppCore?.storage.workspaceId?.(),batchId:item.batchId,originalShown:originalFirst,life,feedback,precision,getPeople,batchLabel:batch.label,subject:item.subjectName,itemName:item.itemName,groupLabel:group,
+            label:[originalFirst?'推荐练习':'',batch.label,item.itemName,group,people.length===1?people[0].name:people.length?people.length+'人':''].filter(Boolean).join(' · ')};
+        if(queries.length>1)await showGroup(results,queries,bank,scope);
+        else await show(results,query,bank,scope);
     }catch(e){if(alive())results.textContent=e.message;}
     finally{
         if(!life.signal.aborted)release();

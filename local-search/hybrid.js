@@ -40,7 +40,7 @@ function method(unit){
 }
 function fields(q,notes){
  const units=q.units||M.units(q,notes);
- const methods=unique(units.map(method));
+ const methods=unique([...units.map(method),...units.flatMap(M.focuses)]);
  const tags=unique(units.flatMap(u=>u.tags||[]).concat(q.concept_ids||[])).map(id=>root.PhysicsConceptAssessment?.resolve(id)||id);
  const focus=units.map(u=>clean(u.stem+' '+(u.task||'')).slice(-180)).join(' ');
  const stem=clean(units.map(u=>(u.context||'')+' '+u.stem).join(' '));
@@ -187,9 +187,11 @@ async function recommend(key,questions,query,options={},signal,progress){
   if(pool)for(const id of pool)ids.add(id);
  }
  const all=[...live.values()],shortlist=all.length<=450||related||!ids.size?all:[...ids].map(id=>live.get(id)).filter(Boolean);
- const rank=pool=>M.rankAsync(key,pool,query,{...options,live,method:related?null:method},signal,progress);
+ // Allow semantic comparison before throwing away all short, differently worded questions.
+ const probeIds=semantic&&!related?new Set(hits.slice(0,64).map(h=>h.id)):null;
+ const rank=pool=>M.rankAsync(key,pool,query,{...options,live,probeIds,method:related?null:method},signal,progress);
  let rows=await rank(shortlist);stats.scanned=shortlist.length;
- if(rows.length<3&&shortlist.length<all.length&&(!target.methods.length||!rows.length)){rows=await rank(all);stats.scanned=all.length;}
+ if((!rows[2]||rows[2].probe)&&shortlist.length<all.length&&(!target.methods.length||!rows.length||rows[0].probe)){rows=await rank(all);stats.scanned=all.length;}
  abort(signal);
  const scores=new Map();
  if(semantic&&rows.length){
@@ -201,6 +203,11 @@ async function recommend(key,questions,query,options={},signal,progress){
    stats.semantic=true;
   }catch(e){abort(signal);stats.fallback=true;console.warn('本地语义模型不可用',e.message);}
  }
+ // Unconfirmed semantic matches only fill an otherwise empty list. Never
+ // present them as verified same-method exercises, or use them on model failure.
+ const strict=rows.filter(r=>!r.probe);
+ if(strict.length)rows=strict;
+ else rows=rows.filter(r=>scores.get(r.q.id)>=.68);
  const ordered=new Map([...scores].sort((a,b)=>b[1]-a[1]).map(([id],i)=>[id,i+1]));
  const preferenceKey='local-practice:rank:v1:'+JSON.stringify([key,group.match(/^[ABC]\+?$/)?.[0]||'all']);
  const w=weights(preferenceKey);
