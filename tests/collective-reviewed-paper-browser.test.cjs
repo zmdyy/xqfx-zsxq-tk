@@ -93,7 +93,11 @@ const server=http.createServer((req,res)=>{
   assert.ok(await modal.locator('[data-ai-start]').isVisible());
   const roster=modal.locator('.diagnosis-detail-table tbody');
   assert.equal(await roster.getByRole('row').count(),4);
-  assert.equal(await roster.locator('input:checked').count(),2);
+  assert.equal(await roster.locator('input:checked').count(),3);
+  await modal.getByRole('button',{name:'全选',exact:true}).click();
+  assert.equal(await roster.locator('input:checked').count(),4);
+  await modal.getByRole('button',{name:'取消全选',exact:true}).click();
+  assert.equal(await roster.locator('input:checked').count(),0);
   assert.deepEqual(await roster.locator('td strong').allTextContents(),['样本甲','其他组学生']);
   assert.ok(await modal.getByText('低于阈值 3 / 3（有有效得分）').isVisible());
   await open('14(1-3)','物理','now',true,true);
@@ -142,7 +146,7 @@ const server=http.createServer((req,res)=>{
   await images.first().waitFor();
   assert.deepEqual(await images.first().evaluate(img=>window.colorOf(img)),[0,0,255]);
   assert.equal(await roster.getByRole('row').count(),4);
-  assert.equal(await roster.locator('input:checked').count(),0);
+  assert.equal(await roster.locator('input:checked').count(),3);
   assert.equal(await roster.locator('td strong').count(),0);
   await open('8、9题');
   await modal.getByText('原卷切题（2 段）').waitFor();
@@ -159,6 +163,24 @@ const server=http.createServer((req,res)=>{
   assert.ok(missing.roster.y>=missing.paper.y+missing.paper.height);
   assert.equal(await layout.evaluate(el=>getComputedStyle(el).display),'block');
   assert.ok(await modal.getByText('样本甲').isVisible());
+
+  // The statistics shortcut must preserve class scope and use the same reviewed crop.
+  await page.evaluate(()=>{
+   const h='物理_14(1-3)（2分）',a=h+'_答案';
+   DataPool.currentBatchId='now';
+   const fd={headers:['姓名','班级',h,a],fullScoreMap:{[h]:2},nameField:'姓名',classField:'班级',
+    data:[{姓名:'低分样本',班级:'04班',[h]:0,[a]:'B'},{姓名:'满分样本',班级:'04班',[h]:2,[a]:'A'}]};
+   const oldData=getCollectiveFilteredData,oldSubject=getSelectedSubject;
+   try{
+    getCollectiveFilteredData=()=>fd;getSelectedSubject=()=>'物理';
+    showQuestionLowStudents('物理14(1-3)');
+   }finally{getCollectiveFilteredData=oldData;getSelectedSubject=oldSubject;}
+  });
+  await images.first().waitFor({timeout:5000});
+  assert.deepEqual(await images.first().evaluate(img=>window.colorOf(img)),[255,0,0]);
+  assert.equal(await roster.locator('input:checked').count(),1);
+  assert.equal(await roster.locator('input:checked').first().getAttribute('data-ai-student'),'0');
+  assert.equal(await rosterPane.getByText('学生答案').count(),1);
 
   // A render finishing after another cell opens must never replace the newly opened question.
   await page.evaluate(()=>{

@@ -202,7 +202,7 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
  assert.deepEqual(sizes,[[2160000,810000],[456000,1368000],[3048000,1143000]],
   'wide and tall automatic images shrink proportionally while a manually set 320 px remains honored');
  const many=await exportCase(['MANY'],'single','overflow-single');assert.equal(many.overflow,'yes');assert.deepEqual([...many.xml.matchAll(/续页题干(\d{3})/g)].map(m=>m[1]),Array.from({length:75},(_,i)=>String(i).padStart(3,'0')));assert.deepEqual([...many.xml.matchAll(/续页答案(\d{3})/g)].map(m=>m[1]),Array.from({length:65},(_,i)=>String(i).padStart(3,'0')));
- const huge=await exportCase(['HUGE'],'double','oversized-table');assert.equal(huge.overflow,'yes');assert.equal((huge.xml.match(/<w:cantSplit\/>/g)||[]).length,73,'66 data rows, 5 feedback rows and 2 feedback keep containers are unsplittable');
+ const huge=await exportCase(['HUGE'],'double','oversized-table');assert.equal(huge.overflow,'yes');assert.equal((huge.xml.match(/<w:cantSplit\/>/g)||[]).length,70,'66 data rows, 2 compact feedback rows and 2 feedback keep containers are unsplittable');
  const fifth=await exportCase(['TABLE','COMPACT','OPTIONS','FLOW','FIFTH'],'double','fifth-picture');
  const rels=await fifth.zip.file('word/_rels/document.xml.rels').async('string');
  const pngHeader=Buffer.from('89504e470d0a1a0a','hex');

@@ -1248,7 +1248,7 @@ $('savedBasketList').addEventListener('click',e=>{
 });
 $('clearBasketBtn').onclick=()=>{state.basket=[];invalidateWordDownload();renderBasket()};
 $('previewBtn').onclick=showPreview;$('wordBtn').onclick=exportWord;$('previewExportBtn').onclick=exportWord;$('previewCloseBtn').onclick=()=>$('previewDialog').close();$('assignBtn').onclick=assignBasket;
- for(const id of ['layout','answerMode','feedback','answerText','answerSolution','answerKnowledge','answerAnalysis','answerExplanation']){
+ for(const id of ['layout','wordFlow','answerMode','feedback','answerText','answerSolution','answerKnowledge','answerAnalysis','answerExplanation']){
    $(id).addEventListener('change',()=>{
      invalidateWordDownload();
      const hint=$('layoutDecision');
@@ -1564,154 +1564,21 @@ answer:p?(p.answer||'该小问答案尚未单独审核'):q.answer||'答案暂缺
 images:imgs.map(m=>m.src),imageDetails:imgs,optionImageIndexes:p?.optionImageIndexes||q.optionImageIndexes,
 answerImages:ansImgs.map(m=>m.src),answerImageDetails:ansImgs}
 }
-function autoLayout(){return $('layout').value==='auto'?'single':$('layout').value}
-function feedbackHtml(){return $('feedback').checked?'<table class="feedback"><tr><th colspan="2">完成后勾选（不影响评分）</th></tr><tr><td>完成：□ 独立　□ 某一步卡住　□ 需要提示</td><td>针对性：□ 正好　□ 部分相关　□ 不适合</td></tr><tr><td colspan="2">困难：□ 题图理解　□ 规律记忆　□ 步骤衔接　□ 作图表达　□ 其他：________</td></tr></table>':''}
-function paperImages(imgs){return imgs.length?'<div class="images">'+imgs.map(s=>'<img alt="题目插图" src="'+esc(s)+'">').join('')+'</div>':''}
-const PAPER_STYLE=window.PhysicsPaperLayout?.style||'';
-function answerSections(){return [['answerKnowledge','知识点'],['answerAnalysis','分析'],['answerExplanation','解析']].filter(([id])=>$(id)?.checked).map(([,label])=>label)}
-function answerCoreSections(){return [['answerText','答案'],['answerSolution','解答']].filter(([id])=>$(id)?.checked!==false).map(([,label])=>label)}
-function renderPaperQuestions(blocks,layout){
- return '<div class="questions '+layout+'"><div class="paper-column">'+blocks.flat().map(b=>window.PhysicsPaperLayout.renderBlock(b,window.PhysicsMathContent)).join('')+'</div>'+(layout==='double'?'<div class="paper-column"></div>':'')+'</div>';
+// Both baskets use the same A4 layout engine. Keep creation lazy for non-print views.
+let paperPreview;
+function getPaperPreview(){
+ return paperPreview??=window.PhysicsPaperLayout.createPreview({window,$,state,today,tell,
+  getItems:()=>state.basket.map(printable).filter(Boolean),
+  getStudent:()=>window.StudentPracticeExport?.getSelection?.()});
 }
-function buildPages(forcedLayout,compactFigures=false){
- let items=state.basket.map(printable).filter(Boolean);
- if(!items.length)throw Error('请先添加题目到试题篮');
- if(items.some(x=>!x.stem.trim()))throw Error('有题目正文为空，请先审核');
- const layout=forcedLayout||autoLayout(),title='物理精准练习 · '+today();
- const PL=window.PhysicsPaperLayout;if(!PL)throw Error('打印排版模块未加载，请刷新页面');
- const paperOptions={layout,compactFigures,answerSections:answerSections(),answerCoreSections:answerCoreSections()};
- const paperBlocks={front:items.map((item,i)=>PL.itemBlocks(item,i+1,false,paperOptions)),back:items.map((item,i)=>PL.itemBlocks(item,i+1,true,paperOptions))};
- const student=window.StudentPracticeExport?.getSelection?.();
- const meta=student?'班级：'+esc(student.className||'未设置')+'　姓名：'+esc(student.name):'班级：________　姓名：________';
- const front='<div class="sheet" id="frontSheet" data-side="front"><h2>'+title+'</h2><div class="meta">'+meta+'</div><p class="page-warning" hidden></p>'
-   +renderPaperQuestions(paperBlocks.front,layout)+'<div class="feedback-slot">'+feedbackHtml()+'</div>'
-   +'<div class="foot"><span>请独立完成后核对答案</span><span class="page-label">题目 1/1 · 1/2</span></div></div>';
- const back='<div class="sheet" id="backSheet" data-side="back"><h2>参考答案 · 自我核对</h2><div class="meta">与题目页题号对应'
-   +($('answerMode').value==='separate'?' · 此页可单独打印':' · 默认双面打印')
-   +'</div><p class="page-warning" hidden></p>'+renderPaperQuestions(paperBlocks.back,layout)
-   +'<div class="feedback-slot"><table class="feedback"><tr><td>核对后：□ 能独立重做　□ 看懂但仍有困难　□ 还需要教师讲解</td></tr></table></div>'
-   +'<div class="foot"><span>建议用新情境验证是否掌握</span><span class="page-label">答案 1/1 · 2/2</span></div></div>';
- return {front,back,layout,items,compactFigures,paperBlocks};
-}
-function printDocHtml(p){return '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><style>'+PAPER_STYLE+'</style></head><body>'+(p.pagedHtml||p.front+p.back)+'</body></html>'}
-function drawPreview(p){
- state.preview=p;
- p.pagination=null;
- const convert=x=>x.replace('class="sheet"','class="paper sheet"');
- $('printPreview').innerHTML='<style>'+PAPER_STYLE+'</style>'
-   +convert(p.front).replace('id="frontSheet"','id="previewFront"')
-   +convert(p.back).replace('id="backSheet"','id="previewBack"');
-}
-async function waitForPreviewMedia(){
- await Promise.allSettled([...Array.from($('printPreview').querySelectorAll('img')).map(img=>img.decode?.()),document.fonts?.ready]);
- if(typeof requestAnimationFrame==='function')await new Promise(resolve=>requestAnimationFrame(()=>resolve()));
-}
-async function preparePreview(p){
- drawPreview(p);
- await waitForPreviewMedia();
- if(state.preview!==p)return null;
- const host=$('printPreview'),layout=window.PhysicsPaperLayout;
- layout?.sizePreviewPictures(host,p.layout,p.compactFigures);
- p.pagination=layout?.paginate(host);
- if(p.pagination)p.pagedHtml=Array.from(host.querySelectorAll('.sheet')).map(s=>s.outerHTML).join('');
- return inspectPageFit();
-}
-function inspectPageFit(){
- if(state.preview?.pagination){
-  const p=state.preview.pagination,issues=[];if(p.frontPages>1)issues.push('题目页');if(p.backPages>1)issues.push('答案页');
-  const invalid=Array.from($('printPreview').querySelectorAll('img')).some(img=>img.complete&&img.naturalWidth===0),wide=Array.from($('printPreview').querySelectorAll('.paper-block')).some(b=>b.scrollWidth>b.clientWidth+3);
-  if(p.oversize||invalid||wide)issues.push('不可拆分内容或图片');return {fits:issues.length===0,issues,score:Math.max(0,p.frontPages+p.backPages-2)*10000+p.oversize*50000+(invalid?100000:0)+(wide?50000:0),...p};
- }
- const issues=[],scores=[];
- for(const [i,id] of ['previewFront','previewBack'].entries()){
-   const sheet=$(id),label=i===0?'正面':'背面';
-   if(!sheet){issues.push(label);scores.push(9999);continue}
-   const sheetRect=sheet.getBoundingClientRect(),foot=sheet.querySelector('.foot'),footRect=foot?.getBoundingClientRect();
-   if(!footRect||!sheetRect.height){issues.push(label);scores.push(9999);continue}
-   // 预留安全空间，避免 Word 与浏览器字体度量略有差别时分页。
-   const safeBottom=footRect.top-25;
-   const content=Array.from(sheet.querySelectorAll('.questions,.paper-column,.question,.answer,.feedback'));
-   let overflow=0;
-   const maxRight=sheetRect.right-42;
-   for(const el of content){
-     const rect=el.getBoundingClientRect();
-     overflow=Math.max(overflow,rect.bottom-safeBottom);
-     if(rect.right>maxRight+3)overflow=Math.max(overflow,rect.right-maxRight);
-     if(el.classList.contains('questions')&&el.scrollWidth>el.clientWidth+3){
-       overflow=Math.max(overflow,el.scrollWidth-el.clientWidth);
-     }
-   }
-   const images=Array.from(sheet.querySelectorAll('img'));
-   if(images.some(img=>img.complete&&img.naturalWidth===0))overflow=Math.max(overflow,1000);
-   scores.push(Math.max(0,overflow));
-   if(overflow>1)issues.push(label);
- }
- return {fits:issues.length===0,issues,score:scores.reduce((a,b)=>a+b,0)};
-}
-function checkPageOverflow(probe,layout,autoSwitched){
- const result=probe||inspectPageFit();
- const lowImages=Array.from($('printPreview').querySelectorAll('img'))
-   .filter(img=>img.naturalWidth>0&&img.naturalWidth<300).length;
- const layoutLabel=layout==='double'?'双栏':'单栏';
- const pageCount=result.frontPages?'题目 '+result.frontPages+' 页，答案 '+result.backPages+' 页':'';
- let message=result.frontPages?pageCount+'，采用'+layoutLabel+'。'+(result.frontPages+result.backPages>2?'超出的内容已完整续页显示。':'')+(result.oversize?'有不可拆分内容超过一页高度，已完整显示，请检查打印效果。':'')+(result.issues.includes('不可拆分内容或图片')&&!result.oversize?'请检查图片加载与内容宽度。':''):result.fits?'A4正反面已检查，采用'+layoutLabel+'。':
-   result.issues.join('、')+'排版超出A4正反面，仍可导出 Word；导出后请检查打印效果。';
- if(result.frontPages&&!result.fits)message+='仍可导出 Word；导出后请检查打印效果。';
- if(state.preview?.compactFigures)message+=' 已适度调整部分题图尺寸。';
- if(autoSwitched&&result.fits)message='已自动从单栏切换到双栏；'+message;
- if(lowImages)message+=' '+lowImages+'幅原图清晰度较低，建议检查印刷效果。';
- const review=[...new Set([...$('printPreview').querySelectorAll('[data-review-image]')].map(block=>block.dataset.question))];
- if(review.length)message+=' 第 '+review.join('、')+' 题有图片位置待核对，可在题目编辑器中指定位置。';
- $('previewStatus').textContent=message;
- $('previewStatus').dataset.overflow=result.fits?'no':'yes';
- const info=$('layoutDecision');
- if(info){
-   info.textContent=result.frontPages
-    ?(($('layout').value==='auto'?'自动排版：'+(autoSwitched?'已切换为':'采用'):'手动选择：')+layoutLabel+'，'+pageCount+'。'+(!result.fits?'已显示全部内容，请检查打印效果。':''))
-    :$('layout').value==='auto'
-    ?(result.fits?(autoSwitched?'自动排版：单栏超出A4，已切换为双栏（正反面均通过检查）。':'自动排版：单栏可容纳正反面内容。'):'自动排版：单栏与双栏均超出A4，仍可导出 Word。')
-    :('手动选择：'+layoutLabel+(result.fits?'，正反面已通过浏览器预览检查。':'，内容超出A4，仍可导出 Word。'));
-   info.classList.toggle('warning',!result.fits);
- }
- return result.fits;
-}
-async function showPreview(){
- clearPreview();
- try{
-   $('previewStatus').textContent='正在依据A4尺寸检查版式…';
-   $('previewStatus').dataset.overflow='yes';
-   if(!$('previewDialog').open)$('previewDialog').showModal();
-   const chosen=$('layout').value;
-   let p=buildPages(chosen==='auto'?'single':chosen);
-   let fit=await preparePreview(p);
-   if(!fit||state.preview!==p)return null;
-   if(chosen==='auto'){
-     let best={p,fit};
-     const test=async (layout,compactFigures=false)=>{
-       const candidate=buildPages(layout,compactFigures);
-       const result=await preparePreview(candidate);
-       if(!result||state.preview!==candidate)return false;
-       const betterScore=result.score<best.fit.score||
-         (result.score===best.fit.score&&(result.breaks||0)<(best.fit.breaks||0));
-       if(result.fits===best.fit.fits?betterScore:result.fits)best={p:candidate,fit:result};
-       return true;
-     };
-     if(!await test('double'))return null;
-     if((!best.fit.fits||best.fit.breaks>0)&&p.items.some(item=>item.images.length||item.answerImages.length)){
-       if(!await test('single',true)||!await test('double',true))return null;
-     }
-     ({p,fit}=best);
-     if(state.preview!==p&&(!await preparePreview(p)||state.preview!==p))return null;
-   }
-   checkPageOverflow(fit,p.layout,chosen==='auto'&&p.layout==='double');
-   return p;
- }catch(e){
-   clearPreview();
-   $('previewStatus').textContent='预览失败：'+(e.message||e);
-   $('previewStatus').dataset.overflow='yes';
-   tell('预览失败：'+e.message,true);
-   return null;
- }
+function buildPages(...args){return getPaperPreview().buildPages(...args)}
+function showPreview(){return getPaperPreview().showPreview()}
+function inspectPageFit(){return getPaperPreview().inspectPageFit()}
+function clearPreview(){
+  state.preview=null;
+  const preview=$('printPreview'),layout=$('layoutDecision');
+  if(preview)preview.innerHTML='';
+  if(layout)layout.textContent='';
 }
 let wordDownloadUrl=null;
 let exportingWord=false;
@@ -1721,12 +1588,6 @@ function invalidateWordDownload(){
     const link=$(id);if(link){link.removeAttribute('href');link.style.display='none'}
   }
   clearPreview();
-}
-function clearPreview(){
-  state.preview=null;
-  const preview=$('printPreview'),layout=$('layoutDecision');
-  if(preview)preview.innerHTML='';
-  if(layout)layout.textContent='';
 }
 function safeFilePart(value){
   return String(value||'').trim().replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').replace(/\s+/g,'').replace(/[. ]+$/g,'').slice(0,50)||'unnamed';
@@ -1757,7 +1618,7 @@ async function exportWord(){
    const requested=$('layout').value;
    const candidate=buildPages(requested==='auto'&&state.preview?state.preview.layout:undefined,
      requested==='auto'&&state.preview?.compactFigures);
-   const outdated=!state.preview||state.preview.front!==candidate.front||state.preview.back!==candidate.back;
+   const outdated=!state.preview||state.preview.flow!==candidate.flow||state.preview.front!==candidate.front||state.preview.back!==candidate.back;
    if(outdated){
      const evaluated=await showPreview();
      if(!evaluated)throw Error('无法完成A4预览，请检查题目内容');
@@ -1781,8 +1642,9 @@ async function exportWord(){
      layout:p.layout,
      compactFigures:p.compactFigures,
      answerMode:$('answerMode').value,
-     answerSections:answerSections(),
-     answerCoreSections:answerCoreSections(),
+     flow:p.flow,
+     answerSections:getPaperPreview().answerSections(),
+     answerCoreSections:getPaperPreview().answerCoreSections(),
      paperBlocks:p.paperBlocks,
      feedback:$('feedback').checked
    });

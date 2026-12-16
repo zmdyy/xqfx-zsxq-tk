@@ -302,14 +302,18 @@ function sizePreviewPictures(host,layout,compactFigures){
   img.style.maxHeight='none';
  }
 }
+function columnFeedback(answer){
+ return answer?'核对后：□ 能重做　□ 有困难　□ 需讲解':
+  '完成后勾选：□ 独立　□ 需提示　□ 未完成\n针对性：□ 合适　□ 部分合适　□ 不适合\n卡点：□ 读图　□ 规律　□ 步骤　□ 表达';
+}
 function feedbackRows(answer=false){return answer?[['核对后：□ 能独立重做　□ 看懂但有困难　□ 需要教师讲解']]:[
  ['学生反馈表（完成后勾选，不影响评分）'],
  ['完成：□ 独立完成　□ 某一步卡住　□ 需要提示'],
  ['针对性：□ 正好练到　□ 部分相关　□ 不太适合'],
  ['困难：□ 题图　□ 规律　□ 步骤衔接　□ 作图表达　□ 其他：________']
 ];}
-const style=`.sheet,.sheet *{box-sizing:border-box}.paper.sheet,.sheet{background:white;color:#111;font:${settings.fontPt}pt "Microsoft YaHei",SimSun,sans-serif;width:${settings.widthMm}mm;height:${settings.heightMm}mm;padding:${settings.topMm}mm ${settings.sideMm}mm ${settings.bottomMm}mm;position:relative;display:flex;flex-direction:column;overflow:visible;flex-shrink:0;page-break-after:always}.sheet:last-child{page-break-after:auto}.sheet h2{text-align:center;font-size:17pt;margin:0 0 5mm}.sheet .meta{text-align:center;font-size:10pt;border-bottom:1px solid #888;padding-bottom:4mm;margin-bottom:5mm}.sheet .questions{display:grid;grid-template-columns:minmax(0,1fr);gap:${settings.gapMm}mm;flex:1 1 0;min-height:0;align-items:stretch}.sheet .questions.double{grid-template-columns:repeat(2,minmax(0,1fr))}.sheet .paper-column{display:flex;flex-direction:column;min-width:0;min-height:0}.sheet .paper-block{flex-shrink:0;min-width:0;break-inside:avoid;page-break-inside:avoid;margin:0 0 3mm;overflow-wrap:anywhere}.sheet .question-start:not(:first-child){margin-top:2mm}.sheet .question-end{margin-bottom:5mm}.sheet .paper-text{white-space:pre-wrap;line-height:1.58}.sheet .paper-text-options{display:grid;gap:2mm}.sheet .images{display:grid;justify-items:center;align-items:center;gap:2.5mm;margin:1.5mm 0}.sheet .images img{max-width:100%;max-height:67mm;width:auto;height:auto;object-fit:contain}.sheet .double .images img{max-height:49.5mm}.sheet .gallery{grid-template-columns:repeat(2,minmax(0,1fr))}.sheet .gallery img{max-height:48mm}.sheet .gallery img:last-child:nth-child(odd){grid-column:1/-1}.sheet .double .gallery img{max-height:42mm}.sheet .paper-picture-options{display:grid;grid-template-columns:minmax(0,1fr);gap:5mm}.sheet .paper-picture-options.paired{grid-template-columns:repeat(2,minmax(0,1fr))}.sheet .paper-picture-option{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:1.8mm;min-width:0}.sheet .paper-picture-label{white-space:nowrap}.sheet .paper-picture-option.captioned{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start}.sheet .captioned .paper-picture-label{white-space:pre-wrap;line-height:1.5}.sheet .paper-cell-images{display:grid;justify-items:center;gap:1.2mm;padding:.6mm 0}.sheet .paper-cell-images img{display:block;width:auto;height:auto;max-width:100%;max-height:42mm;object-fit:contain}.sheet .paper-picture-option img{display:block;width:auto;height:auto;max-width:100%;max-height:54mm;object-fit:contain}.sheet .paper-picture-options.paired img,.sheet .double .paper-picture-option img{max-height:46mm}.sheet .paper-data-table{border-collapse:collapse;width:100%;table-layout:fixed;line-height:1.5}.sheet .paper-data-table td,.sheet .paper-data-table th{border:1px solid #999;padding:1.5mm;white-space:pre-wrap;overflow-wrap:anywhere}.sheet .feedback-slot{flex:none;padding-top:4mm}.sheet .feedback-slot:empty,.sheet .feedback-slot[hidden]{display:none}.sheet .feedback{width:100%;border-collapse:collapse;font-size:9pt;margin:0}.sheet .feedback td,.sheet .feedback th{border:1px solid #aaa;padding:2mm;text-align:left}.sheet .foot{position:static;flex:none;width:100%;display:flex;justify-content:space-between;color:#666;font-size:9pt;padding-top:3mm;gap:5mm}.sheet .foot span:last-child{white-space:nowrap}.paper.sheet.oversize,.sheet.oversize{height:auto;min-height:${settings.heightMm}mm}.sheet.oversize .questions{flex:none}.sheet .page-warning{font-size:9pt;color:#a12c22;margin:0 0 2mm}.sheet .page-warning[hidden]{display:none}@media print{.sheet{box-shadow:none!important;margin:0!important}.sheet-container{display:block;max-height:none;overflow:visible;padding:0}@page{size:A4;margin:0}}`;
-function planPages(blocks,metrics,capacity,lastCapacity,double){
+const style=`.sheet,.sheet *{box-sizing:border-box}.paper.sheet,.sheet{background:white;color:#111;font:${settings.fontPt}pt "Microsoft YaHei",SimSun,sans-serif;width:${settings.widthMm}mm;height:${settings.heightMm}mm;padding:${settings.topMm}mm ${settings.sideMm}mm ${settings.bottomMm}mm;position:relative;display:flex;flex-direction:column;overflow:visible;flex-shrink:0;page-break-after:always}.sheet:last-child{page-break-after:auto}.sheet h2{text-align:center;font-size:17pt;margin:0 0 5mm}.sheet .meta{text-align:center;font-size:10pt;border-bottom:1px solid #888;padding-bottom:4mm;margin-bottom:5mm}.sheet .questions{display:grid;grid-template-columns:minmax(0,1fr);gap:${settings.gapMm}mm;flex:1 1 0;min-height:0;align-items:stretch}.sheet .questions.double{grid-template-columns:repeat(2,minmax(0,1fr))}.sheet .paper-column{display:flex;flex-direction:column;min-width:0;min-height:0}.sheet .paper-block{flex-shrink:0;min-width:0;break-inside:avoid;page-break-inside:avoid;margin:0 0 3mm;overflow-wrap:anywhere}.sheet .question-start:not(:first-child){margin-top:2mm}.sheet .question-end{margin-bottom:5mm}.sheet .paper-text{white-space:pre-wrap;line-height:1.58}.sheet .paper-text-options{display:grid;gap:2mm}.sheet .images{display:grid;justify-items:center;align-items:center;gap:2.5mm;margin:1.5mm 0}.sheet .images img{max-width:100%;max-height:67mm;width:auto;height:auto;object-fit:contain}.sheet .double .images img{max-height:49.5mm}.sheet .gallery{grid-template-columns:repeat(2,minmax(0,1fr))}.sheet .gallery img{max-height:48mm}.sheet .gallery img:last-child:nth-child(odd){grid-column:1/-1}.sheet .double .gallery img{max-height:42mm}.sheet .paper-picture-options{display:grid;grid-template-columns:minmax(0,1fr);gap:5mm}.sheet .paper-picture-options.paired{grid-template-columns:repeat(2,minmax(0,1fr))}.sheet .paper-picture-option{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:1.8mm;min-width:0}.sheet .paper-picture-label{white-space:nowrap}.sheet .paper-picture-option.captioned{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start}.sheet .captioned .paper-picture-label{white-space:pre-wrap;line-height:1.5}.sheet .paper-cell-images{display:grid;justify-items:center;gap:1.2mm;padding:.6mm 0}.sheet .paper-cell-images img{display:block;width:auto;height:auto;max-width:100%;max-height:42mm;object-fit:contain}.sheet .paper-picture-option img{display:block;width:auto;height:auto;max-width:100%;max-height:54mm;object-fit:contain}.sheet .paper-picture-options.paired img,.sheet .double .paper-picture-option img{max-height:46mm}.sheet .paper-data-table{border-collapse:collapse;width:100%;table-layout:fixed;line-height:1.5}.sheet .paper-data-table td,.sheet .paper-data-table th{border:1px solid #999;padding:1.5mm;white-space:pre-wrap;overflow-wrap:anywhere}.sheet .feedback-slot{flex:none;padding-top:4mm}.sheet .column-feedback{font-size:9pt;padding-top:1mm}.sheet .feedback-slot:empty,.sheet .feedback-slot[hidden]{display:none}.sheet .feedback{width:100%;border-collapse:collapse;font-size:9pt;margin:0}.sheet .feedback td,.sheet .feedback th{border:1px solid #aaa;padding:2mm;text-align:left}.sheet .foot{position:static;flex:none;width:100%;display:flex;justify-content:space-between;color:#666;font-size:9pt;padding-top:3mm;gap:5mm}.sheet .foot span:last-child{white-space:nowrap}.paper.sheet.oversize,.sheet.oversize{height:auto;min-height:${settings.heightMm}mm}.sheet.oversize .questions{flex:none}.sheet .page-warning{font-size:9pt;color:#a12c22;margin:0 0 2mm}.sheet .page-warning[hidden]{display:none}@media print{.sheet{box-shadow:none!important;margin:0!important}.sheet-container{display:block;max-height:none;overflow:visible;padding:0}@page{size:A4;margin:0}}`;
+function planPages(blocks,metrics,capacity,lastCapacity,double,flow){
  const count=blocks.length,prefix=[0],pictured=new Set();
  for(const [i,block] of blocks.entries()){
   prefix.push(prefix[i]+metrics[i].height);
@@ -330,7 +334,9 @@ function planPages(blocks,metrics,capacity,lastCapacity,double){
    if(!oversize&&Math.max(left,right)>limit+1)return;
    const split=mid<end?cutCost(mid,false):0,boundary=cutCost(end,true);
    const next=best[end];
-   const balance=double?15*(Math.abs(left-right)/Math.max(1,limit))**2:0;
+   const balance=!double?0:flow==='edit'
+     ? 100*(1-left/Math.max(1,limit))
+     : 15*(Math.abs(left-right)/Math.max(1,limit))**2;
    const score=1000+split+boundary+balance+next.score+(oversize?50000:0);
    if(!best[start]||score<best[start].score){
     best[start]={mid,end,oversize,score,
@@ -351,7 +357,7 @@ function planPages(blocks,metrics,capacity,lastCapacity,double){
  }
  return {pages,breaks:best[0].breaks};
 }
-function paginate(host){
+function paginate(host,flow){
  if(!root.document?.createElement||!host.querySelectorAll)return null;
  const faces=[...host.querySelectorAll('.sheet[data-side]')];if(!faces.length)return null;
  const results={frontPages:0,backPages:0,oversize:0,breaks:0,pages:[]};
@@ -359,15 +365,22 @@ function paginate(host){
   const side=source.dataset.side,blocks=[...source.querySelectorAll('.paper-block')];
   if(!blocks.length)continue;
   const questions=source.querySelector('.questions'),feedback=source.querySelector('.feedback-slot');
+  if(flow==='edit'&&questions.classList.contains('double')&&feedback?.firstElementChild){
+   feedback.classList.add('column-feedback');
+   feedback.dataset.question='feedback';
+   feedback.innerHTML='<table class="feedback"><tr><td>'+columnFeedback(side==='back').replace(/\n/g,'<br>')+'</td></tr></table>';
+   questions.querySelector('.paper-column').append(feedback);
+   blocks.push(feedback);
+  }
   const lastCapacity=questions.getBoundingClientRect().height-12;
-  if(feedback)feedback.hidden=true;
+  if(feedback&&!feedback.classList.contains('column-feedback'))feedback.hidden=true;
   const capacity=questions.getBoundingClientRect().height-12;
-  if(feedback)feedback.hidden=false;
+  if(feedback&&!feedback.classList.contains('column-feedback'))feedback.hidden=false;
   const metrics=blocks.map(block=>{
    const css=root.getComputedStyle(block),top=parseFloat(css.marginTop)||0;
    return {top,height:block.getBoundingClientRect().height+top+(parseFloat(css.marginBottom)||0)};
   });
-  const plan=planPages(blocks,metrics,capacity,lastCapacity,questions.classList.contains('double'));
+  const plan=planPages(blocks,metrics,capacity,lastCapacity,questions.classList.contains('double'),flow);
   const template=source.cloneNode(true);
   template.querySelectorAll('.paper-column').forEach(col=>col.replaceChildren());
   for(const [i,part] of plan.pages.entries()){
@@ -393,6 +406,193 @@ function paginate(host){
  results.pages.forEach((p,i)=>{const answer=p.dataset.side==='back',n=p.dataset.facePage,total=answer?results.backPages:results.frontPages;p.querySelector('.page-label').textContent=(answer?'答案':'题目')+' '+n+'/'+total+' · '+(i+1)+'/'+results.pages.length;});
  return {...results,pages:results.pages.map(p=>({side:p.dataset.side,number:Number(p.dataset.facePage),oversize:p.classList.contains('oversize')}))};
 }
-root.PhysicsPaperLayout={settings,style,feedbackRows,fillBlanks,selectAnswerSections,paragraphs,splitOptions,textLines:lines,wordTableKey,placementChoices,paragraphSegments,blankOption,itemBlocks,fitPicture,renderBlock,sizePreviewPictures,paginate};if(typeof module!=='undefined')module.exports=root.PhysicsPaperLayout;
+// Shared controls store only print preferences, never student or question data.
+function mountSettings(host,prefix=''){
+ const key='physicsPaperSettingsV1';
+ host.innerHTML=`  <div class="print-setting-fields">
+    <label for="layout">版面布局<select id="layout"><option value="auto">自动选择</option><option value="single">单栏</option><option value="double">双栏</option></select></label>
+    <label for="wordFlow">Word 排版<select id="wordFlow"><option value="edit">方便二次编辑</option><option value="protect">尽量保持整题</option></select></label>
+    <label for="answerMode">答案位置<select id="answerMode"><option value="back">背面答案（推荐）</option><option value="separate">答案另页</option></select></label>
+  </div>
+  <fieldset><legend>答案内容</legend>
+    <label><input type="checkbox" id="answerText" checked> 答案</label>
+    <label><input type="checkbox" id="answerSolution" checked> 解答</label>
+    <label><input type="checkbox" id="answerKnowledge"> 知识点</label>
+    <label><input type="checkbox" id="answerAnalysis"> 分析</label>
+    <label><input type="checkbox" id="answerExplanation"> 解析</label>
+  </fieldset>
+  <label class="print-feedback-setting"><input type="checkbox" id="feedback" checked> 附学生反馈表格</label>
+`.replace(/(id|for)="([^"]+)"/g,(_,attr,id)=>attr+'="'+prefix+id+'"');
+ const fields=[...host.querySelectorAll('input,select')];
+ let prefs={};
+ try{prefs=JSON.parse(root.localStorage.getItem(key))||{}}catch{}
+ for(const field of fields){
+  const value=prefs[field.id.slice(prefix.length)];
+  if(field.type==='checkbox'){if(typeof value==='boolean')field.checked=value;}
+  else if([...field.options].some(option=>option.value===value))field.value=value;
+ }
+ host.addEventListener('change',()=>{
+  const values=Object.fromEntries(fields.map(f=>[f.id.slice(prefix.length),f.type==='checkbox'?f.checked:f.value]));
+  try{root.localStorage.setItem(key,JSON.stringify(values));}catch{}
+ });
+}
+function createPreview({window,$,state={},today,tell,getItems,getStudent,background=false}){
+function clearPreview(){
+  state.preview=null;
+  const preview=$('printPreview'),layout=$('layoutDecision');
+  if(preview)preview.innerHTML='';
+  if(layout)layout.textContent='';
+}
+function autoLayout(){return $('layout').value==='auto'?'single':$('layout').value}
+function feedbackHtml(){return $('feedback').checked?'<table class="feedback"><tr><th colspan="2">完成后勾选（不影响评分）</th></tr><tr><td>完成：□ 独立　□ 某一步卡住　□ 需要提示</td><td>针对性：□ 正好　□ 部分相关　□ 不适合</td></tr><tr><td colspan="2">困难：□ 题图理解　□ 规律记忆　□ 步骤衔接　□ 作图表达　□ 其他：________</td></tr></table>':''}
+const PAPER_STYLE=window.PhysicsPaperLayout?.style||'';
+function answerSections(){return [['answerKnowledge','知识点'],['answerAnalysis','分析'],['answerExplanation','解析']].filter(([id])=>$(id)?.checked).map(([,label])=>label)}
+function answerCoreSections(){return [['answerText','答案'],['answerSolution','解答']].filter(([id])=>$(id)?.checked!==false).map(([,label])=>label)}
+function renderPaperQuestions(blocks,layout){
+ return '<div class="questions '+layout+'"><div class="paper-column">'+blocks.flat().map(b=>window.PhysicsPaperLayout.renderBlock(b,window.PhysicsMathContent)).join('')+'</div>'+(layout==='double'?'<div class="paper-column"></div>':'')+'</div>';
+}
+function buildPages(forcedLayout,compactFigures=false){
+ let items=getItems();
+ if(!items.length)throw Error('请先添加题目到试题篮');
+ if(items.some(x=>!x.stem.trim()))throw Error('有题目正文为空，请先审核');
+ const layout=forcedLayout||autoLayout(),title='物理精准练习 · '+today();
+ const PL=window.PhysicsPaperLayout;if(!PL)throw Error('打印排版模块未加载，请刷新页面');
+ const paperOptions={flow:$('wordFlow')?.value||'edit',layout,compactFigures,answerSections:answerSections(),answerCoreSections:answerCoreSections()};
+ const paperBlocks={front:items.map((item,i)=>PL.itemBlocks(item,i+1,false,paperOptions)),back:items.map((item,i)=>PL.itemBlocks(item,i+1,true,paperOptions))};
+ const student=getStudent();
+ const meta=student?'班级：'+esc(student.className||'未设置')+'　姓名：'+esc(student.name):'班级：________　姓名：________';
+ const front='<div class="sheet" id="frontSheet" data-side="front"><h2>'+title+'</h2><div class="meta">'+meta+'</div><p class="page-warning" hidden></p>'
+   +renderPaperQuestions(paperBlocks.front,layout)+'<div class="feedback-slot">'+feedbackHtml()+'</div>'
+   +'<div class="foot"><span>请独立完成后核对答案</span><span class="page-label">题目 1/1 · 1/2</span></div></div>';
+ const back='<div class="sheet" id="backSheet" data-side="back"><h2>参考答案 · 自我核对</h2><div class="meta">与题目页题号对应'
+   +($('answerMode').value==='separate'?' · 此页可单独打印':' · 默认双面打印')
+   +'</div><p class="page-warning" hidden></p>'+renderPaperQuestions(paperBlocks.back,layout)
+   +'<div class="feedback-slot">'+($('feedback').checked?'<table class="feedback"><tr><td>核对后：□ 能独立重做　□ 看懂但仍有困难　□ 还需要教师讲解</td></tr></table>':'')+'</div>'
+   +'<div class="foot"><span>建议用新情境验证是否掌握</span><span class="page-label">答案 1/1 · 2/2</span></div></div>';
+ return {front,back,layout,items,compactFigures,paperBlocks,flow:paperOptions.flow};
+}
+function drawPreview(p){
+ state.preview=p;
+ p.pagination=null;
+ const convert=x=>x.replace('class="sheet"','class="paper sheet"');
+ $('printPreview').innerHTML='<style>'+PAPER_STYLE+'</style>'
+   +convert(p.front).replace('id="frontSheet"','id="previewFront"')
+   +convert(p.back).replace('id="backSheet"','id="previewBack"');
+}
+async function waitForPreviewMedia(){
+ await Promise.allSettled([...Array.from($('printPreview').querySelectorAll('img')).map(img=>img.decode?.()),window.document?.fonts?.ready]);
+ if(!background&&typeof requestAnimationFrame==='function')await new Promise(resolve=>requestAnimationFrame(()=>resolve()));
+}
+async function preparePreview(p){
+ drawPreview(p);
+ await waitForPreviewMedia();
+ if(state.preview!==p)return null;
+ const host=$('printPreview'),layout=window.PhysicsPaperLayout;
+ layout?.sizePreviewPictures(host,p.layout,p.compactFigures);
+ p.pagination=layout?.paginate(host,p.flow);
+ if(p.pagination)p.pagedHtml=Array.from(host.querySelectorAll('.sheet')).map(s=>s.outerHTML).join('');
+ return inspectPageFit();
+}
+function inspectPageFit(){
+ if(state.preview?.pagination){
+  const p=state.preview.pagination,issues=[];if(p.frontPages>1)issues.push('题目页');if(p.backPages>1)issues.push('答案页');
+  const invalid=Array.from($('printPreview').querySelectorAll('img')).some(img=>img.complete&&img.naturalWidth===0),wide=Array.from($('printPreview').querySelectorAll('.paper-block')).some(b=>b.scrollWidth>b.clientWidth+3);
+  if(p.oversize||invalid||wide)issues.push('不可拆分内容或图片');return {fits:issues.length===0,issues,score:Math.max(0,p.frontPages+p.backPages-2)*10000+p.oversize*50000+(invalid?100000:0)+(wide?50000:0),...p};
+ }
+ const issues=[],scores=[];
+ for(const [i,id] of ['previewFront','previewBack'].entries()){
+   const sheet=$(id),label=i===0?'正面':'背面';
+   if(!sheet){issues.push(label);scores.push(9999);continue}
+   const sheetRect=sheet.getBoundingClientRect(),foot=sheet.querySelector('.foot'),footRect=foot?.getBoundingClientRect();
+   if(!footRect||!sheetRect.height){issues.push(label);scores.push(9999);continue}
+   // 预留安全空间，避免 Word 与浏览器字体度量略有差别时分页。
+   const safeBottom=footRect.top-25;
+   const content=Array.from(sheet.querySelectorAll('.questions,.paper-column,.question,.answer,.feedback'));
+   let overflow=0;
+   const maxRight=sheetRect.right-42;
+   for(const el of content){
+     const rect=el.getBoundingClientRect();
+     overflow=Math.max(overflow,rect.bottom-safeBottom);
+     if(rect.right>maxRight+3)overflow=Math.max(overflow,rect.right-maxRight);
+     if(el.classList.contains('questions')&&el.scrollWidth>el.clientWidth+3){
+       overflow=Math.max(overflow,el.scrollWidth-el.clientWidth);
+     }
+   }
+   const images=Array.from(sheet.querySelectorAll('img'));
+   if(images.some(img=>img.complete&&img.naturalWidth===0))overflow=Math.max(overflow,1000);
+   scores.push(Math.max(0,overflow));
+   if(overflow>1)issues.push(label);
+ }
+ return {fits:issues.length===0,issues,score:scores.reduce((a,b)=>a+b,0)};
+}
+function checkPageOverflow(probe,layout,autoSwitched){
+ const result=probe||inspectPageFit();
+ const lowImages=Array.from($('printPreview').querySelectorAll('img'))
+   .filter(img=>img.naturalWidth>0&&img.naturalWidth<300).length;
+ const layoutLabel=layout==='double'?'双栏':'单栏';
+ const pageCount=result.frontPages?'题目 '+result.frontPages+' 页，答案 '+result.backPages+' 页':'';
+ let message=result.frontPages?pageCount+'，采用'+layoutLabel+'。'+(result.frontPages+result.backPages>2?'超出的内容已完整续页显示。':'')+(result.oversize?'有不可拆分内容超过一页高度，已完整显示，请检查打印效果。':'')+(result.issues.includes('不可拆分内容或图片')&&!result.oversize?'请检查图片加载与内容宽度。':''):result.fits?'A4正反面已检查，采用'+layoutLabel+'。':
+   result.issues.join('、')+'排版超出A4正反面，仍可导出 Word；导出后请检查打印效果。';
+ if(result.frontPages&&!result.fits)message+='仍可导出 Word；导出后请检查打印效果。';
+ if(state.preview?.compactFigures)message+=' 已适度调整部分题图尺寸。';
+ if(autoSwitched&&result.fits)message='已自动从单栏切换到双栏；'+message;
+ if(lowImages)message+=' '+lowImages+'幅原图清晰度较低，建议检查印刷效果。';
+ const review=[...new Set([...$('printPreview').querySelectorAll('[data-review-image]')].map(block=>block.dataset.question))];
+ if(review.length)message+=' 第 '+review.join('、')+' 题有图片位置待核对，可在题目编辑器中指定位置。';
+ $('previewStatus').textContent=message;
+ $('previewStatus').dataset.overflow=result.fits?'no':'yes';
+ const info=$('layoutDecision');
+ if(info){
+   info.textContent=result.frontPages
+    ?(($('layout').value==='auto'?'自动排版：'+(autoSwitched?'已切换为':'采用'):'手动选择：')+layoutLabel+'，'+pageCount+'。'+(!result.fits?'已显示全部内容，请检查打印效果。':''))
+    :$('layout').value==='auto'
+    ?(result.fits?(autoSwitched?'自动排版：单栏超出A4，已切换为双栏（正反面均通过检查）。':'自动排版：单栏可容纳正反面内容。'):'自动排版：单栏与双栏均超出A4，仍可导出 Word。')
+    :('手动选择：'+layoutLabel+(result.fits?'，正反面已通过浏览器预览检查。':'，内容超出A4，仍可导出 Word。'));
+   info.classList.toggle('warning',!result.fits);
+ }
+ return result.fits;
+}
+async function showPreview(){
+ clearPreview();
+ try{
+   $('previewStatus').textContent='正在依据A4尺寸检查版式…';
+   $('previewStatus').dataset.overflow='yes';
+   const dialog=$('previewDialog');if(dialog&&!dialog.open)dialog.showModal();
+   const chosen=$('layout').value;
+   let p=buildPages(chosen==='auto'?'single':chosen);
+   let fit=await preparePreview(p);
+   if(!fit||state.preview!==p)return null;
+   if(chosen==='auto'){
+     let best={p,fit};
+     const test=async (layout,compactFigures=false)=>{
+       const candidate=buildPages(layout,compactFigures);
+       const result=await preparePreview(candidate);
+       if(!result||state.preview!==candidate)return false;
+       const betterScore=result.score<best.fit.score||
+         (result.score===best.fit.score&&(result.breaks||0)<(best.fit.breaks||0));
+       if(result.fits===best.fit.fits?betterScore:result.fits)best={p:candidate,fit:result};
+       return true;
+     };
+     if(!await test('double'))return null;
+     if((!best.fit.fits||best.fit.breaks>0)&&p.items.some(item=>item.images.length||item.answerImages.length)){
+       if(!await test('single',true)||!await test('double',true))return null;
+     }
+     ({p,fit}=best);
+     if(state.preview!==p&&(!await preparePreview(p)||state.preview!==p))return null;
+   }
+   checkPageOverflow(fit,p.layout,chosen==='auto'&&p.layout==='double');
+   return p;
+ }catch(e){
+   clearPreview();
+   $('previewStatus').textContent='预览失败：'+(e.message||e);
+   $('previewStatus').dataset.overflow='yes';
+   tell('预览失败：'+e.message,true);
+   return null;
+ }
+}
+
+ return {buildPages,showPreview,inspectPageFit,answerSections,answerCoreSections};
+}
+root.PhysicsPaperLayout={mountSettings,createPreview,settings,style,columnFeedback,feedbackRows,fillBlanks,selectAnswerSections,paragraphs,splitOptions,textLines:lines,wordTableKey,placementChoices,paragraphSegments,blankOption,itemBlocks,fitPicture,renderBlock,sizePreviewPictures,paginate};if(typeof module!=='undefined')module.exports=root.PhysicsPaperLayout;
 })(typeof window!=='undefined'?window:globalThis);
 

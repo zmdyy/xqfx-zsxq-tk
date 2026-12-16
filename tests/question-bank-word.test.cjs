@@ -48,8 +48,13 @@ const extents=[...String(exported.files.get('word/document.xml')).matchAll(/<wp:
  .map(([,w,h])=>[Number(w),Number(h)]);
 assert.deepEqual(extents,[[2160000,1080000],[3048000,1524000],[1728000,864000],[1728000,864000]]);
 assert.deepEqual(Buffer.from(exported.files.get('word/media/image1.png')),Buffer.from(img.split(',')[1],'base64'));
-await root.PhysicsWordExport.createDocx({JSZip:ZipFake,layout:'double',feedback:false,items:[{stem:'实验表\n项目 | 数值\n'+Array.from({length:20},(_,i)=>'记录'+i+' | 待填').join('\n'),answer:'答案',images:[],answerImages:[]}]});
-assert.equal((String(exported.files.get('word/document.xml')).match(/<w:tbl>/g)||[]).length,4,'medium table fitting a column is also kept whole');
+const medium={JSZip:ZipFake,layout:'double',feedback:false,items:[{stem:'实验表\n项目 | 数值\n'+Array.from({length:20},(_,i)=>'记录'+i+' | 待填').join('\n'),answer:'答案',images:[],answerImages:[]}]};
+await root.PhysicsWordExport.createDocx(medium);
+assert.equal((String(exported.files.get('word/document.xml')).match(/<w:tbl>/g)||[]).length,1,'editable tables flow by row without a wrapper or feedback');
+assert.match(String(exported.files.get('word/settings.xml')),/w:noColumnBalance/);
+await root.PhysicsWordExport.createDocx({...medium,flow:'protect'});
+assert.equal((String(exported.files.get('word/document.xml')).match(/<w:tbl>/g)||[]).length,2,'protected medium table stays intact');
+assert.doesNotMatch(String(exported.files.get('word/settings.xml')),/w:noColumnBalance/);
 const PL=root.PhysicsPaperLayout;
 assert.equal(PL.fillBlanks('比热容   的特点，气压为\u3000\u3000Pa。'), '比热容______的特点，气压为______Pa。');
 assert.equal(PL.fillBlanks(String.raw`公式\(a   b\)；English   words；表头 |   数值`),String.raw`公式\(a   b\)；English   words；表头 |   数值`);

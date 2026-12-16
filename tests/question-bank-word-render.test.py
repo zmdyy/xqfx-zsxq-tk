@@ -31,7 +31,8 @@ for name in ("continuous-double", "overflow-single", "oversized-table"):
 flow = docs["continuous-double"]
 assert len(flow) == 2, "long stem, illustrated options, table and answers must fit front/back"
 page = flow[0]
-assert page.search_for("题干段0")[0].x0 < page.rect.width / 2 < page.search_for("题干段9")[0].x0, "one question must cross columns"
+assert all(page.search_for(f"题干段{i}")[0].x0 < page.rect.width / 2 for i in range(10)), "fill the first column before moving to the second"
+assert page.search_for("题干段9")[0].y0 > page.rect.height * .65, "first column should not balance prematurely"
 for text in ("项目", "电压", "电流", "电阻"):
     rects = page.search_for(text)
     assert len(rects) == 1 and rects[0].x0 > page.rect.width / 2, "complete table must remain in the right column"

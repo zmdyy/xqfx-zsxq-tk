@@ -16,7 +16,7 @@
 <script src="../data/knowledge/concept-assessment-data.js?v=20261012v5"></script>
 <script src="../data/knowledge/concept-assessment.js?v=20261012v5"></script>
 <script src="./math-content.js?v=word-script-fix-20261204"></script>
-<script src="./paper-layout.js?v=short-option-pairs"></script>
+<script src="./paper-layout.js?v=print-flow-1216"></script>
 <script src="./physics-distribution.js?v=20261014export7"></script>
 <script src="./bank-classify.js?v=20261014export7"></script>
 <script src="./question-sources.js?v=20261014manage2"></script>
@@ -29,9 +29,9 @@
 <script src="./export-history.js?v=export-counts"></script>
 <script src="./export-history-view.js?v=detail-tabs"></script>
 <script src="./student-export.js?v=export-history"></script>
-<script src="./word-export.js?v=word-single-section"></script>
+<script src="./word-export.js?v=print-flow-1216"></script>
 <link rel="stylesheet" href="./exam-trends.css?v=detail-tabs">
-<link rel="stylesheet" href="../practice-panel.css?v=practice-progress">
+<link rel="stylesheet" href="../practice-panel.css?v=print-flow-1216">
 </head>
 <body>
 <div id="questionBankHome">
@@ -180,18 +180,7 @@
 </section>
 <section class="print-settings workflow-section" aria-label="组卷设置">
   <div class="section-title section-heading"><div class="workflow-step"><span aria-hidden="true">04</span><div><h2>组卷设置</h2><p>一页 A4 练习，背面放参考答案</p></div></div></div>
-  <div class="print-setting-fields">
-    <label for="layout">版面布局<select id="layout"><option value="auto">自动选择</option><option value="single">单栏</option><option value="double">双栏</option></select></label>
-    <label for="answerMode">答案位置<select id="answerMode"><option value="back">背面答案（推荐）</option><option value="separate">答案另页</option></select></label>
-  </div>
-  <fieldset><legend>答案内容</legend>
-    <label><input type="checkbox" id="answerText" checked> 答案</label>
-    <label><input type="checkbox" id="answerSolution" checked> 解答</label>
-    <label><input type="checkbox" id="answerKnowledge"> 知识点</label>
-    <label><input type="checkbox" id="answerAnalysis"> 分析</label>
-    <label><input type="checkbox" id="answerExplanation"> 解析</label>
-  </fieldset>
-  <label class="print-feedback-setting"><input type="checkbox" id="feedback" checked> 附学生反馈表格</label>
+  <div id="paperSettings"></div>
   <div id="layoutDecision" class="layout-decision" aria-live="polite">当前为自动排版：预览时按正反面内容检查，并选择适合的一栏或两栏。</div>
   <div class="print-action-secondary">
     <button id="assignBtn" type="button" class="muted">确认实际布置</button>
@@ -302,7 +291,7 @@
 <script src="./quality-review-v2.js?v=knowledge-conflict-20261207"></script>
 <script src="./vendor/mathlive/mathlive.min.js"></script>
 <script src="./physics-input.js?v=20261014formula8"></script>
-<script src="./teacher-editor.js?v=part-images-20261216"></script>
+<script src="./teacher-editor.js?v=print-flow-1216"></script>
 <script src="../wrong-question-recommendations.js?v=1"></script>
 <script src="./wrong-practice.js?v=2"></script>
 <script src="../ai-practice-rules.js?v=practice-recommendation"></script>
@@ -312,7 +301,8 @@
 <script src="../practice-api.js?v=practice-recommendation"></script>
 <script src="../practice-panel.js?v=environment-circuit"></script>
 <script src="./practice-diagnostics.js?v=1"></script>
-<script src="./app.js?v=part-images-20261216"></script>
+<script>PhysicsPaperLayout.mountSettings(document.getElementById("paperSettings"));</script>
+<script src="./app.js?v=print-flow-1216"></script>
 </body>
 </html>
 

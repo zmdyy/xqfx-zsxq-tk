@@ -14,23 +14,26 @@ const XML='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const escapeXml=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 const uncode=v=>v.replace(/[^\x09\x0A\x0D\x20-\uD7FF\uE000-\uFFFD]/g,'');
 function textRun(s,bold=false,size=21,vertical=''){
-  return '<w:r><w:rPr><w:rFonts w:ascii="Microsoft YaHei" w:eastAsia="Microsoft YaHei"/>'+(bold?'<w:b/>':'')+(vertical?'<w:vertAlign w:val="'+vertical+'"/>':'')+'<w:sz w:val="'+size+'"/></w:rPr><w:t xml:space="preserve">'+escapeXml(uncode(s))+'</w:t></w:r>';
+  const fonts=size?'<w:rFonts w:ascii="Microsoft YaHei" w:eastAsia="Microsoft YaHei"/>':'';
+  return '<w:r><w:rPr>'+fonts+(bold?'<w:b/>':'')+(vertical?'<w:vertAlign w:val="'+vertical+'"/>':'')+(size?'<w:sz w:val="'+size+'"/>':'')+'</w:rPr><w:t xml:space="preserve">'+escapeXml(uncode(s))+'</w:t></w:r>';
 }
 function paragraph(text,opts={}){
+ const style=opts.style?'<w:pStyle w:val="'+opts.style+'"/>':'';
+ const fontSize=opts.style?null:(opts.size||21);
  const align='<w:jc w:val="'+(opts.align||'left')+'"/>';
- const space='<w:spacing w:before="'+(opts.before||0)+'" w:after="'+(opts.after??100)+'" w:line="348" w:lineRule="atLeast"/>';
- const pPr='<w:pPr>'+(opts.keep?'<w:keepNext/>':'')+'<w:keepLines/>'+(opts.pageBreakBefore?'<w:pageBreakBefore/>':'')+'<w:widowControl/><w:snapToGrid w:val="0"/>'+space+align+'</w:pPr>';
+ const space='<w:spacing w:before="'+(opts.before||0)+'" w:after="'+(opts.after??100)+'"'+(style?'':' w:line="'+(opts.compact?260:348)+'" w:lineRule="atLeast"')+'/>';
+ const pPr='<w:pPr>'+style+(opts.keep?'<w:keepNext/>':'')+(opts.flowing?'':'<w:keepLines/>')+(opts.pageBreakBefore?'<w:pageBreakBefore/>':'')+(opts.flowing?'<w:widowControl w:val="0"/>':'<w:widowControl/>')+'<w:snapToGrid w:val="0"/>'+space+align+'</w:pPr>';
  const run=t=>root.PhysicsMathContent?root.PhysicsMathContent.tokens(t).map(piece=>{
    if(piece.type==='math'){
      if(!root.mml2omml)throw Error('原生Word公式转换模块未加载');
      return root.mml2omml(root.PhysicsMathContent.mathml(piece.text).replace(/<annotation[\s\S]*?<\/annotation>/g,''));
    }
-   return piece.text.split('\n').map((line,i)=>(i?'<w:r><w:br/></w:r>':'')+root.PhysicsMathContent.unicodeRuns(line,(v,vertical)=>textRun(v,opts.bold,opts.size||21,vertical))).join('');
- }).join(''):textRun(t,opts.bold,opts.size||21);
+   return piece.text.split('\n').map((line,i)=>(i?'<w:r><w:br/></w:r>':'')+root.PhysicsMathContent.unicodeRuns(line,(v,vertical)=>textRun(v,opts.bold,fontSize,vertical))).join('');
+ }).join(''):textRun(t,opts.bold,fontSize);
  const runs=root.PhysicsMathContent?run(String(text??'')):String(text??'').split('\n').map((line,i)=>(i?'<w:r><w:br/></w:r>':'')+run(line)).join('');
  return '<w:p>'+pPr+runs+'</w:p>';
 }
-function smallTable(rows,width,keepAfter=false,figures={}){
+function smallTable(rows,width,keepAfter=false,figures={},limit=680,compact=false){
  const count=Math.max(...rows.map(r=>r.length),1),widths=Array.from({length:count},()=>Math.floor(width/count));
  const cellPoints=Math.max(20,width/count/20-9);
  const rowHeights=rows.map((row,r)=>Math.max(...row.map((t,c)=>String(t).split('\n').reduce((n,line)=>n+Math.max(1,Math.ceil([...line].reduce((w,c)=>w+(c.charCodeAt(0)>255?9.5:5.5),0)/cellPoints)),0)*17.4+(figures[r+':'+c]?.height||0)),17.4)+9);
@@ -43,15 +46,15 @@ function smallTable(rows,width,keepAfter=false,figures={}){
    const rowProps=fits?'<w:trPr><w:cantSplit/>'+(textHeader?'<w:tblHeader/>':'')+'</w:trPr>':'';
    return '<w:tr>'+rowProps+Array.from({length:count},(_,i)=>{
      const figure=figures[ri+':'+i];
-     const keep=fits&&(!!figure||keepAfter||(estimated<=680&&(ri<rows.length-1||i<count-1)));
-     const cell=(row[i]||!figure?paragraph(row[i]||'',{size:19,after:35,keep}):'')+(figure?.xml||'');
+     const keep=fits&&(!!figure||keepAfter||(estimated<=limit&&(ri<rows.length-1||i<count-1)));
+     const cell=(row[i]||!figure?paragraph(row[i]||'',{size:19,after:compact?0:35,keep,compact}):'')+(figure?.xml||'');
      return '<w:tc><w:tcPr><w:tcW w:w="'+widths[i]+'" w:type="dxa"/><w:tcBorders><w:top w:val="single" w:sz="4" w:color="AAAAAA"/><w:left w:val="single" w:sz="4" w:color="AAAAAA"/><w:bottom w:val="single" w:sz="4" w:color="AAAAAA"/><w:right w:val="single" w:sz="4" w:color="AAAAAA"/></w:tcBorders><w:tcMar><w:top w:w="70" w:type="dxa"/><w:left w:w="90" w:type="dxa"/><w:bottom w:w="70" w:type="dxa"/><w:right w:w="90" w:type="dxa"/></w:tcMar><w:vAlign w:val="center"/></w:tcPr>'+cell+'</w:tc>';
    }).join('')+'</w:tr>';
  }).join('');
  const table='<w:tbl><w:tblPr><w:tblW w:w="'+width+'" w:type="dxa"/><w:tblBorders><w:insideH w:val="single" w:sz="4" w:color="AAAAAA"/><w:insideV w:val="single" w:sz="4" w:color="AAAAAA"/></w:tblBorders><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>'+widths.map(w=>'<w:gridCol w:w="'+w+'"/>').join('')+'</w:tblGrid>'+cells+'</w:tbl>';
  // A single non-splitting container row also protects the whole table during
  // column balancing. Oversized tables must remain pageable to avoid clipping.
- if(estimated>680)return table;
+ if(estimated>limit)return table;
  return '<w:tbl><w:tblPr><w:tblW w:w="'+width+'" w:type="dxa"/><w:tblBorders>'+['top','left','bottom','right','insideH','insideV'].map(side=>'<w:'+side+' w:val="nil"/>').join('')+'</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="'+width+'"/></w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr><w:tc><w:tcPr><w:tcW w:w="'+width+'" w:type="dxa"/></w:tcPr>'+table+'<w:p><w:pPr>'+(keepAfter?'<w:keepNext/>':'')+'<w:spacing w:after="0" w:line="20" w:lineRule="exact"/></w:pPr></w:p></w:tc></w:tr></w:tbl>';
 }
 // Section properties describe the current section, including how it starts.
@@ -139,7 +142,15 @@ async function createDocx(options){
  let imageId=0,docPr=0;
  const PL=root.PhysicsPaperLayout;
  if(!PL)throw Error('打印排版模块未加载，请刷新页面');
- const double=options.layout==='double',columns=double?2:1,fullWidth=10206,columnWidth=double?4848:fullWidth;
+ const editable=options.flow!=='protect'&&!options.pairedPages;
+ const fullWidth=10206;
+ let double=options.layout==='double',columnWidth=double?4848:fullWidth;
+ let compactFigures=options.compactFigures,paperBlocks=options.paperBlocks;
+
+ function feedbackTable(answer,inColumn){
+   return inColumn?smallTable([[PL.columnFeedback(answer)]],columnWidth,false,{},680,true)
+     :smallTable(PL.feedbackRows(answer),fullWidth);
+ }
  const pictures=new Map(),embeddedSources=[];
  function preparedPicture(src){
    if(!pictures.has(src))pictures.set(src,preparePicture(src));
@@ -150,7 +161,7 @@ async function createDocx(options){
      const name='image'+(++imageId)+'.'+ext;
      files.set('word/media/'+name,bytes);types.add(ext);
      const rid='rId'+(imageId+1);rels.push({id:rid,target:'media/'+name,type:PICREL});
-     const {w,h}=PL.fitPicture(image,size,limitWidth/20,limitHeight*72,compact,options.compactFigures);
+     const {w,h}=PL.fitPicture(image,size,limitWidth/20,limitHeight*72,compact,compactFigures);
      embeddedSources.push(image.src);
      return pictureXml(rid,++docPr,Math.round(w*12700),Math.round(h*12700));
  }
@@ -162,7 +173,7 @@ async function createDocx(options){
    const cell=(size, content)=>'<w:tc><w:tcPr><w:tcW w:w="'+size+'" w:type="dxa"/><w:tcMar><w:left w:w="0" w:type="dxa"/><w:right w:w="90" w:type="dxa"/></w:tcMar><w:vAlign w:val="center"/></w:tcPr>'+content+'</w:tc>';
    let cells='';
    for (const [i,choice] of block.choices.entries()) {
-     const line=paragraph((i===0?prefix:'')+choice.text,{keep:true,after,size:22});
+     const line=paragraph((i===0?prefix:'')+choice.text,{style:editable?'PhysicsOption':null,keep:true,after,size:22});
      const picture=await addPicture(choice.images[0],width-labelWidth-110,block.choices.length>1||double?1.81:2.13,true);
      const figure=pictureParagraph(picture,{keep,after,center:false});
      if(captioned&&block.choices.length===1)return line+figure;
@@ -199,6 +210,7 @@ async function createDocx(options){
      num=block.questionNumber||num;
      const prefix=block.first?num+'. ':'';
      const images=block.images||[],gallery=images.length>1,after=block.last?150:80,keep=Boolean(block.keepWithNext);
+     const style=editable?(block.answerSide?'PhysicsAnswer':block.kind==='option'?'PhysicsOption':'PhysicsStem'):null;
      if(block.kind==='picture-options'){
        xml+=await renderPictureOptions(block,prefix,keep,after);
        continue;
@@ -207,14 +219,14 @@ async function createDocx(options){
        const width=Math.floor(columnWidth/block.choices.length);
        const grid=block.choices.map(()=>'<w:gridCol w:w="'+width+'"/>').join('');
        const cells=block.choices.map((choice,i)=>'<w:tc><w:tcPr><w:tcW w:w="'+width+'" w:type="dxa"/></w:tcPr>'+
-         paragraph((i===0?prefix:'')+choice.text,{after,size:22,keep})+'</w:tc>').join('');
+         paragraph((i===0?prefix:'')+choice.text,{style:editable?'PhysicsOption':null,after,size:22,keep})+'</w:tc>').join('');
        xml+='<w:tbl><w:tblPr><w:tblW w:w="'+columnWidth+'" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr>'+
          '<w:tblGrid>'+grid+'</w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr>'+cells+'</w:tr></w:tbl>';
        continue;
      }
      if(block.kind==='table'){
        if(prefix)xml+=paragraph(prefix,{keep:true,after:50,size:22});
-       xml+=smallTable(block.rows,columnWidth,images.length>0||keep,await tableFigures(block));
+       xml+=smallTable(block.rows,columnWidth,images.length>0||keep,await tableFigures(block),editable?165:680);
      }else if(block.text!==undefined&&(block.beforeImages?.length||block.inlineImages?.length)){
        let label=prefix;
        if(label&&block.beforeImages?.length){xml+=paragraph(label,{keep:true,after:40,size:22});label='';}
@@ -223,11 +235,11 @@ async function createDocx(options){
        for(const [i,segment] of segments.entries()){
          const more=i<segments.length-1||images.length>0||keep;
          if(segment.image)xml+=await figureLine(segment.image,columnWidth-130,2.65,more);
-         else {xml+=paragraph(label+segment.text,{after:more?40:after,size:22,keep:more});label='';}
+         else {xml+=paragraph(label+segment.text,{style,after:more?40:after,size:22,keep:more});label='';}
        }
      }else if(block.text!==undefined){
        // A multi-line option is one paragraph; its explicitly bound images stay with it.
-       xml+=paragraph(prefix+block.text,{after:images.length?40:after,size:22,keep:images.length>0||keep});
+       xml+=paragraph(prefix+block.text,{style,after:images.length?40:after,size:22,keep:images.length>0||keep,flowing:editable&&block.kind==='paragraph'&&!keep&&!images.length});
      }else if(prefix)xml+=paragraph(prefix,{keep:true,after:40,size:22});
      const rowSize=gallery?2:1;
      for(let i=0;i<images.length;i+=rowSize){
@@ -248,8 +260,16 @@ async function createDocx(options){
  }
  async function renderItem(item,num,isAnswer){
    try{
-     const blocks=options.paperBlocks?.[isAnswer?'back':'front']?.[num-1]?.map(block=>({...block}))||PL.itemBlocks(item,num,isAnswer,options);
-     if(blocks.some(block=>block.images?.length||block.beforeImages?.length||block.inlineImages?.length||block.cellImages||['picture-options','text-options'].includes(block.kind))&&blocks.length>1){
+     const blocks=paperBlocks?.[isAnswer?'back':'front']?.[num-1]?.map(block=>({...block}))||PL.itemBlocks(item,num,isAnswer,options);
+     if(editable){
+       // Keep only local pairs. Independent steps and options can move into the next column.
+       for(let i=0;i<blocks.length-1;i++){
+         const b=blocks[i],next=blocks[i+1];
+         if(b.kind!=='paragraph')continue;
+         const linked=next.kind==='image'||next.kind==='table'||(b.first&&['option','picture-options','text-options'].includes(next.kind));
+         if(linked&&b.text.length<240)b.keepWithNext=true;
+       }
+     }else if(blocks.some(block=>block.images?.length||block.beforeImages?.length||block.inlineImages?.length||block.cellImages||['picture-options','text-options'].includes(block.kind))&&blocks.length>1){
        const heights=await Promise.all(blocks.map(block=>measureBlock(block,columnWidth/20)));
        if(heights.reduce((sum,height)=>sum+height,0)<=535)blocks.slice(0,-1).forEach(block=>{block.keepWithNext=true;});
      }
@@ -262,7 +282,7 @@ async function createDocx(options){
  // Conservative page budgets for paired AI sheets. Preserve formulas while splitting long text blocks.
  function splitBlock(block){if(block.kind==='table'||block.kind==='option'||block.beforeImages?.length||block.inlineImages?.length||!block.text||block.text.length<650)return [block];const out=[];let remaining=block.text;while(remaining.length>650){let end=600;const open=remaining.lastIndexOf('\\(',end),closed=remaining.lastIndexOf('\\)',end);if(open>closed)end=open>0?open:(remaining.indexOf('\\)',end)+2||remaining.length);if(end<=0||end>=remaining.length)break;out.push({...block,text:remaining.slice(0,end),images:[],last:false,first:out.length?false:block.first});remaining=remaining.slice(end);}out.push({...block,text:remaining,first:out.length?false:block.first});return out;}
  async function fitImageHeight(image,available,maxHeight,compact=false){
-   return PL.fitPicture(image,(await preparedPicture(image.src)).size,available,maxHeight,compact,options.compactFigures).h;
+   return PL.fitPicture(image,(await preparedPicture(image.src)).size,available,maxHeight,compact,compactFigures).h;
  }
  async function measureBlock(block,width){
    const textHeight=(text,maxWidth)=>String(text).split('\n').reduce((sum,line)=>sum+Math.max(1,Math.ceil([...line].reduce((n,c)=>n+(c.charCodeAt(0)>255?11:6),0)/Math.max(20,maxWidth)))*18,0);
@@ -311,12 +331,13 @@ async function createDocx(options){
  const title=options.title||'物理精准练习';
  const date=options.date||new Date().toISOString().slice(0,10);
  let body='';
- if(options.plans){
+ let finalStart=null,finalColumns=1;
+ if(options.plans&&options.pairedPages){
+   finalStart='nextPage';
    if(!options.plans.length)throw Error('没有可导出的学生');
    for(let index=0;index<options.plans.length;index++){
      const plan=options.plans[index];items=plan.items;
      if(!items?.length||!plan.student?.name)throw Error('学生或题目为空');
-     if(options.pairedPages){
        const front=await facePages(false),back=await facePages(true),pairs=Math.max(front.length,back.length);
        for(let pair=0;pair<pairs;pair++){
          body+=paragraph(title+' · '+date+(pairs>1?' · '+(pair+1)+'/'+pairs:''),{align:'center',bold:true,size:28,after:110});
@@ -330,19 +351,6 @@ async function createDocx(options){
          if(pair===back.length-1&&options.feedback!==false)body+=compactFeedback(true);
          if(pair<pairs-1||index<options.plans.length-1)body+=sectionEnd(1,'nextPage');
        }
-       continue;
-     }
-     body+=paragraph(title+' · '+date,{align:'center',bold:true,size:30,after:170});
-     body+=paragraph('班级：'+(plan.student.className||'________')+'　姓名：'+plan.student.name,{align:'center',size:19,after:190});
-     body+=await pageItems(false);
-     if(options.feedback!==false)body+='<w:p><w:pPr><w:keepNext/><w:spacing w:before="80" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr></w:p>'+smallTable(PL.feedbackRows(false),fullWidth);
-     // First section is the student's front; subsequent students begin on an odd page.
-     body+=sectionEnd(1,index===0?'nextPage':'oddPage');
-     body+=paragraph('参考解析 · '+plan.student.name,{align:'center',bold:true,size:30,after:170});
-     body+=paragraph('答案与本人的题目页题号对应',{align:'center',size:19,after:150});
-     body+=await pageItems(true);
-     if(options.feedback!==false)body+='<w:p><w:pPr><w:keepNext/><w:spacing w:before="80" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr></w:p>'+smallTable(PL.feedbackRows(true),fullWidth);
-     if(index<options.plans.length-1)body+=sectionEnd(1,'nextPage');
    }
  }else{
  const group=options.group;
@@ -354,40 +362,53 @@ async function createDocx(options){
      body+=paragraph(group.names.slice(i,i+5).join('　　'),{size:23,after:120});
    }
  }
- body+=paragraph(title+' · '+date,{align:'center',bold:true,size:30,after:170,pageBreakBefore:!!group});
- const personal=options.student;
- const nameLine=personal?('班级：'+(personal.className||'________')+'　姓名：'+personal.name):'班级：________　姓名：________';
- body+=paragraph(nameLine,{align:'center',size:19,after:190});
- // Single-column front and back can share the same section; only the answer
- // heading needs a new page. Continuous sections are for column changes.
- if(double)body+=sectionEnd(1,'nextPage');
- body+=await pageItems(false);
- if(double)body+=sectionEnd(columns,'continuous');
- if(options.feedback!==false)body+=smallTable([
-   ['完成后勾选（不影响评分）'],
-   ['完成：□ 独立　□ 某一步卡住　□ 需要提示'],
-   ['针对性：□ 正好练到　□ 部分相关　□ 不太适合'],
-   ['困难：□ 题图　□ 规律　□ 步骤衔接　□ 作图表达　□ 其他：________']
- ],fullWidth);
- if(double)body+=sectionEnd(1,'continuous');
- body+=paragraph('参考答案 · 自我核对',{align:'center',bold:true,size:30,after:170,pageBreakBefore:!double});
- body+=paragraph('答案与题目页题号对应'+(personal?' · '+personal.name:''),{align:'center',size:19,after:170});
- if(double)body+=sectionEnd(1,'nextPage');
- body+=await pageItems(true);
- if(double)body+=sectionEnd(columns,'continuous');
- body+=smallTable([['核对后：□ 能独立重做　□ 看懂但有困难　□ 需要教师讲解']],fullWidth);
+ // Use the same native sections for a single worksheet and every personalized copy.
+ const copies=options.plans||[{student:options.student,items}];
+ for(const [index,copy] of copies.entries()){
+   items=copy.items;
+   if(!items?.length||(options.plans&&!copy.student?.name))throw Error('学生或题目为空');
+   const personal=copy.student;
+   double=(copy.layout||options.layout)==='double';
+   columnWidth=double?4848:fullWidth;
+   compactFigures=copy.compactFigures??options.compactFigures;
+   paperBlocks=copy.paperBlocks||options.paperBlocks;
+   const start=index===0?'nextPage':options.answerMode==='separate'?'nextPage':'oddPage';
+   body+=paragraph(title+' · '+date,{align:'center',bold:true,size:30,after:170,pageBreakBefore:!!group});
+   const nameLine=personal?('班级：'+(personal.className||'________')+'　姓名：'+personal.name):'班级：________　姓名：________';
+   body+=paragraph(nameLine,{align:'center',size:19,after:190});
+   if(double)body+=sectionEnd(1,start);
+   body+=await pageItems(false);
+   // A full-width continuous section after unbalanced columns can spill onto a blank page.
+   const inColumn=double&&editable;
+   if(double&&!inColumn)body+=sectionEnd(2,'continuous');
+   if(options.feedback!==false)body+=feedbackTable(false,inColumn);
+   if(double)body+=sectionEnd(inColumn?2:1,'continuous');
+   else if(options.plans)body+=sectionEnd(1,start);
+   body+=paragraph('参考答案 · 自我核对',{align:'center',bold:true,size:30,after:170,pageBreakBefore:!double&&!options.plans});
+   body+=paragraph('答案与题目页题号对应'+(personal?' · '+personal.name:''),{align:'center',size:19,after:170});
+   if(double)body+=sectionEnd(1,'nextPage');
+   body+=await pageItems(true);
+   if(double&&!inColumn)body+=sectionEnd(2,'continuous');
+   if(options.feedback!==false)body+=feedbackTable(true,inColumn);
+   finalColumns=inColumn?2:1;
+   finalStart=double?'continuous':options.plans?'nextPage':null;
+   if(index<copies.length-1)body+=sectionEnd(finalColumns,finalStart||'nextPage');
+ }
  }
  const doc='<w:document xmlns:w="'+W+'" xmlns:r="'+REL+'" xmlns:wp="'+WP+'" xmlns:a="'+DRAW+'" xmlns:pic="'+PIC+'"><w:body>'+body+
- sectionProperties(1,options.plans?'nextPage':double?'continuous':null)+'</w:body></w:document>';
+ sectionProperties(finalColumns,finalStart)+'</w:body></w:document>';
  const imageRefs=[...doc.matchAll(/<a:blip r:embed="([^"]+)"/g)].map(match=>match[1]);
  const imageRels=rels.filter(rel=>rel.type===PICREL),usedRefs=new Set(imageRefs);
  if(imageRefs.length!==imageRels.length||usedRefs.size!==imageRels.length||imageRels.some(rel=>!usedRefs.has(rel.id)||!files.has('word/'+rel.target)))throw Error('Word 题图引用校验失败，请重新生成。');
  const footer='<w:ftr xmlns:w="'+W+'"><w:p><w:pPr><w:jc w:val="right"/></w:pPr>'+textRun('第 ',false,18)+'<w:fldSimple w:instr="PAGE">'+textRun('1',false,18)+'</w:fldSimple>'+textRun(' / ',false,18)+'<w:fldSimple w:instr="NUMPAGES">'+textRun('1',false,18)+'</w:fldSimple>'+textRun(' 页',false,18)+'</w:p></w:ftr>';
+ const bodyStyles=[['PhysicsStem','物理题干'],['PhysicsOption','物理选项'],['PhysicsAnswer','物理解析']].map(([id,name])=>
+   '<w:style w:type="paragraph" w:styleId="'+id+'"><w:name w:val="'+name+'"/><w:basedOn w:val="Normal"/><w:qFormat/>'+
+   '<w:pPr><w:spacing w:line="310" w:lineRule="atLeast"/></w:pPr></w:style>').join('');
  const styles='<w:styles xmlns:w="'+W+'"><w:style w:type="paragraph" w:default="1" w:styleId="Normal">'+
    '<w:name w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>'+
    '<w:rPr><w:rFonts w:ascii="Microsoft YaHei" w:hAnsi="Microsoft YaHei" w:eastAsia="Microsoft YaHei"/>'+
-   '<w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="en-US" w:eastAsia="zh-CN"/></w:rPr></w:style></w:styles>';
- const settings='<w:settings xmlns:w="'+W+'"><w:compat>'+
+   '<w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="en-US" w:eastAsia="zh-CN"/></w:rPr></w:style>'+bodyStyles+'</w:styles>';
+ const settings='<w:settings xmlns:w="'+W+'"><w:compat>'+(editable?'<w:noColumnBalance/>':'')+
    '<w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="12"/>'+
    '</w:compat></w:settings>';
  const parts=[

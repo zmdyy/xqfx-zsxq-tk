@@ -4,6 +4,7 @@
 const KEY='precisionPracticeV1';
 const clean=v=>String(v??'').normalize('NFKC').trim();
 const cls=v=>root.StudentNameSearch?.normalizeClassName(clean(v))||clean(v).replace(/班$/,'').replace(/^0+(?=\d)/,'');
+const classLabel=value=>clean(value).replace(/班$/,'')+'班';
 const personKey=p=>JSON.stringify([cls(p.className),clean(p.name)]);
 const peopleOf=list=>[...new Map((list||[]).map(p=>({name:clean(p.name),className:cls(p.className)})).filter(p=>p.name&&p.className).map(p=>[personKey(p),p])).values()];
 const entryKey=e=>JSON.stringify([e.batchId,e.subject,e.itemName,e.questionId]);
@@ -103,11 +104,14 @@ function render(message=''){
  body.append(el('p',count.people+' 名学生 · '+count.questions+' 道不同题目 · '+count.assignments+' 人题次'+(d.entries.length?' · '+d.bankName:'')));
  if(!plans.length)body.append(el('p','从小题热力图打开推荐练习，勾选学生后点击“加入精准布置篮”。不同原题的练习会自动按学生累积。'));
  else{
+   const settings=el('section',null,'precision-settings');
+   root.PhysicsPaperLayout.mountSettings(settings,'pp-');
+   body.append(settings);
    const table=el('table'),thead=el('thead'),tr=el('tr');
    for(const t of ['班级 / 姓名','练习题目与对应原题','题量'])tr.append(el('th',t));thead.append(tr);table.append(thead);
    const tbody=el('tbody');
    for(const p of plans){
-     const row=el('tr'),person=el('td',p.student.className+' 班');person.append(el('div',p.student.name));row.append(person);
+     const row=el('tr'),person=el('td',classLabel(p.student.className));person.append(el('div',p.student.name));row.append(person);
      const cell=el('td');
      for(const q of p.questions){
        const line=el('div',null,'precision-question'),info=el('div');
@@ -124,33 +128,98 @@ function render(message=''){
  const individual=button('按学生导出 Word',()=>void exportWord('individual',status),'precision-primary');
  clear.disabled=!plans.length;individual.disabled=!plans.length;shared.disabled=!uniform(plans);
  shared.title=shared.disabled?'只有所有学生题目完全相同时才能导出统一练习':'一套题目附学生名单封面';
- foot.append(clear,shared,individual,status);
+ const preview=button('预览 A4',()=>void previewStudent(status));
+ preview.disabled=!plans.length;
+ foot.append(clear,preview,shared,individual,status);
  if(plans.length&&!uniform(plans)&&!message)status.textContent='学生题目不同，请按学生导出；同一学生重复选入的题目已合并。';
+}
+const control=id=>dialog.querySelector('#pp-'+id);
+function previewEngine(plan,host,notice,background=false){
+ const nodes={printPreview:host,previewStatus:notice,layoutDecision:null,previewDialog:null};
+ return root.PhysicsPaperLayout.createPreview({
+   window:root,$:id=>Object.hasOwn(nodes,id)?nodes[id]:control(id),background,
+   getItems:()=>plan.items,getStudent:()=>plan.student,today:()=>new Date().toISOString().slice(0,10),
+   tell:message=>notice.textContent=message
+ });
+}
+async function loadPlans(){
+ if(owner!==workspace())throw Error('学情工作区已切换，请重新打开');
+ const d=read(),bank=await root.PhysicsBankWorkspace.readForPractice(d.bankId);
+ if(owner!==workspace()||JSON.stringify(d)!==JSON.stringify(read()))throw Error('布置篮已变化，请重新打开');
+ return {d,plans:prepare(d,bank)};
+}
+async function previewStudent(status){
+ const popup=el('dialog',null,'precision-preview');
+ const head=el('div',null,'precision-head'),student=el('select'),notice=el('span','正在读取题库…');
+ student.setAttribute('aria-label','预览学生');
+ const host=el('div',null,'sheet-container');
+ head.append(student,notice,button('关闭',()=>popup.close()));popup.append(head,host);
+ document.body.append(popup);
+ popup.onclose=()=>popup.remove();popup.showModal();
+ try{
+   const {plans}=await loadPlans();
+   if(!popup.open)return;
+   for(const plan of plans)student.add(new Option(classLabel(plan.student.className)+' '+plan.student.name));
+   const show=async()=>{
+     student.disabled=true;
+     try{
+       const plan=plans[student.selectedIndex];
+       if(plan)await previewEngine(plan,host,notice).showPreview();
+     }finally{student.disabled=false;}
+   };
+   student.onchange=show;await show();
+ }catch(e){status.textContent=e.message;popup.close();}
+}
+async function paperOptions(plans,status){
+ const host=el('div',null,'precision-measure'),notice=el('span');
+ document.body.append(host);
+ try{
+  const api=previewEngine(plans[0],host,notice,true);
+  const requested=control('layout').value;
+  const options={title:'物理精准练习',flow:control('wordFlow').value,answerMode:control('answerMode').value,
+   feedback:control('feedback').checked,answerSections:api.answerSections(),answerCoreSections:api.answerCoreSections()};
+  const layouts=new Map();
+  for(const [i,plan] of plans.entries()){
+   status.textContent='正在排版 '+(i+1)+' / '+plans.length;
+   const key=JSON.stringify(plan.items.map(item=>item.id));
+   if(!layouts.has(key)){
+    const engine=previewEngine(plan,host,notice,true);
+    const p=requested==='auto'?await engine.showPreview():engine.buildPages(requested);
+    if(!p)throw Error(notice.textContent||'无法完成排版');
+    layouts.set(key,{layout:p.layout,compactFigures:p.compactFigures,paperBlocks:p.paperBlocks});
+   }
+   Object.assign(plan,layouts.get(key));
+  }
+  return options;
+ }finally{host.remove();}
 }
 async function exportWord(mode,status){
  if(busy)return;
  busy=true;
- const controls=[...dialog.querySelectorAll('button')].map(b=>[b,b.disabled]);
+ const controls=[...dialog.querySelectorAll('button,select,input')].map(b=>[b,b.disabled]);
  controls.forEach(([b])=>b.disabled=true);
  status.textContent='正在读取题库并核对练习…';
  try{
    if(owner!==workspace())throw Error('学情工作区已切换，请重新打开');
-   const d=read(),draft=plansFor(d);
-   if(!draft.length)throw Error('布置篮为空');
-   if(mode==='group'&&!uniform(draft))throw Error('各学生题目不同，不能统一出卷');
-   const bank=await root.PhysicsBankWorkspace.readForPractice(d.bankId);
-   if(owner!==workspace())throw Error('学情工作区已切换，已取消导出');
-   const plans=prepare(d,bank),exams=[...new Map(d.entries.map(e=>[e.batchId,{id:e.batchId,label:e.batchLabel||e.batchId}])).values()];
-   const options={title:'物理精准练习',layout:'single',answerSections:['知识点','分析','解析'],feedback:true};
-   if(mode==='group'){options.items=plans[0].items;options.group={examLabel:exams.map(e=>e.label).join(' / '),summary:'共 '+plans.length+' 人 · '+plans[0].items.length+' 道题',names:plans.map(p=>p.student.className+'班 '+p.student.name)};}
-   else Object.assign(options,{plans,pairedPages:true,compactFeedback:true});
+   const {d,plans}=await loadPlans();
+   if(!plans.length)throw Error('布置篮为空');
+   if(mode==='group'&&!uniform(plansFor(d)))throw Error('各学生题目不同，不能统一出卷');
+   const exams=[...new Map(d.entries.map(e=>[e.batchId,{id:e.batchId,label:e.batchLabel||e.batchId}])).values()];
+   const pending=new Set(plans.flatMap(p=>p.items.filter(i=>i.q.review!=='approved').map(i=>i.id)));
+   if(pending.size&&!root.confirm('有 '+pending.size+' 道题尚未审核，请核对题干、公式、配图和答案。继续导出吗？'))return;
+   const options=await paperOptions(mode==='group'?plans.slice(0,1):plans,status);
+   if(mode==='group'){
+     const {student,...sheet}=plans[0];Object.assign(options,sheet);
+     options.group={examLabel:exams.map(e=>e.label).join(' / '),summary:'共 '+plans.length+' 人 · '+sheet.items.length+' 道题',names:plans.map(p=>classLabel(p.student.className)+' '+p.student.name)};
+   }else options.plans=plans;
+   const layout=mode==='group'?options.layout:plans.every(p=>p.layout===plans[0].layout)?plans[0].layout:'mixed';
    status.textContent='正在生成 Word…';
    const blob=await root.PhysicsWordExport.createDocx(options);
    if(!blob?.size)throw Error('Word 文件为空');
-   if(owner!==workspace())throw Error('学情工作区已切换，已取消导出');
+   if(owner!==workspace()||JSON.stringify(d)!==JSON.stringify(read()))throw Error('布置篮或工作区已变化，已取消导出');
    const id='precision-'+(root.crypto?.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2));
    const filename='物理精准练习_'+plans.length+'人_'+new Date().toISOString().slice(0,10)+'.docx';
-   const H=root.PracticeExportHistory,record=H.create({id,filename,source:'precision',scoreWorkspaceId:owner,exam:exams.length===1?exams[0]:{id:'',label:exams.map(e=>e.label).join(' / ')},subject:'物理',groupLabel:'热力图精准布置',layout:'single',items:H.snapshot(plans.flatMap(p=>p.items)),recipients:plans.map(p=>({...p.student,itemIds:p.items.map(q=>q.id)}))});
+   const H=root.PracticeExportHistory,record=H.create({id,filename,source:'precision',scoreWorkspaceId:owner,exam:exams.length===1?exams[0]:{id:'',label:exams.map(e=>e.label).join(' / ')},subject:'物理',groupLabel:'小题精准布置',layout,items:H.snapshot(plans.flatMap(p=>p.items)),recipients:plans.map(p=>({...p.student,itemIds:p.items.map(q=>q.id)}))});
    record.precisionAssignmentsV1=d.entries;
    const url=URL.createObjectURL(blob),a=el('a');a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
    try{await root.PhysicsBankWorkspace.writeExport(d.bankId,record);status.textContent='已生成 '+plans.length+' 人练习并记录导出；布置篮保留，可继续添加或手动清空。';}

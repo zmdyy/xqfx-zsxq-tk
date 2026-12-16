@@ -799,7 +799,7 @@
 </style>
     <link rel="stylesheet" href="seating.css">
     <link rel="stylesheet" href="analysis-leaderboards.css?v=score-grades">
-<link rel="stylesheet" href="practice-panel.css?v=precision-basket-20261204">
+<link rel="stylesheet" href="practice-panel.css?v=print-flow-1216">
 </head>
 <body>
 <div class="container">
@@ -1169,7 +1169,7 @@
             <button type="button" class="filter-btn precision-entry" data-precision-open>精准布置篮（0人）</button>
             <button type="button" class="filter-btn" id="collectiveHeatmapExportPngBtn" title="按4倍像素尺寸导出完整热力图" disabled>高清 PNG</button>
             <button type="button" class="filter-btn" id="collectiveHeatmapExportSvgBtn" title="矢量格式，放大清晰，适合打印和插入文档" disabled>矢量 SVG</button>
-            <span id="collectiveHeatmapLegendText" style="font-size:12px;color:#64748b;margin-left:auto;">得分率：颜色越偏红表示得分率越低，越偏蓝表示得分率越高</span>
+            <span id="collectiveHeatmapLegendText" style="font-size:12px;color:#64748b;margin-left:auto;">得分率：深紫色表示低分，亮黄色表示高分</span>
         </div>
         <div id="collectiveHeatmapEmpty" class="diagnosis-empty" style="display:none;">暂无可绘制的小题数据。</div>
         <div id="collectiveHeatmapScroll" style="overflow-x:auto;overflow-y:hidden;border:1px solid #e5e7eb;border-radius:10px;background:#fff;">
@@ -6763,6 +6763,15 @@ function renderCollectiveDiagnosisLane(type, title, desc, list, fd, subjectName)
 }
 
 var collectiveHeatmapContext = null;
+// Standard Viridis samples. A darker cell always indicates greater difficulty.
+const collectiveViridis = ['#440154', '#470d60', '#48186a', '#482374', '#472d7b', '#453781', '#424086', '#3e4989', '#3b528b', '#375b8d', '#33638d', '#2f6b8e', '#2c728e', '#297a8e', '#26828e', '#23898e', '#21918c', '#1f988b', '#1fa088', '#22a785', '#28ae80', '#32b67a', '#3fbc73', '#4ec36b', '#5ec962', '#70cf57', '#84d44b', '#98d83e', '#addc30', '#c2df23', '#d8e219', '#ece51b', '#fde725'];
+function collectiveHeatLabel(value, mode) {
+    if(value<0)return '#64748b';
+    const t=(mode==='rate'?value:100-value)*(collectiveViridis.length-1)/100;
+    const rgb=collectiveViridis[Math.round(t)].slice(1).match(/../g).map(h=>parseInt(h,16)/255);
+    const linear=rgb.map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4);
+    return .2126*linear[0]+.7152*linear[1]+.0722*linear[2]>.18?'#000000':'#ffffff';
+}
 
 function getCollectiveHeatmapSourceRef(q) {
     if (!q || !q.scoreHeader || typeof uploadedFilesData === 'undefined') return null;
@@ -7276,8 +7285,8 @@ function renderCollectiveHeatmap() {
     }
     if (legendEl) {
         legendEl.textContent = mode === 'anomaly'
-            ? '异常度：全班看低于阈值/个性异常比例；各等级/得分率段看个性异常学生占比'
-            : '得分率：颜色越偏红表示得分率越低，越偏蓝表示得分率越高';
+            ? '异常度越高，颜色越深。全班按低于阈值或个性异常的比例计算，各组按个性异常占比计算'
+            : '得分率：深紫色表示低分，亮黄色表示高分';
     }
 
     if (!questions.length) {
@@ -7294,7 +7303,7 @@ function renderCollectiveHeatmap() {
             data.push({
                 value:[xi, yi, Math.round(value * 10) / 10],
                 heatMeta:{ questionIndex:qm.index, rowIndex:yi },
-                label:{color:value<0?'#64748b':(mode==='rate'?(value<22 || value>80):(value>65))?'#ffffff':'#1f2937'}
+                label:{color:collectiveHeatLabel(value,mode)}
             });
         });
     });
@@ -7310,8 +7319,8 @@ function renderCollectiveHeatmap() {
     var chart = AppCore.charts.initWithCopy(chartEl, null, {renderer:'svg'});
     chartEl.__chart = chart;
     var colors = mode === 'anomaly'
-        ? ['#f8fafc','#ffedd5','#fdba74','#f97316','#dc2626','#7f1d1d']
-        : ['#b91c1c','#f97316','#fde68a','#bfdbfe','#2563eb'];
+        ? collectiveViridis.slice().reverse()
+        : collectiveViridis;
 
     chart.setOption({
         title:{
@@ -7467,7 +7476,7 @@ function renderCollectiveStudentOverviewHeatmap(model, onlyAbnormal, chartEl, sc
             + (onlyAbnormal ? ' · 仅显示异常题' : '') + getCollectiveHeatmapGroupingText(model);
     }
     if (legendEl) {
-        legendEl.textContent = '学生 × 小题：颜色表示本题低于该生其余小题平均的幅度；越红表示越偏离个人常态';
+        legendEl.textContent = '学生 × 小题：颜色表示本题低于该生其余小题平均的幅度；颜色越深，偏离越大';
     }
 
     resetCollectiveHeatmapChart(chartEl);
@@ -7508,7 +7517,7 @@ function renderCollectiveStudentOverviewHeatmap(model, onlyAbnormal, chartEl, sc
         visualMap:{
             min:0,max:maxVal,orient:'horizontal',left:'center',bottom:18,calculable:false,
             text:['高偏离','低偏离'],textStyle:{fontSize:11,color:'#000000'},
-            inRange:{color:['#f8fafc','#ffedd5','#fdba74','#f97316','#dc2626','#7f1d1d']}
+            inRange:{color:collectiveViridis.slice().reverse()}
         },
         series:[{
             type:'heatmap',data:data,progressive:0,label:{show:false},
@@ -7608,8 +7617,7 @@ function showCollectiveReviewedPaper(host, item) {
     void zoomTo(fitZoom);
 }
 
-function showCollectiveHeatmapCellDetail(questionIndex, rowIndex) {
-    var model = collectiveHeatmapContext;
+function showCollectiveHeatmapCellDetail(questionIndex, rowIndex, model = collectiveHeatmapContext) {
     if (!model) return;
     var qm = model.questions[questionIndex];
     var rowInfo = model.rows[rowIndex];
@@ -7619,6 +7627,7 @@ function showCollectiveHeatmapCellDetail(questionIndex, rowIndex) {
     var anomalyRows = new Set((qm.individualEntry && qm.individualEntry.affected || []).map(function(x) { return x.row; }));
     var questionStudents = new Map(cell.qStudents.map(function(x) { return [x.row, x]; }));
     var baselineInfo = buildCollectiveStudentBaselines(model.questions.map(function(x) { return x.q; }));
+    var byScore = rowIndex===0;
     var students = rowInfo.rows.map(function(row) {
         return {
             row: row,
@@ -7629,7 +7638,7 @@ function showCollectiveHeatmapCellDetail(questionIndex, rowIndex) {
         };
     });
     students.sort(function(a, b) {
-        return Number(b.abnormal) - Number(a.abnormal)
+        return (!byScore && Number(b.abnormal) - Number(a.abnormal))
             || (a.question?.rate ?? Infinity) - (b.question?.rate ?? Infinity);
     });
     var abnormalCount = students.filter(function(x) { return x.abnormal; }).length;
@@ -7639,7 +7648,7 @@ function showCollectiveHeatmapCellDetail(questionIndex, rowIndex) {
         + '<span style="font-size:12px;color:#475569;">个性异常 <b style="font-size:16px;color:#b91c1c;">' + abnormalCount + ' / ' + students.length + '</b></span>'
         + '</div>';
 
-    if (rowIndex === 0 && qm.commonEntry) {
+    if (byScore) {
         var lowCount = cell.qStudents.filter(function(x) { return x.rate < model.threshold; }).length;
         html += '<div style="margin-bottom:9px;font-size:12px;color:#475569;">低于阈值 ' + lowCount + ' / ' + cell.qStudents.length + '（有有效得分）</div>';
     }
@@ -7666,6 +7675,22 @@ function showCollectiveHeatmapCellDetail(questionIndex, rowIndex) {
         const practice = body.querySelector('[data-heat-practice]');
         const selectedPeople=()=>[...body.querySelectorAll('[data-ai-student]:checked')].map(box=>students[Number(box.dataset.aiStudent)]).filter(Boolean);
         window.PrecisionPractice?.updateBadges();
+        const toggle=body.querySelector('[data-roster-toggle]');
+        if(toggle){
+            const roster=body.querySelector('.collective-detail-roster');
+            const boxes=[...roster.querySelectorAll('[data-ai-student]')];
+            const sync=()=>{
+                const count=boxes.filter(box=>box.checked).length;
+                toggle.textContent=count===boxes.length?'取消全选':'全选';
+                roster.querySelector('[data-selected-count]').textContent='已选 '+count+' / '+boxes.length+' 人';
+            };
+            toggle.onclick=()=>{
+                const select=boxes.some(box=>!box.checked);
+                boxes.forEach(box=>box.checked=select);
+                sync();
+            };
+            roster.addEventListener('change',sync);sync();
+        }
         if(practice)practice.onclick=()=>{
             const people=selectedPeople();
             void PracticePanel.fromExam(body.querySelector('[data-heat-results]'),{
@@ -7687,8 +7712,11 @@ function showCollectiveHeatmapCellDetail(questionIndex, rowIndex) {
     html += '<div class="collective-practice-actions">' + recommendButton
         + '<button type="button" class="upload-btn" data-ai-start>按人生成AI练习（需api）</button>'
         + (physicsPractice ? '<button type="button" class="upload-btn precision-entry" data-precision-open>精准布置篮（0人）</button>' : '');
-    html += '<span style="font-size:12px">默认勾选个性异常学生，可调整</span></div>';
-    html += '<div class="collective-detail-roster-scroll" role="region" aria-label="学生名单" tabindex="0"><table class="diagnosis-detail-table"><thead><tr><th>选择</th><th>#</th><th>姓名</th><th>班级</th><th>本题得分率</th><th>其余题均值</th><th>偏离</th></tr></thead><tbody>';
+    html += '</div><div class="collective-practice-actions"><button type="button" class="filter-btn" data-roster-toggle>全选</button>'
+        + '<strong data-selected-count aria-live="polite"></strong><span style="font-size:12px">'
+        + (byScore?'默认选中得分率低于 '+Math.round(model.threshold*100)+'% 的学生':'默认选中个性异常学生')+'</span></div>';
+    const answerKey=qm.q.item?.ansHeader;
+    html += '<div class="collective-detail-roster-scroll" role="region" aria-label="学生名单" tabindex="0"><table class="diagnosis-detail-table"><thead><tr><th>选择</th><th>#</th><th>姓名</th><th>班级</th><th>本题得分率</th><th>其余题均值</th><th>偏离</th>'+(answerKey?'<th>学生答案</th>':'')+'</tr></thead><tbody>';
     students.forEach(function(x, i) {
         var rate = x.question?.rate ?? null;
         var personal = x.question
@@ -7696,14 +7724,14 @@ function showCollectiveHeatmapCellDetail(questionIndex, rowIndex) {
             : baselineInfo.averages.get(x.row) ?? null;
         var gap = rate == null || personal == null ? null : Math.round((rate - personal) * 100);
         var name = escapeHtml(x.name);
-        var selection = '<input type="checkbox" data-ai-student="' + i + '"' + (x.abnormal ? ' checked' : '')
+        var selection = '<input type="checkbox" data-ai-student="' + i + '"' + ((byScore ? rate!=null && rate<model.threshold : x.abnormal) ? ' checked' : '')
             + ' aria-label="' + escapeHtml('选择' + x.name + (x.className ? '（' + x.className + '）' : '')) + '">';
         html += '<tr><td>' + selection + '</td><td class="diag-num">' + (i+1) + '</td><td>'
             + (x.abnormal ? '<strong style="color:#b91c1c;">' + name + '</strong>' : name)
             + '</td><td>' + escapeHtml(x.className) + '</td>'
-            + '<td class="diag-num">' + (rate == null ? '—' : Math.round(rate*100) + '%') + '</td>'
+            + '<td class="diag-num">' + (rate == null ? '—' : Math.round(rate*100) + '%' + (qm.q.fullScore?'<br><small>'+x.question.score+' / '+qm.q.fullScore+'</small>':'')) + '</td>'
             + '<td class="diag-num">' + (personal == null ? '—' : Math.round(personal*100) + '%') + '</td>'
-            + '<td class="diag-num">' + (gap == null ? '—' : (gap > 0 ? '+' : '') + gap + '个百分点') + '</td></tr>';
+            + '<td class="diag-num">' + (gap == null ? '—' : (gap > 0 ? '+' : '') + gap + '个百分点')  + '</td>' + (answerKey?'<td>'+escapeHtml(String(x.row[answerKey]??'').trim()||'—')+'</td>':'')+'</tr>';
     });
     html += '</tbody></table></div></div></div>';
     openDetail();
@@ -8784,7 +8812,7 @@ function renderCollectiveTables() {
         const correctAnswer = fd.correctAnswerMap[item.scoreHeader] || '-';
         const knowledgeCell = qkRenderCell(t, item.scoreHeader || '', ss);
         const knowledgeAction = qkRenderAction(t, item.scoreHeader || '', ss);
-        const tr = `<tr${isLow?' class="highlight"':''}><td><a href="#" onclick="showQuestionLowStudents('${attrSafeT}');return false;" style="color:inherit;text-decoration:none;display:block;" title="点击查看低分学生">${escapedT}</a></td><td>${escapeHtml(item.scoreHeader||'')}</td><td>${knowledgeCell}</td><td>${knowledgeAction}</td><td>${avgStr}</td><td>${max}</td><td>${min}</td><td>${escapeHtml(correctAnswer)}</td><td>${wrongDist}</td><td>${rate==='-'?'-':rate+'%'}</td></tr>`;
+        const tr = `<tr${isLow?' class="highlight"':''}><td><a href="#" onclick="showQuestionLowStudents('${attrSafeT}');return false;" style="color:inherit;text-decoration:none;display:block;" title="查看原题、选择学生并布置练习">${escapedT}</a></td><td>${escapeHtml(item.scoreHeader||'')}</td><td>${knowledgeCell}</td><td>${knowledgeAction}</td><td>${avgStr}</td><td>${max}</td><td>${min}</td><td>${escapeHtml(correctAnswer)}</td><td>${wrongDist}</td><td>${rate==='-'?'-':rate+'%'}</td></tr>`;
         allRows.push(tr); if (isLow) lowRows.push(tr);
     });
     document.querySelector('#questionStatsTable tbody').innerHTML = allRows.join('') || '<tr><td colspan="10">无数据</td></tr>';
@@ -9054,44 +9082,19 @@ function showCollectiveStudentDetail(name) {
 }
 
 function showQuestionLowStudents(title) {
-    var fd = getCollectiveFilteredData();
-    var ss = getSelectedSubject();
-    var sc = document.getElementById('collectiveClassFilter').value;
-    var ct = sc ? (/\u73ed$/.test(sc)?sc:sc+'班') : '全部班级';
-    var hc = utilSplitHeaderCols(fd.headers);
-    var qd = utilBuildQuestionDict(hc.scoreCols, hc.ansCols, fd, ss);
-    var item = qd[title];
-    if (!item || item.scoreIdx == null) {
-        showStudentListModal('提示', '题目「' + title.replace(/</g,'&lt;') + '」无详细得分数据');
-        return;
+    const fd=getCollectiveFilteredData(),selected=getSelectedSubject();
+    const hc=utilSplitHeaderCols(fd.headers);
+    const item=utilBuildQuestionDict(hc.scoreCols,hc.ansCols,fd,selected)[title];
+    if(!item?.scoreHeader || !Number(item.fullScore)){
+        showStudentListModal('提示','该题缺少得分列或满分数据。');return;
     }
-    var header = fd.headers[item.scoreIdx];
-    var fullScore = item.fullScore;
-    if (!fullScore) {
-        showStudentListModal('提示', '题目「' + title.replace(/</g,'&lt;') + '」无满分数据，无法计算阈值');
-        return;
-    }
-    var thresholdVal = fullScore * collectiveThreshold / 100;
-    var lowStudents = fd.data.filter(function(r) {
-        var score = collectiveScoreNumber(r[header]);
-        return score!==null && score>=0 && score < thresholdVal;
-    }).sort(function(a,b) { return collectiveScoreNumber(a[header]) - collectiveScoreNumber(b[header]); });
-    if (!lowStudents.length) {
-        showStudentListModal('提示', '题目「' + title.replace(/</g,'&lt;') + '」：<b>无学生低于阈值</b>（' + thresholdVal.toFixed(1) + ' 分 = ' + fullScore + ' × ' + collectiveThreshold + '%），' + ct + '，科目：' + (ss||'全部'));
-        return;
-    }
-    var mt = '题目「' + title.replace(/</g,'&lt;') + '」低分学生（得分 &lt; ' + thresholdVal.toFixed(1) + ' 分，共 ' + lowStudents.length + ' 人）';
-    var info = '科目：' + (ss||'全部') + ' | ' + ct + ' | 阈值：' + collectiveThreshold + '%';
-    var html = '<div style="font-size:12px;color:#888;margin-bottom:6px;">' + info + '</div>';
-    html += '<div style="overflow-x:auto;"><table style="font-size:13px;width:100%;border-collapse:collapse;"><thead><tr><th>#</th><th>姓名</th><th>班级</th><th>得分</th><th>满分</th><th>得分率</th><th>学生答案</th></tr></thead><tbody>';
-    lowStudents.forEach(function(r, i) {
-        var score = collectiveScoreNumber(r[header]);
-        var rate = (score / fullScore * 100).toFixed(1) + '%';
-        var ans = item.ansIdx != null ? (r[fd.headers[item.ansIdx]] || '-') : '-';
-        html += '<tr><td>' + (i+1) + '</td><td>' + escapeHtml(r[fd.nameField]||'') + '</td><td>' + escapeHtml(r[fd.classField]||'') + '</td><td style="color:#e74c3c;font-weight:bold;">' + score + '</td><td>' + fullScore + '</td><td>' + rate + '</td><td>' + escapeHtml(ans) + '</td></tr>';
-    });
-    html += '</tbody></table></div>';
-    showStudentListModal(mt, html);
+    // Match by the original column even when the table spans several subjects.
+    const subject=selected||utilGetSubjectFromHeader(item.scoreHeader);
+    const model=buildCollectiveHeatmapModel(fd,subject);
+    const index=model?.questions.findIndex(q=>q.q.scoreHeader===item.scoreHeader)??-1;
+    if(index<0){showStudentListModal('提示','该题暂无有效成绩。');return;}
+    model.batchId=DataPool.currentBatchId;
+    showCollectiveHeatmapCellDetail(index,0,model);
 }
 
 // ============================================================
@@ -18957,6 +18960,7 @@ function closeErrorNotebookModal() {
 .collective-reviewed-paper-image { display: block; width: 100%; margin: 0 0 8px; padding: 0; border: 0; background: white; cursor: zoom-in; }
 .collective-reviewed-paper-image canvas { display: block; width: 100%; height: auto; }
 .collective-reviewed-paper-image[data-zoom-back="true"] { cursor: zoom-out; }
+.collective-detail-roster .diagnosis-detail-table td { overflow-wrap:anywhere; }
 .collective-detail-roster-scroll { overflow: auto; max-height: 520px; }
 .collective-practice-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 @media (min-width: 1180px) {
@@ -19021,9 +19025,9 @@ function closeStudentListModal() {
 <script src="notebook-practice.js?v=practice-recommendation"></script>
 <script src="full-data-backup.js?v=score-workspaces"></script>
 <script src="question-bank/math-content.js?v=20261014export7"></script>
-<script src="question-bank/paper-layout.js?v=short-option-pairs"></script>
+<script src="question-bank/paper-layout.js?v=print-flow-1216"></script>
 <script src="question-bank/vendor/zip-core-2.25.1.min.js"></script>
-<script src="question-bank/word-export.js?v=precision-basket-20261204"></script>
+<script src="question-bank/word-export.js?v=print-flow-1216"></script>
 <script src="ai-practice-diagnostics.js?v=6"></script>
 <script src="ai-practice-rules.js?v=20261105personal6"></script>
 <script src="ai-practice-core.js?v=20261105personal6"></script>
@@ -19034,7 +19038,7 @@ function closeStudentListModal() {
 <script src="practice-match.js?v=environment-circuit"></script>
 <script src="practice-basket.js?v=practice-recommendation"></script>
 <script src="practice-api.js?v=practice-recommendation"></script>
-<script src="precision-practice.js?v=1"></script>
+<script src="precision-practice.js?v=print-flow-1216"></script>
 <script src="practice-panel.js?v=precision-basket-20261204"></script>
 <script src="ai-practice-ui.js?v=practice-recommendation"></script>
 </body>

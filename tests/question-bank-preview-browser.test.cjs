@@ -117,7 +117,10 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'打印预览验收样例
  assert.deepEqual(await imageQuestions('front'),['2','3']);
  assert.deepEqual(await imageQuestions('back'),['1']);
  await basket(['SHORT0','SHORT1','SHORT2','SHORT3']);await preview('double');
- let groups=await page.locator('#previewFront .paper-column').evaluateAll(cols=>cols.map(c=>[...c.querySelectorAll('.paper-block')].map(b=>Number(b.dataset.question))));assert.deepEqual(groups,[[1,2],[3,4]],'continuous sequence must replace odd/even assignment');
+ let groups=await page.locator('#previewFront .paper-column').evaluateAll(cols=>cols.map(c=>[...c.querySelectorAll('.paper-block')].map(b=>Number(b.dataset.question))));assert.deepEqual(groups,[[1,2,3,4],[]],'editable mode fills the left column');
+ await page.click('#previewCloseBtn');await page.selectOption('#wordFlow','protect');await preview('double');
+ groups=await page.locator('#previewFront .paper-column').evaluateAll(cols=>cols.map(c=>[...c.querySelectorAll('.paper-block')].map(b=>Number(b.dataset.question))));
+ assert.deepEqual(groups,[[1,2],[3,4]],'continuous sequence must replace odd/even assignment');
  assert.ok((await checkBounds()).every(x=>x.contained));
  await page.click('#previewCloseBtn');
  await page.click('#clearBasketBtn');

@@ -41,3 +41,20 @@
 .precision-dialog [role="status"]{flex-basis:100%;color:#245e49}
 .precision-dialog .precision-warning{color:#a63c25}
 @media(max-width:650px){.precision-dialog td,.precision-dialog th{padding:5px;font-size:12px}.precision-body{padding:8px}.precision-dialog .precision-question{align-items:flex-start}}
+.precision-settings{padding:12px;background:#f3f8fb;border:1px solid #d6e4ee;border-radius:8px;display:flex;align-items:center;gap:10px 16px;flex-wrap:wrap}
+.precision-settings .print-setting-fields,.precision-settings fieldset{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+.precision-settings .print-setting-fields{width:100%}
+.precision-settings fieldset{border:none;margin:0;padding:0}
+.precision-settings legend{float:left;margin-right:12px}
+.precision-settings label{display:inline-flex;gap:5px;align-items:center}
+.precision-settings select,.precision-preview select{border:1px solid #adbfce;border-radius:6px;font:inherit;padding:6px;background:white;color:#163552}
+.precision-settings input{width:16px;height:16px;accent-color:#176692}
+.precision-preview{width:min(1000px,98vw);max-height:96vh;border:0;border-radius:10px;padding:0}
+.precision-preview::backdrop{background:#142e4b88}
+.precision-preview .precision-head span{flex:1;min-width:160px;font-size:13px;color:#214765}
+.precision-preview button{border:1px solid #aac0ce;border-radius:6px;padding:7px 14px;background:white;cursor:pointer}
+.precision-preview .sheet-container{max-height:76vh;overflow:auto;padding:12px;background:#e7edf2}
+.precision-preview .paper.sheet,.precision-measure .paper.sheet{margin:0 auto 12px}
+.precision-measure{position:fixed;left:-12000px;top:0;visibility:hidden;width:900px;pointer-events:none}
+.precision-preview .sheet table,.precision-measure .sheet table{margin:0}
+.precision-preview .sheet th,.precision-measure .sheet th{background:white;color:#111}
