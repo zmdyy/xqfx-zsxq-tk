@@ -34,7 +34,7 @@ function updateView(){
  dialog.querySelector('[data-action="preview"]').textContent=viewMode==='read'?'返回编辑':'阅读预览';
  dialog.querySelectorAll('.te-toolbar button,.te-issue [data-action="accept"],.te-issue [data-action="acceptSame"],.te-issue [data-action="correct"]').forEach(b=>b.disabled=saveBusy||!editable||(b.dataset.action==='acceptSame'&&issues[issueIndex]?.needsSource));
  $('tePalette').inert=!editable;
- dialog.querySelectorAll('[data-image-replace],[data-image-add],[data-image-width],[data-image-placement],[data-image-paste],[data-image-remove]').forEach(n=>n.disabled=!editable);
+ dialog.querySelectorAll('[data-image-replace],[data-image-add],[data-image-width],[data-image-placement],[data-image-paste],[data-image-remove],[data-part-media]').forEach(n=>n.disabled=!editable);
  dialog.querySelectorAll('.te-issue [data-action="issuePrev"],.te-issue [data-action="issueNext"]').forEach(b=>b.disabled=saveBusy||!issues.length);
  paintHighlights();
 }
@@ -106,10 +106,68 @@ function insertTex(tex,target=null,r=null){
  const tail=document.createTextNode('');node.after(tail);range=document.createRange();range.setStart(tail,0);range.collapse(true);selectRange(range);changed();scan();
 }
 function textInsert(text){checkpoint();const r=defaultRange();r.deleteContents();const n=document.createTextNode(text);r.insertNode(n);range=document.createRange();range.setStartAfter(n);range.collapse(true);selectRange(range);changed();scan()}
+const partMedia=[
+ {key:'images',indexes:'imageIndexes',label:'题图'},
+ {key:'answerImages',indexes:'answerImageIndexes',label:'答案图'}
+];
+function partImagePicker(){
+ const rows=partMedia.flatMap(({key,indexes,label})=>(work[key]||[]).map((image,j)=>{
+  const name=label+(j+1);
+  const choices=work.parts.map((part,i)=>{
+   const checked=part[indexes]?.includes(j);
+   return '<label title="'+E(part.stem)+'"><input type="checkbox" data-part-media="'+indexes+':'+i+':'+j+'" aria-label="'+name+' 小问'+(i+1)+'"'+(checked?' checked':'')+'>小问 '+(i+1)+'</label>';
+  }).join('');
+  return '<div class="te-assign-row"><button type="button" data-image-zoom="'+key+':'+j+'" aria-label="放大'+name+'"><img alt="'+name+'" src="'+E(mediaSrc(image))+'"></button>'+
+   '<div><strong>'+name+'</strong><span class="te-unassigned">暂未分配，仅保留在整题</span><div class="te-choices">'+choices+'</div></div></div>';
+ }));
+ return rows.length?'<div class="te-assign"><p>请核对配图。共用图可勾选多个小问，点击图片可放大。</p>'+rows.join('')+'</div>':'';
+}
+function showParts(){
+ if(viewMode!=='edit')setView('edit');
+ const panel=dialog.querySelector('.te-parts');
+ panel.open=true;
+ scrollDocumentTo(panel);
+}
+function splitQuestion(fromCard=false){
+ collect();
+ const existing=work.parts?.length;
+ const parts=api.split(work.stem,work);
+ if(existing&&fromCard){
+  // Older editors saved the teacher's text without any image selections.
+  const missing=partMedia.filter(({key,indexes})=>work[key]?.length&&work.parts.some(p=>!Array.isArray(p[indexes])));
+  if(missing.length){
+   checkpoint();
+   for(const {indexes} of missing)work.parts.forEach((part,i)=>{
+    if(Array.isArray(part[indexes]))return;
+    const match=parts.length===work.parts.length&&parts[i]?.id===String(part.id);
+    part[indexes]=match?parts[i][indexes]:[];
+    part.verifiedImages=false;
+   });
+   renderFields();draft();
+  }
+  showParts();return;
+ }
+ if(!parts.length){status('未识别到连续的（1）（2）小问，已保留原内容。',true);return;}
+ if(existing&&!confirm('重新识别会替换现有小问、答案和配图选择，继续吗？'))return;
+ checkpoint();work.parts=parts;resetFeedback();renderFields();draft();scan();showParts();
+}
+function confirmPartImages(){
+ if(!work.parts?.length)return work;
+ const sides=partMedia.filter(({key})=>work[key]?.length);
+ if(!sides.length||work.parts.every(p=>p.verifiedImages&&sides.every(({indexes})=>Array.isArray(p[indexes]))))return work;
+ const rows=sides.flatMap(({key,indexes,label})=>work[key].map((_,j)=>{
+  const numbers=work.parts.flatMap((p,i)=>p[indexes]?.includes(j)?[i+1]:[]);
+  return label+(j+1)+' → '+(numbers.length?'小问 '+numbers.join('、'):'仅保留在整题');
+ }));
+ if(!confirm('确认以下配图并保存？\n'+rows.join('\n')+'\n取消可返回修改。')){
+  showParts();return null;
+ }
+ return {...work,parts:work.parts.map(p=>({...p,imageIndexes:p.imageIndexes||[],answerImageIndexes:p.answerImageIndexes||[],verifiedImages:true}))};
+}
 function renderFields(){
  const box=(label,key)=>'<section class="te-field-section"><h3>'+label+'</h3><div class="te-rich" contenteditable="true" role="textbox" aria-multiline="true" aria-label="'+label+'" data-field="'+key+'">'+rich(getField(key)||'',/stem$/.test(key))+'</div></section>';
  $('teFields').innerHTML=box('题干与选项','stem')+images('images')+box('答案与解析','answer')+images('answerImages')+
- (work.parts?.length?'<details class="te-parts" open><summary>独立小问（分别编辑，不自动覆盖整题）</summary>'+work.parts.map((p,i)=>box('小问 '+(i+1)+' 题干','part:'+i+':stem')+box('小问 '+(i+1)+' 答案','part:'+i+':answer')).join('')+'</details>':'');
+ (work.parts?.length?'<details class="te-parts" open><summary>独立小问（分别编辑，不自动覆盖整题）</summary>'+partImagePicker()+work.parts.map((p,i)=>box('小问 '+(i+1)+' 题干','part:'+i+':stem')+box('小问 '+(i+1)+' 答案','part:'+i+':answer')).join('')+'</details>':'');
  range=null;activeField=fieldNodes()[0];
  updateView();
 }
@@ -167,6 +225,7 @@ async function updateImages(files,key,replacement){
   }else{
    (work[key]??=[]).push(...media);
   }
+  for(const part of work.parts||[])part.verifiedImages=false;
   renderFields();
   draft();
   return true;
@@ -184,6 +243,7 @@ function removeImage(target){
  work[key].splice(index,1);
  const indexesKey=key==='images'?'imageIndexes':'answerImageIndexes';
  for(const part of work.parts||[]){
+  part.verifiedImages=false;
   if(!Array.isArray(part[indexesKey]))continue;
   part[indexesKey]=part[indexesKey].filter(i=>i!==index).map(i=>i>index?i-1:i);
  }
@@ -345,8 +405,9 @@ async function save(next=false){
  if(saveBusy)return false;collect();if(!work.stem.trim()){status('题干不能为空',true);return false}
  const invalid=fieldNodes().flatMap(n=>root.PhysicsMathContent.validate(getField(n.dataset.field)).filter(e=>e.type==='数学结构解析失败'||e.type==='数学定界符不成对'));
  if(invalid.length){status('公式结构未通过检查，请先修复：'+invalid[0].type,true);return false}
+ const confirmed=confirmPartImages();if(!confirmed)return false;
  setEditorBusy(true);
- try{await writing;const result=await api.commit(base,work,creating);if(creating){
+ try{await writing;const result=await api.commit(base,confirmed,creating);if(creating){
   creating=false;
   if(api.remove)dialog.querySelector('[data-action="cancel"]').insertAdjacentHTML('afterend',
    '<button class="te-delete" data-action="delete" disabled>删除该题</button>');
@@ -362,7 +423,8 @@ async function open(id,options={}){
  creating=!stored;
  session++;base=clone(found);if(!base.id)base.id=id;work=clone(base);undo=[];redo=[];issueIndex=0;const d=await api.getDraft(id);let note='未修改';
  if(d){if(root.PhysicsBankPackage.normalizeFingerprint(d.baseFingerprint)===fingerprint(base)){Object.assign(work,clone(d.content));note='已恢复未正式保存的草稿'}else{note='存在基于旧版本的草稿，请在历史中查看后恢复';}}
- build(options);renderFields();fillMeta();comparison();palette();scan();status(note);if(d&&root.PhysicsBankPackage.normalizeFingerprint(d.baseFingerprint)!==fingerprint(base)){$('teOldDraft').hidden=false;$('teOldDraft').onclick=()=>{if(confirm('恢复旧草稿会替换当前编辑内容，正式版本在点击保存前不变。继续？')){checkpoint();Object.assign(work,clone(d.content));renderFields();fillMeta();draft();scan()}}}lockBackground();if(!dialog.open)dialog.showModal();$('teDocumentScroll').scrollTop=0;$('teControls').scrollTop=0;getSelection().removeAllRanges();locate(false);
+ build(options);renderFields();fillMeta();comparison();palette();scan();status(note);if(d&&root.PhysicsBankPackage.normalizeFingerprint(d.baseFingerprint)!==fingerprint(base)){$('teOldDraft').hidden=false;$('teOldDraft').onclick=()=>{if(confirm('恢复旧草稿会替换当前编辑内容，正式版本在点击保存前不变。继续？')){checkpoint();Object.assign(work,clone(d.content));renderFields();fillMeta();draft();scan()}}}lockBackground();if(!dialog.open)dialog.showModal();$('teDocumentScroll').scrollTop=0;$('teControls').scrollTop=0;getSelection().removeAllRanges();
+ if(options.split)splitQuestion(true);else locate(false);
 }
 function build(options){
  clearTimeout(scanTimer);clearTimeout(appliedTimer);clearHighlights();issues=[];feedback=null;recentChanges=[];resumeIndex=0;
@@ -402,6 +464,15 @@ function init(options){
  });
  dialog.addEventListener('change',async e=>{if(e.target.id==='teGroup')palette();if(e.target.id==='teCompareTab')setView(e.target.value);if(e.target.id==='teSourceFile'){try{await sourceFile(e.target.files[0])}catch(err){status('原件读取失败：'+err.message,true)}return;}
  const ds=e.target.dataset;
+ if(ds.partMedia){
+   const [key,i,j]=ds.partMedia.split(':'),part=work.parts[i];
+   checkpoint();
+   const indexes=new Set(part[key]||[]);
+   if(e.target.checked)indexes.add(Number(j));else indexes.delete(Number(j));
+   part[key]=[...indexes].sort((a,b)=>a-b);
+   part.verifiedImages=false;
+   draft();return;
+ }
  if(ds.imagePlacement){
    checkpoint();
    const [key,index]=ds.imagePlacement.split(':'),image=work[key][index],value=JSON.parse(e.target.value);
@@ -463,7 +534,10 @@ function init(options){
  if(a==='issuePrev'||a==='issueNext'){if(!issues.length)return;if(feedback){feedback=null;issueIndex=(resumeIndex+(a==='issuePrev'?issues.length-1:0))%issues.length;}else issueIndex=(issueIndex+(a==='issueNext'?1:issues.length-1))%issues.length;showIssue();locate();return}
  if(a==='cancel'){if(confirm('放弃本次草稿，恢复当前正式版本？')){await writing;work=clone(base);undo=[];redo=[];resetFeedback();renderFields();fillMeta();scan();await api.setDraft(work.id,null);status('已取消本次修改')}return}
  if(a==='history'){restoreHistory();return}if(a==='diff'){const keys=diff();$('teHistoryBody').innerHTML=keys.length?keys.map(k=>'<h3>'+E(k)+'</h3><div class="te-diff"><pre>'+E(['images','answerImages'].includes(k)?'图片 '+(base[k]||[]).length+' 张（原图保留于历史版本）':typeof base[k]==='string'?base[k]:JSON.stringify(base[k],null,2))+'</pre><pre>'+E(['images','answerImages'].includes(k)?'图片 '+(work[k]||[]).length+' 张（可在编辑区核对）':typeof work[k]==='string'?work[k]:JSON.stringify(work[k],null,2))+'</pre></div>').join(''):'没有内容修改';$('teHistoryDialog').showModal();return}
- if(a==='split'||a==='clearParts'){collect();if(work.parts?.length&&!confirm('替换现有小问草稿？正式版本仍可在历史中恢复。'))return;checkpoint();work.parts=a==='split'?api.split(work.stem):[];resetFeedback();renderFields();draft();scan()}
+ if(a==='split'){splitQuestion();return}
+ if(a==='clearParts'&&work.parts?.length&&confirm('取消拆题会清除小问草稿，继续吗？')){
+  collect();checkpoint();work.parts=[];resetFeedback();renderFields();draft();scan();
+ }
  }catch(err){status(err.message,true)}});
  $('teHistoryBody').addEventListener('click',e=>{const b=e.target.closest('[data-history]');if(b){checkpoint();Object.assign(work,clone(base.teacherHistoryV1[Number(b.dataset.history)].before));resetFeedback();renderFields();fillMeta();draft();scan();$('teHistoryDialog').close()}});
  $('teMathDialog').addEventListener('mousedown',e=>{if(e.target.closest('[data-math-script],[data-math-insert]'))e.preventDefault()});

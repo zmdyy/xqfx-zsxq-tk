@@ -258,6 +258,7 @@
 .library .qtop .q-pending{background:#fff0dd;color:#744116}
 .library .qtop .q-review.approved{background:#d9f1e7;color:#1a593e}
 .library .qsource{color:#4a6278}
+.library .qfootright{margin-left:auto;justify-content:flex-end}
 .library .qfooter{border-top:1px solid #e3ebf2;padding-top:9px}
 .qimage img{max-height:156px;max-width:235px}
 .sidebar{background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important;display:flex;flex-direction:column;gap:13px;min-width:0}

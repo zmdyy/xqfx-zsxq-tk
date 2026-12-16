@@ -68,6 +68,9 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'打印预览验收样例
  q('ILLUSTRATED','《天工开物》中的场景。\nA、拉弓 | B、推车 | C、制糖 | D、桔槔\n拉力 | 推力 | 密度 | 杠杆\nA. A\nB. B\nC. C\nD. D','B',{type:'选择题',images:[{data:image('A')},{data:image('B')},{data:image('C')}]}),
  q('LEVER','下列属于费力杠杆的是（　　）\nA. 汽车方向盘\nB. 门把手\nC. 水龙头\nD. 雨刮器','D',{type:'选择题',images:['A','B','C','D'].map(label=>({data:image(label)}))}),
  q('CELLFIGURES','《天工开物》中的四个场景。\nA、拉弓 | B、推车 | C、制糖 | D、桔槔\n | | | \n拉力 | 推力 | 密度 | 杠杆\nA. A\nB. B\nC. C\nD. D','B',{type:'选择题',images:['A','B','C','D'].map(label=>({data:image(label)}))}),
+ q('PARTS','探究磁场方向。\n（1）提出猜想。\n（2）指针如图所示，判断方向。\n（3）交换接线。\n（4）总结规律。','（1）见图。（2）向北。（3）反向。（4）略。',{
+  images:[{data:image('A'),sourcePlacement:{kind:'paragraph',text:'（4）总结规律。'}}],answerImages:[{data:image('B')}]
+ }),
  q('HUGE','不可拆分答题表。\n项目 | 数值\n'+Array.from({length:65},(_,i)=>'实验'+i+' | 待填写').join('\n'))];
  await page.evaluate(qs=>new Promise(resolve=>{const r=indexedDB.open(PhysicsBankWorkspace.current().dbName);r.onsuccess=()=>{const tx=r.result.transaction('questions','readwrite');qs.forEach(q=>tx.objectStore('questions').put(q));tx.oncomplete=()=>{r.result.close();resolve();};};}),items);await page.reload();await page.waitForSelector('[data-add="LONG"]');
  await page.click('#moreFiltersBtn');
@@ -86,6 +89,33 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'打印预览验收样例
  const basket=async ids=>{if(await page.locator('#previewDialog').isVisible())await page.click('#previewCloseBtn');const b=page.locator('#clearBasketBtn');await b.click();for(const id of ids)await page.locator('[data-add="'+id+'"]').click();};
  const preview=async layout=>{await page.selectOption('#layout',layout);await page.click('#previewBtn');await page.waitForFunction(()=>document.querySelector('#previewStatus').textContent.includes('采用')||document.querySelector('#previewStatus').textContent.includes('预览失败'));assert.ok(!(await page.locator('#previewStatus').innerText()).includes('预览失败'));};
  const checkBounds=async()=>page.evaluate(()=>[...document.querySelectorAll('.sheet:not(.oversize) .paper-block')].map(b=>{const r=b.getBoundingClientRect(),c=b.closest('.paper-column').getBoundingClientRect();return {id:b.dataset.blockId,contained:r.bottom<=c.bottom+1&&r.right<=c.right+1&&r.top>=c.top-1};}));
+ // A picture following the last paragraph can refer to a different subquestion.
+ const shortcut=page.locator('[data-split="PARTS"]');
+ assert.equal(await shortcut.evaluate(b=>b.nextElementSibling.dataset.similar),'PARTS');
+ await shortcut.click();
+ await page.waitForSelector(".te-assign");
+ const mapping=()=>page.locator('[data-part-media]:checked').evaluateAll(nodes=>nodes.map(n=>n.dataset.partMedia));
+ assert.deepEqual(await mapping(),['imageIndexes:1:0','answerImageIndexes:0:0']);
+ assert.ok(await page.locator('.te-assign').evaluate(n=>n.getBoundingClientRect().top<document.querySelector('#teDocumentScroll').getBoundingClientRect().bottom));
+ await page.check('[data-part-media="imageIndexes:2:0"]');
+ await page.click('[data-action="undo"]');
+ assert.deepEqual(await mapping(),['imageIndexes:1:0','answerImageIndexes:0:0']);
+ await page.click('[data-action="redo"]');
+ await page.fill('[data-field="part:0:answer"]','教师补充答案');
+ await page.click('[data-action="save"]');
+ await page.waitForFunction(()=>document.querySelector('#teStatus').textContent.includes('正式版本已保存'));
+ await page.click('[data-action="close"]');
+ url.searchParams.delete("concept_name");await page.goto(url.href);
+ await shortcut.click();
+ await page.waitForSelector(".te-assign");
+ assert.deepEqual(await mapping(),['imageIndexes:1:0','imageIndexes:2:0','answerImageIndexes:0:0']);
+ assert.equal(await page.locator('[data-field="part:0:answer"]').innerText(),'教师补充答案');
+ await page.click('[data-action="close"]');
+ await page.locator('.qcard').filter({has:shortcut}).locator('details:has([data-add="PARTS::1"]) summary').click();
+ await basket(['PARTS::1','PARTS::2','PARTS::3','PARTS::4']);await preview('single');
+ const imageQuestions=side=>page.locator('.sheet[data-side="'+side+'"] .paper-block:has(img)').evaluateAll(ns=>ns.map(n=>n.dataset.question));
+ assert.deepEqual(await imageQuestions('front'),['2','3']);
+ assert.deepEqual(await imageQuestions('back'),['1']);
  await basket(['SHORT0','SHORT1','SHORT2','SHORT3']);await preview('double');
  let groups=await page.locator('#previewFront .paper-column').evaluateAll(cols=>cols.map(c=>[...c.querySelectorAll('.paper-block')].map(b=>Number(b.dataset.question))));assert.deepEqual(groups,[[1,2],[3,4]],'continuous sequence must replace odd/even assignment');
  assert.ok((await checkBounds()).every(x=>x.contained));

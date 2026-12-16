@@ -364,7 +364,7 @@ function renderActiveFilters(){
 }
 
 function questionCard(q){let name=({'cross':'真实交叉','single':'单知识点','parallel':'并列小问','options':'选项辨析','pending':'关系待审'})[q.relation||'pending'];let quality=q.hasMath?' ⚠ Word公式需逐题核对':'';let pics=(q.images||[]).slice(0,3).map((x,index)=>'<img data-image-index="'+index+'" alt="原题图" loading="lazy" decoding="async">').join('');let parts=(q.parts||[]).map(p=>'<div class="basket-item"><span class="title">'+esc(p.label+' '+p.stem.slice(0,40))+'</span><button class="small" data-similar="'+esc(q.id+'::'+p.id)+'">找相似题</button><button class="small" data-add="'+esc(q.id+'::'+p.id)+'">＋此小问</button></div>').join('');
-return '<article class="qcard"><div class="qtop"><strong>'+esc(q.type+' · 第'+(q.sourceNo||'?')+'题')+'</strong><div class="right"><span class="tag">'+esc(q.difficulty||'难度待审')+'</span><span class="tag q-review '+(q.review==='approved'?'approved':'q-pending')+'">'+(q.review==='approved'?'已审核':'待审核')+'</span></div></div><div class="qsource"><strong title="'+esc(q.source||'')+'">'+esc(window.PhysicsQuestionSources?.title(q)||q.source)+'</strong>'+esc(name)+(quality?' · '+esc(quality):'')+' · 已布置 '+actualAssignments(q.id,'').length+' 次</div>'+sourceDetails(q)+'<div class="qstem">'+(window.PhysicsMathContent?window.PhysicsMathContent.html(window.PhysicsMathContent.preview(window.PhysicsPaperLayout.fillBlanks(q.stem||''),600)):esc((q.stem||'').slice(0,260)))+'</div><div class="qimage">'+pics+'</div><div class="qfooter"><div class="qfootleft">'+(q.concept_ids?.length?q.concept_ids.map(id=>state.catalogById.get(id)?.name||id):q.tags||[]).slice(0,8).map(x=>'<span class="tag">'+esc(x)+'</span>').join('')+'</div><div class="qfootright"><button class="small" data-similar="'+esc(q.id)+'">找相似题</button><button class="small" data-edit="'+esc(q.id)+'">编辑 / 审核</button><button class="small primary" data-add="'+esc(q.id)+'">＋整题</button></div></div>'+(parts?'<details><summary>独立子题 ('+q.parts.length+')</summary>'+parts+'</details>':'')+'</article>'}
+return '<article class="qcard"><div class="qtop"><strong>'+esc(q.type+' · 第'+(q.sourceNo||'?')+'题')+'</strong><div class="right"><span class="tag">'+esc(q.difficulty||'难度待审')+'</span><span class="tag q-review '+(q.review==='approved'?'approved':'q-pending')+'">'+(q.review==='approved'?'已审核':'待审核')+'</span></div></div><div class="qsource"><strong title="'+esc(q.source||'')+'">'+esc(window.PhysicsQuestionSources?.title(q)||q.source)+'</strong>'+esc(name)+(quality?' · '+esc(quality):'')+' · 已布置 '+actualAssignments(q.id,'').length+' 次</div>'+sourceDetails(q)+'<div class="qstem">'+(window.PhysicsMathContent?window.PhysicsMathContent.html(window.PhysicsMathContent.preview(window.PhysicsPaperLayout.fillBlanks(q.stem||''),600)):esc((q.stem||'').slice(0,260)))+'</div><div class="qimage">'+pics+'</div><div class="qfooter"><div class="qfootleft">'+(q.concept_ids?.length?q.concept_ids.map(id=>state.catalogById.get(id)?.name||id):q.tags||[]).slice(0,8).map(x=>'<span class="tag">'+esc(x)+'</span>').join('')+'</div><div class="qfootright"><button class="small" data-split="'+esc(q.id)+'">识别独立小问</button><button class="small" data-similar="'+esc(q.id)+'">找相似题</button><button class="small" data-edit="'+esc(q.id)+'">编辑 / 审核</button><button class="small primary" data-add="'+esc(q.id)+'">＋整题</button></div></div>'+(parts?'<details><summary>独立子题 ('+q.parts.length+')</summary>'+parts+'</details>':'')+'</article>'}
 
 let resultObserver=null,resultKey='',renderedQuestions=0;
 const RESULT_BATCH=48;
@@ -1225,6 +1225,7 @@ bindSearch();$('classFilter').addEventListener('input',render);
 for(let id of ['typeFilter','difficultyFilter','usedFilter','relationFilter','reviewFilter','assessmentFilter','conceptRoleFilter','sourceFilter','batchFilter'])$(id)?.addEventListener('change',render);
 
 $('results').addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;
+ if(b.dataset.split)return openEditor(b.dataset.split,{split:true});
  if(b.dataset.similar){
   const id=b.dataset.similar,q=findQuestion(id),partId=id.split('::')[1],card=b.closest('.qcard');
   if(!q)return;
@@ -1264,7 +1265,94 @@ $('backupHistoryBtn').onclick=()=>backup(true);
 }
 
 function field(name,id,value,textarea){return '<label class="wide">'+esc(name)+(textarea?'<textarea id="'+id+'">'+esc(value)+'</textarea>':'<input id="'+id+'" value="'+esc(value)+'">')+'</label>'}
-function splitParts(stem){let s=String(stem||''),re=/[（(]\s*(\d{1,2})\s*[）)]/g,m,marks=[];while((m=re.exec(s)))marks.push({index:m.index,end:re.lastIndex,id:m[1],label:'('+m[1]+')'});if(marks.length<2||marks[0].id!=='1'||marks[1].id!=='2')return [];return marks.map((p,i)=>({id:String(i+1),label:p.label,sharedContext:s.slice(0,marks[0].index).trim(),stem:s.slice(p.end,marks[i+1]?.index??s.length).trim()}))}
+function numberedSections(text){
+ const s=String(text||''),marks=[];
+ // Ignore parenthesised numbers inside maths and repeated references to earlier parts.
+ for(const m of s.matchAll(/\\\([\s\S]*?\\\)|[（(]\s*(\d{1,2})\s*[）)]/g)){
+  if(Number(m[1])===marks.length+1)marks.push({start:m.index,end:m.index+m[0].length});
+ }
+ if(marks.length<2)return [];
+ return [{text:s.slice(0,marks[0].start).trim(),start:0},...marks.map((m,i)=>({
+  text:s.slice(m.end,marks[i+1]?.start).trim(),start:m.start
+ }))];
+}
+function suggestPartImages(text,sections,images){
+ // Index 0 is the common introduction. Other section numbers match the printed labels.
+ const all=sections.slice(1).map((_,i)=>i+1),result=all.map(()=>[]);
+ if(!images.length)return result;
+ const figures=sections.map(({text})=>text.normalize('NFKC').replace(/\s/g,''));
+ const mentioned=figures.flatMap((s,i)=>/(?:如(?:下)?图|见图|下图|图[中示所甲乙丙丁戊己庚辛壬癸一二三四五六七八九十\d]|示意图|装置图|题图|[甲乙丙丁]图)/.test(s)?[i]:[]);
+ const labels=['甲乙丙丁戊己庚辛壬癸','一二三四五六七八九十'];
+ const numbered=figures.map(s=>{
+  const ids=new Set();
+  for(const m of s.matchAll(/图(\d+|[甲乙丙丁戊己庚辛壬癸一二三四五六七八九十])|([甲乙丙丁])图/g)){
+   const key=m[1]||m[2];
+   ids.add(/^\d+$/.test(key)?Number(key):Math.max(...labels.map(list=>list.indexOf(key)))+1);
+  }
+  return ids;
+ });
+ const distinct=new Set(numbered.flatMap(ids=>[...ids]));
+ const ordered=distinct.size===images.length&&images.every((_,i)=>distinct.has(i+1));
+ function anchor(loc){
+  if(loc?.kind==='start')return 0;
+  if(loc?.kind==='option'&&/^[A-D]$/.test(loc.label)){
+   const matches=figures.flatMap((s,i)=>new RegExp(loc.label+'[.、:)]').test(s)?[i]:[]);
+   return matches.length===1?matches[0]:null;
+  }
+  if((loc?.kind==='table'||loc?.kind==='after-table')&&loc.tableKey){
+   const matches=[];
+   sections.forEach(({text},i)=>{
+    const layout=window.PhysicsPaperLayout;
+    for(const block of layout.paragraphs(text,new Set([loc.tableKey]))){
+     if(block.kind==='table'&&layout.wordTableKey(block.rows.map(row=>row.join('|')).join('\n'))===loc.tableKey)matches.push(i);
+    }
+   });
+   return matches[loc.occurrence||0]??null;
+  }
+  if(loc?.kind!=='paragraph'||!loc.text)return null;
+  const lines=[...text.matchAll(/[^\n]+/g)].filter(m=>m[0].trim()===loc.text.trim());
+  const line=lines[loc.occurrence||0];
+  if(!line)return null;
+  const offset=line.index+line[0].indexOf(loc.text.trim());
+  const at=offset+(loc.before?0:(loc.prefix||loc.text).trim().length);
+  return sections.findLastIndex(section=>section.start<=at);
+ }
+ const anchors=images.map(im=>anchor(im.placement||im.sourcePlacement));
+ // A Word illustration on its own line is often attached to the last paragraph,
+ // even when the text referring to it is several paragraphs earlier.
+ const grouped=new Set(anchors).size===1;
+ images.forEach((image,i)=>{
+  const loc=image.placement||image.sourcePlacement;
+  let owners=[];
+  const fixed=image.placement||['table','option'].includes(loc?.kind);
+  if(anchors[i]!=null&&(fixed||!grouped)){
+   owners=[anchors[i]];
+  }else if(images.length===1&&mentioned.length){
+   owners=mentioned;
+  }else if(ordered){
+   owners=numbered.flatMap((ids,j)=>ids.has(i+1)?[j]:[]);
+  }else if(grouped&&mentioned.length===images.length){
+   owners=[mentioned[i]];
+  }else if(grouped&&mentioned.length===1){
+   owners=mentioned;
+  }else if(anchors[i]!=null&&!(grouped&&images.length>1&&anchors[i]===all.length&&!loc.prefix)){
+   owners=[anchors[i]];
+  }
+  for(const n of owners.includes(0)?all:owners)result[n-1].push(i);
+ });
+ return result;
+}
+function splitParts(stem,q={}){
+ const sections=numberedSections(stem);
+ if(!sections.length)return [];
+ const questions=suggestPartImages(stem,sections,q.images||[]);
+ const answers=numberedSections(q.answer);
+ const answerImages=answers.length===sections.length?suggestPartImages(q.answer,answers,q.answerImages||[]):[];
+ return sections.slice(1).map(({text},i)=>({
+  id:String(i+1),label:'('+(i+1)+')',sharedContext:sections[0].text,stem:text,
+  imageIndexes:questions[i],answerImageIndexes:answerImages[i]||[],verifiedImages:false
+ }));
+}
 function partsEditor(q){
 const rows=(q.parts||[]).map((p,i)=>{
 const thumbs=(q.images||[]).map((m,j)=>'<label class="part-image"><input type="checkbox" data-part-image="'+i+':'+j+'" '+((p.imageIndexes||[]).includes(j)?'checked':'')+'><img alt="题目原图" src="'+esc(mediaSrc(m))+'">原图'+(j+1)+'</label>').join('');
@@ -1371,7 +1459,7 @@ $('editorBody').innerHTML='<div class="editor-fields">'+field('题干（包含�
 '<div class="buttons"><button id="autoSplit">识别独立小问</button><button id="clearParts" class="muted">取消拆题</button></div><div id="partsEditor"></div>'+
 '<div class="buttons"><button id="saveEditor" class="primary">保存并更新题库</button><button id="removeEditor" class="muted">删除本地题目</button></div><p class="hint">拆分后每小题保留来源和稳定ID，且不会自动判定多知识点之间存在交叉应用。共用图片先由所有子题继承，打印前必须检查归属。</p>';
 partsEditor(q);
-$('autoSplit').onclick=()=>{q.parts=splitParts(q.stem);partsEditor(q);if(!q.parts.length)alert('没有检测到明确的（1）（2）连续小问，保留整题。')};
+$('autoSplit').onclick=()=>{q.parts=splitParts(q.stem,q);partsEditor(q);if(!q.parts.length)alert('没有检测到明确的（1）（2）连续小问，保留整题。')};
 $('clearParts').onclick=()=>{q.parts=[];partsEditor(q)};
 $('editorBody').onclick=async e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.redraw!=null)openDraw(q,Number(b.dataset.redraw));if(b.dataset.toggle!=null){let m=q.images[Number(b.dataset.toggle)];m.useRedraw=!m.useRedraw;await put('questions',q);openEditor(q.id)}};
 $('saveEditor').onclick=async()=>{q.stem=$('editStem').value.trim();q.answer=$('editAnswer').value.trim();q.tags=uniqueTags($('editTags').value);q.type=$('editType').value;q.difficulty=$('editDifficulty').value;q.relation=$('editRelation').value;q.review=$('editReview').value;q.parts=(q.parts||[]).map((p,i)=>{
@@ -1464,7 +1552,9 @@ function printable(id){
 const q=findQuestion(id);if(!q)return null;
 const pid=id.split('::')[1],p=(q.parts||[]).find(x=>x.id===pid);
 if(pid&&!p)throw Error('子题不存在：'+id);
-if(p&&q.images?.length&&!p.verifiedImages)throw Error('第'+q.sourceNo+p.label+'题的配图尚未确认，请在“审核 / 拆题”中勾选属于此小问的原图。');
+if(p&&((q.images?.length&&(!p.verifiedImages||!Array.isArray(p.imageIndexes)))||
+ (q.answerImages?.length&&(!p.verifiedImages||!Array.isArray(p.answerImageIndexes)))))
+ throw Error('第'+q.sourceNo+p.label+'题的配图尚未确认，请点击“识别独立小问”核对配图并保存。');
 const subset=(arr,indexes)=>p&&Array.isArray(indexes)?indexes.map(i=>arr[i]).filter(Boolean):arr;
 const media=(arr,indexes)=>subset(arr,indexes).map(m=>({src:mediaSrc(m),sourceIndex:arr.indexOf(m),optionLabel:m?.optionLabel,displayWidth:m?.displayWidth,placement:m?.placement,sourcePlacement:m?.sourcePlacement})).filter(m=>m.src);
 const imgs=media(q.images||[],p?.imageIndexes),ansImgs=media(q.answerImages||[],p?.answerImageIndexes);
