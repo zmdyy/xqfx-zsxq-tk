@@ -408,6 +408,22 @@ async function showGroup(host,queries,bank,scope){
     settings.append(el('small','选择 API 时，各题会分别请求，可能按题计费。'));
     await run();
 }
+async function examQueries(item,alive=()=>true){
+    const batch=DataPool.batches.find(b=>b.id===item.batchId);
+    if(!batch)throw Error('请先保存当前考试');
+    const context=root.NotebookPractice.contextFor(item),key=item.lookupItemName||item.itemName;
+    const selected=item.recommendationItemNames?.length?item.recommendationItemNames:[key];
+    const refs=selected.map(getCanonicalQuestionRefInfo),minors=new Set(refs.flatMap(ref=>ref.minors||[]));
+    const exact=!context.sharedScore&&!item.sharedScore&&refs.every(ref=>ref.isSubQuestion);
+    const majors=root.ScoreUnitRelations?.targets(batch,item.subjectName,key)||[],keys=majors.length>1?majors:[key];
+    const originals=keys.map(value=>extractCompleteQuestionTextFromPdf(batch,item.subjectName,value));
+    const queries=[];
+    for(const [i,original]of originals.entries()){
+        if(!alive())return;
+        queries.push(await examQuery(batch,item,key,majors[i],majors,original,exact,minors,context));
+    }
+    return {batch,majors,queries};
+}
 async function fromExam(host,item,people=[],group='',{originalFirst=false,trigger,precision=false,getPeople}={}){
     host._practice?.abort();
     const life=new AbortController();host._practice=life;
@@ -420,19 +436,9 @@ async function fromExam(host,item,people=[],group='',{originalFirst=false,trigge
     try{
         await afterPaint();
         if(!alive())return;
-        const batch=DataPool.batches.find(b=>b.id===item.batchId);
-        if(!batch)throw Error('请先保存当前考试');
-        const context=root.NotebookPractice.contextFor(item),key=item.lookupItemName||item.itemName;
-        const selected=item.recommendationItemNames?.length?item.recommendationItemNames:[key];
-        const refs=selected.map(getCanonicalQuestionRefInfo),minors=new Set(refs.flatMap(ref=>ref.minors||[]));
-        const exact=!context.sharedScore&&!item.sharedScore&&refs.every(ref=>ref.isSubQuestion);
-        const majors=root.ScoreUnitRelations?.targets(batch,item.subjectName,key)||[],keys=majors.length>1?majors:[key];
-        const originals=keys.map(value=>extractCompleteQuestionTextFromPdf(batch,item.subjectName,value));
-        const queries=[];
-        for(const [i,original]of originals.entries()){
-            if(!alive())return;
-            queries.push(await examQuery(batch,item,key,majors[i],majors,original,exact,minors,context));
-        }
+        const result=await examQueries(item,alive);
+        if(!result)return;
+        const {batch,majors,queries}=result;
         if(!alive())return;
         const query=queries.length===1?queries[0]:{
             stem:queries.map(q=>q.stem).filter(Boolean).join('\n\n'),sourceNos:majors,
@@ -453,5 +459,5 @@ async function fromExam(host,item,people=[],group='',{originalFirst=false,trigge
     }
 }
 function configure(host,bank){host.replaceChildren();setup(host,bank,async()=>{},'AI 考点识别').open=true;}
-root.PracticePanel={show,fromExam,configure};
+root.PracticePanel={show,fromExam,examQueries,recentIds,configure};
 })(window);

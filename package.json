@@ -23,6 +23,7 @@
     "test:paper:interaction": "node tests/paper-review-interaction.test.mjs && node tests/full-data-backup.test.mjs",
     "test:recommendations": "node tests/wrong-question-recommendations.test.cjs && node tests/wrong-practice-flow.test.mjs",
     "test:score-groups": "node tests/score-unit-relations.test.cjs && node tests/score-group-workspace.test.mjs",
+    "test:tier-practice": "node tests/precision-practice.test.cjs && node tests/tier-practice-browser.test.cjs",
     "test:local-search": "node tests/local-search-browser.test.cjs && node tests/practice-match-browser.test.cjs",
     "test:ai-practice:browser": "node tests/ai-practice-browser.test.cjs",
     "test:word-xml": "node tests/word-xml-safety.test.cjs",

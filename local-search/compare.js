@@ -29,7 +29,15 @@ const difficulties=[['容易','普通','普通','容易'],['普通','困难','�
 const sampleBank=examples.flatMap(([,questions],i)=>questions.map(([stem,answer],j)=>({id:'sample-'+i+'-'+j,stem,answer,difficulty:difficulties[i][j]})));
 const byId=id=>document.getElementById(id);
 const node=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;return el};
-function render(side,rows,time){
+function syncBasket(){
+ for(const button of document.querySelectorAll('[data-add-question]')){
+  const ids=PracticeBasket.selected(button.dataset.bank);
+  button.disabled=PracticeBasket.blocked(ids,button.dataset.addQuestion);
+  button.textContent=!button.disabled?'＋ 加入试题篮':ids.includes(button.dataset.addQuestion)?'已加入':'整题或小问已加入';
+ }
+}
+window.addEventListener('storage',syncBasket);
+function render(side,rows,time,bank){
  const host=byId(side);host.replaceChildren();
  byId(side+'Time').textContent=Math.round(time)+' ms';
  if(!rows.length)host.append(node('p','暂无合适题目'));
@@ -43,14 +51,25 @@ function render(side,rows,time){
   if(q.answer||q.explanation){
    const detail=node('details','');detail.append(node('summary','答案与解析'),node('div',[q.answer,q.explanation].filter(Boolean).join('\n')));card.append(detail);
   }
+  if(byId('bank').value==='own'){
+   const button=node('button','＋ 加入试题篮');
+   button.dataset.bank=bank.id||'';button.dataset.addQuestion=q.id;
+   button.onclick=()=>{
+    try{PracticeBasket.add(bank.id,q.id);syncBasket();}
+    catch(e){statusLine.textContent='加入失败，请检查浏览器存储权限。';}
+   };
+   card.append(button);
+  }
   host.append(card);
  });
+ syncBasket();
 }
 const statusLine=byId('status'),stem=byId('stem'),group=byId('group');
 let controller;
 async function compare(){
  controller?.abort();controller=new AbortController();
  const signal=controller.signal,tier=LocalPractice.tier(group.value),query={stem:stem.value.trim()};
+ byId('basket').hidden=true;
  byId('before').replaceChildren();byId('after').replaceChildren();
  byId('beforeTime').textContent=byId('afterTime').textContent='';
  byId('label').textContent='本地推荐'+(tier?' · '+tier.difficulty+'题优先':' · 不限难度');
@@ -60,16 +79,20 @@ async function compare(){
   const bank=byId('bank').value==='own'?await PhysicsBankWorkspace.readForPractice():{id:'demo',name:'示例题库',questions:sampleBank};
   signal.throwIfAborted();
   if(!bank.questions.length){statusLine.textContent='本浏览器暂无可用题目。请切换到示例题库，或先在题库页导入题目。';return;}
+  if(byId('bank').value==='own'){
+   byId('basket').href='../question-bank/index.html?workspace='+encodeURIComponent(bank.id||'legacy-archive');
+   byId('basket').hidden=false;
+  }
   const start=performance.now();
   const prev=await PracticeMatch.rankAsync('baseline:'+bank.id,bank.questions,query,{legacy:true},signal);
-  signal.throwIfAborted();render('before',prev,performance.now()-start);
+  signal.throwIfAborted();render('before',prev,performance.now()-start,bank);
   const initial=await LocalPractice.recommend(bank.id,bank.questions,query,{automatic:true,group:group.value},signal,({stage,done,total})=>{
    statusLine.textContent=({model:'加载本地语义模型，首次约 35 MB…',semantic:'比较题意 '+done+' / '+total,index:'建立索引 '+done+' / '+total})[stage]||'正在匹配考法…';
   });
-  if(!signal.aborted&&initial.rows.length)render('after',initial.rows,initial.stats.ms);
+  if(!signal.aborted&&initial.rows.length)render('after',initial.rows,initial.stats.ms,bank);
   const {rows,stats}=initial.refinement?await initial.refinement:initial;
   signal.throwIfAborted();
-  if(!byId('after').querySelector('details[open]'))render('after',rows,stats.ms);
+  if(!byId('after').querySelector('details[open]'))render('after',rows,stats.ms,bank);
   statusLine.textContent=bank.name+' · 共 '+stats.total+' 道 · 新版详细匹配 '+stats.scanned+' 道'+(stats.fallback?' · 语义模型未加载，已保留初选结果':stats.semantic?' · BGE 已参与排序':'');
  }catch(e){if(!signal.aborted)statusLine.textContent=e.message;}
 }

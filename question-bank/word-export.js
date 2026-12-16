@@ -356,6 +356,14 @@ async function createDocx(options){
        }
    }
  }else{
+ if(options.distribution){
+   body+=paragraph('练习发放名单',{align:'center',bold:true,size:36,before:240,after:200});
+   for(const {label,names} of options.distribution){
+     body+=paragraph(label+' · 打印 '+names.length+' 份',{bold:true,size:25,before:150,after:100});
+     for(let i=0;i<names.length;i+=5)body+=paragraph(names.slice(i,i+5).join('　　'),{size:21,after:80});
+   }
+   body+=sectionEnd(1,'nextPage');
+ }
  const group=options.group;
  if(group){
    body+=paragraph('练习发放名单',{align:'center',bold:true,size:36,before:360,after:220});
@@ -369,14 +377,15 @@ async function createDocx(options){
  const copies=options.plans||[{student:options.student,items}];
  for(const [index,copy] of copies.entries()){
    items=copy.items;
-   if(!items?.length||(options.plans&&!copy.student?.name))throw Error('学生或题目为空');
+   if(!items?.length||(options.plans&&!copy.student?.name&&!(options.distribution&&copy.setLabel)))throw Error('学生或题目为空');
    const personal=copy.student;
    double=(copy.layout||options.layout)==='double';
    columnWidth=double?4848:fullWidth;
    compactFigures=copy.compactFigures??options.compactFigures;
    paperBlocks=copy.paperBlocks||options.paperBlocks;
-   const start=index===0?'nextPage':options.answerMode==='separate'?'nextPage':'oddPage';
-   body+=paragraph(title+' · '+date,{align:'center',bold:true,size:30,after:170,pageBreakBefore:!!group});
+   const start=options.distribution?'oddPage':index===0?'nextPage':options.answerMode==='separate'?'nextPage':'oddPage';
+   const suffix=copy.setLabel?' · '+copy.setLabel:'';
+   body+=paragraph(title+suffix+' · '+date,{align:'center',bold:true,size:30,after:170,pageBreakBefore:!!group});
    const nameLine=personal?('班级：'+(personal.className||'________')+'　姓名：'+personal.name):'班级：________　姓名：________';
    body+=paragraph(nameLine,{align:'center',size:19,after:190});
    if(double)body+=sectionEnd(1,start);
@@ -387,7 +396,7 @@ async function createDocx(options){
    if(options.feedback!==false)body+=feedbackTable(false,inColumn);
    if(double)body+=sectionEnd(inColumn?2:1,'continuous');
    else if(options.plans)body+=sectionEnd(1,start);
-   body+=paragraph('参考答案 · 自我核对',{align:'center',bold:true,size:30,after:170,pageBreakBefore:!double&&!options.plans});
+   body+=paragraph('参考答案 · 自我核对'+suffix,{align:'center',bold:true,size:30,after:170,pageBreakBefore:!double&&!options.plans});
    body+=paragraph('答案与题目页题号对应'+(personal?' · '+personal.name:''),{align:'center',size:19,after:170});
    if(double)body+=sectionEnd(1,'nextPage');
    body+=await pageItems(true);

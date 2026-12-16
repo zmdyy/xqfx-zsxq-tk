@@ -799,7 +799,7 @@
 </style>
     <link rel="stylesheet" href="seating.css">
     <link rel="stylesheet" href="analysis-leaderboards.css?v=score-grades">
-<link rel="stylesheet" href="practice-panel.css?v=auto-local-tier-1216">
+<link rel="stylesheet" href="practice-panel.css?v=batch-1216">
 </head>
 <body>
 <div class="container">
@@ -7245,6 +7245,13 @@ function getCollectiveHeatmapGroupingText(model) {
     return ' · 按本学科等级' + (names.some(function(name){return name!==model.subjectName;}) ? '（来源：'+names.join('、')+'）' : '');
 }
 
+function openTierFromAxis(params,questions,model) {
+    if (params?.componentType!=='xAxis' || !/物理/.test(model.subjectName)) return false;
+    const target=questions[params.tickIndex] || questions.find(q=>q.label===params.value);
+    if(target) TierPractice.open(model,target.index);
+    return true;
+}
+
 function renderCollectiveHeatmap() {
     window.PrecisionPractice?.updateBadges();
     var chartEl = document.getElementById('collectiveHeatmapChart');
@@ -7308,7 +7315,7 @@ function renderCollectiveHeatmap() {
 
     if (summaryEl) {
         summaryEl.textContent = '共 ' + model.questions.length + ' 题 · 共性异常 ' + model.commonCount + ' 题 · 存在个性异常 ' + model.individualQuestionCount + ' 题'
-            + (onlyAbnormal ? ' · 当前仅显示异常题 ' + questions.length + ' 题' : '') + getCollectiveHeatmapGroupingText(model);
+            + (onlyAbnormal ? ' · 当前仅显示异常题 ' + questions.length + ' 题' : '') + getCollectiveHeatmapGroupingText(model) + (/物理/.test(model.subjectName)?' · 点题号一键分层布置':'');
     }
     if (legendEl) {
         legendEl.textContent = mode === 'anomaly'
@@ -7373,7 +7380,7 @@ function renderCollectiveHeatmap() {
         grid:{ left:92, width:colLabels.length * 40, top:54, bottom:axisBottom },
         xAxis:{
             type:'category',
-            data:colLabels,
+            data:colLabels,triggerEvent:/物理/.test(model.subjectName),
             splitArea:{show:true},
             axisTick:{show:false},
             axisLabel:{fontSize:11,interval:0,rotate:0,color:'#000000',lineHeight:16,margin:10,formatter:formatCollectiveHeatmapAxisLabel}
@@ -7413,6 +7420,7 @@ function renderCollectiveHeatmap() {
     });
     chart.off('click');
     chart.on('click', function(params) {
+        if (openTierFromAxis(params,questions,model)) return;
         if (!params || !params.data || !params.data.heatMeta) return;
         showCollectiveHeatmapCellDetail(params.data.heatMeta.questionIndex, params.data.heatMeta.rowIndex);
     });
@@ -7498,7 +7506,7 @@ function renderCollectiveStudentOverviewHeatmap(model, onlyAbnormal, chartEl, sc
     if (summaryEl) {
         var abnormalStudents = studentRows.filter(function(row){ return (anomalyCountByRow.get(row) || 0) > 0; }).length;
         summaryEl.textContent = '学生 ' + studentRows.length + ' 人 · 小题 ' + questions.length + ' 题 · 存在个性异常学生 ' + abnormalStudents + ' 人'
-            + (onlyAbnormal ? ' · 仅显示异常题' : '') + getCollectiveHeatmapGroupingText(model);
+            + (onlyAbnormal ? ' · 仅显示异常题' : '') + getCollectiveHeatmapGroupingText(model) + (/物理/.test(model.subjectName)?' · 点题号一键分层布置':'');
     }
     if (legendEl) {
         legendEl.textContent = '学生 × 小题：颜色表示本题低于该生其余小题平均的幅度；'+(heatPalette===classicHeat?'颜色越红，偏离越大':'颜色越深，偏离越大');
@@ -7532,7 +7540,7 @@ function renderCollectiveStudentOverviewHeatmap(model, onlyAbnormal, chartEl, sc
         },
         grid:{left:132,width:colLabels.length * 40,top:54,bottom:axisBottom},
         xAxis:{
-            type:'category',data:colLabels,axisTick:{show:false},splitArea:{show:true},
+            type:'category',data:colLabels,triggerEvent:/物理/.test(model.subjectName),axisTick:{show:false},splitArea:{show:true},
             axisLabel:{fontSize:11,interval:0,rotate:0,color:'#000000',lineHeight:16,margin:10,formatter:formatCollectiveHeatmapAxisLabel}
         },
         yAxis:{
@@ -7551,6 +7559,7 @@ function renderCollectiveStudentOverviewHeatmap(model, onlyAbnormal, chartEl, sc
         }]
     });
     chart.off('click');
+    chart.on('click',params=>openTierFromAxis(params,questions,model));
     chart.resize();
     setCollectiveHeatmapExportEnabled(true);
 }
@@ -7684,7 +7693,7 @@ function showCollectiveHeatmapCellDetail(questionIndex, rowIndex, model = collec
 
     var physicsPractice = /物理/.test(model.subjectName);
     var recommendButton = physicsPractice ? '<button type="button" class="upload-btn" data-heat-practice>推荐练习</button>' : '';
-    if (physicsPractice) html += '<div data-heat-results></div>';
+    if (physicsPractice) html += '<button type="button" class="tier-start" data-tier-start>一键分层布置</button><div data-heat-results></div>';
     html += '<div class="collective-detail-layout">'
         + '<div class="collective-paper-host" data-collective-paper>正在读取原卷切题…</div>'
         + '<div class="collective-detail-roster">';
@@ -7697,6 +7706,7 @@ function showCollectiveHeatmapCellDetail(questionIndex, rowIndex, model = collec
             : qm.q.title;
         var host = document.querySelector('#studentListModalBody [data-collective-paper]');
         const body = document.getElementById('studentListModalBody');
+        body.querySelector('[data-tier-start]')?.addEventListener('click',()=>TierPractice.open(model,questionIndex));
         const practice = body.querySelector('[data-heat-practice]');
         const selectedPeople=()=>[...body.querySelectorAll('[data-ai-student]:checked')].map(box=>students[Number(box.dataset.aiStudent)]).filter(Boolean);
         window.PrecisionPractice?.updateBadges();
@@ -8833,11 +8843,11 @@ function renderCollectiveTables() {
         }
         const isLow = item.fullScore && scores.length && rate !== '-' && Number(rate) < collectiveThreshold;
         var escapedT = escapeHtml(t);
-        var attrSafeT = t.replace(/'/g,"\\'");
+        var attrSafeT = escapeHtml(JSON.stringify(t).slice(1,-1).replace(/'/g,"\\'"));
         const correctAnswer = fd.correctAnswerMap[item.scoreHeader] || '-';
         const knowledgeCell = qkRenderCell(t, item.scoreHeader || '', ss);
         const knowledgeAction = qkRenderAction(t, item.scoreHeader || '', ss);
-        const tr = `<tr${isLow?' class="highlight"':''}><td><a href="#" onclick="showQuestionLowStudents('${attrSafeT}');return false;" style="color:inherit;text-decoration:none;display:block;" title="查看原题、选择学生并布置练习">${escapedT}</a></td><td>${escapeHtml(item.scoreHeader||'')}</td><td>${knowledgeCell}</td><td>${knowledgeAction}</td><td>${avgStr}</td><td>${max}</td><td>${min}</td><td>${escapeHtml(correctAnswer)}</td><td>${wrongDist}</td><td>${rate==='-'?'-':rate+'%'}</td></tr>`;
+        const tr = `<tr${isLow?' class="highlight"':''}><td><a href="#" onclick="showQuestionLowStudents('${attrSafeT}');return false;" style="color:inherit;text-decoration:none;display:block;" title="查看原题、选择学生并布置练习">${escapedT}</a>${/物理/.test(ss||utilGetSubjectFromHeader(item.scoreHeader))?`<button class="tier-link" onclick="showQuestionLowStudents('${attrSafeT}',true)">分层</button>`:''}</td><td>${escapeHtml(item.scoreHeader||'')}</td><td>${knowledgeCell}</td><td>${knowledgeAction}</td><td>${avgStr}</td><td>${max}</td><td>${min}</td><td>${escapeHtml(correctAnswer)}</td><td>${wrongDist}</td><td>${rate==='-'?'-':rate+'%'}</td></tr>`;
         allRows.push(tr); if (isLow) lowRows.push(tr);
     });
     document.querySelector('#questionStatsTable tbody').innerHTML = allRows.join('') || '<tr><td colspan="10">无数据</td></tr>';
@@ -9106,7 +9116,7 @@ function showCollectiveStudentDetail(name) {
     res.innerHTML = html;
 }
 
-function showQuestionLowStudents(title) {
+function showQuestionLowStudents(title, tier=false) {
     const fd=getCollectiveFilteredData(),selected=getSelectedSubject();
     const hc=utilSplitHeaderCols(fd.headers);
     const item=utilBuildQuestionDict(hc.scoreCols,hc.ansCols,fd,selected)[title];
@@ -9119,6 +9129,7 @@ function showQuestionLowStudents(title) {
     const index=model?.questions.findIndex(q=>q.q.scoreHeader===item.scoreHeader)??-1;
     if(index<0){showStudentListModal('提示','该题暂无有效成绩。');return;}
     model.batchId=DataPool.currentBatchId;
+    if(tier && /物理/.test(subject))return TierPractice.open(model,index);
     showCollectiveHeatmapCellDetail(index,0,model);
 }
 
@@ -19052,7 +19063,7 @@ function closeStudentListModal() {
 <script src="question-bank/math-content.js?v=20261014export7"></script>
 <script src="question-bank/paper-layout.js?v=print-space-1216"></script>
 <script src="question-bank/vendor/zip-core-2.25.1.min.js"></script>
-<script src="question-bank/word-export.js?v=print-space-1216"></script>
+<script src="question-bank/word-export.js?v=batch-1216"></script>
 <script src="ai-practice-diagnostics.js?v=6"></script>
 <script src="ai-practice-rules.js?v=20261105personal6"></script>
 <script src="ai-practice-core.js?v=auto-map-20261216"></script>
@@ -19065,8 +19076,9 @@ function closeStudentListModal() {
 <script src="local-search/hybrid.js?v=auto-local-tier-1216"></script>
 <script src="practice-basket.js?v=practice-recommendation"></script>
 <script src="practice-api.js?v=auto-local-tier-1216"></script>
-<script src="precision-practice.js?v=auto-local-tier-1216"></script>
-<script src="practice-panel.js?v=auto-local-tier-1216"></script>
+<script src="precision-practice.js?v=batch-1216"></script>
+<script src="practice-panel.js?v=batch-1216"></script>
+<script src="tier-practice.js?v=batch-1216"></script>
 <script src="ai-practice-ui.js?v=per-major-1216"></script>
 </body>
 </html>

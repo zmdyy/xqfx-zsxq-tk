@@ -71,3 +71,45 @@
 .practice-difficulty{background:#edf1f5;color:#44566b}
 .practice-difficulty.preferred{background:#ddf4e9;color:#106144;font-weight:600}
 .practice-panel article .practice-bar>strong{flex:1 1 180px}
+
+/* Teacher review and distribution */
+.tier-start,.tier-link{border:0;border-radius:6px;padding:7px 13px;color:white;background:#11695a;cursor:pointer;font-weight:600;margin:3px 0 8px}
+.tier-link{font-size:12px;padding:3px 9px;color:#085c51;background:#e1f4ee;margin:4px 0 0}
+.tier-dialog{position:fixed;inset:0;margin:auto;width:min(1320px,96vw);max-height:94vh;padding:0;border:none;border-radius:14px;background:#f4f7fa;color:#172f45;font:14px/1.6 system-ui,sans-serif;box-shadow:0 20px 90px #0b213440;text-align:left}
+.tier-dialog[open]{display:flex;flex-direction:column}
+.tier-dialog::backdrop{background:#0c1f33a1}
+.tier-dialog :is(button,select,input,textarea){font:inherit;color:inherit;background:white;border:1px solid #c2d0dc;border-radius:7px;padding:6px 10px;max-width:100%;box-sizing:border-box}
+.tier-dialog :is(button,select,summary){cursor:pointer}
+.tier-dialog button:hover,.tier-dialog summary:hover{color:#096654;background:#effbf8}
+.tier-dialog button.tier-primary{background:#086953;color:white;border-color:#086953;font-weight:bold}
+.tier-dialog button:disabled{opacity:.55;cursor:default}
+.tier-dialog :is(p,details){margin:6px 0}
+.tier-dialog summary{font-weight:600;color:#265472}
+.tier-dialog textarea{display:block;width:100%;resize:vertical;margin:6px 0}
+.tier-dialog img{display:block;object-fit:contain;max-width:100%;max-height:300px;margin:8px auto}
+.tier-bar,.tier-info,.tier-actions,.tier-tools,.tier-members label{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.tier-bar{background:white;border-bottom:1px solid #dce5ec;padding:14px 20px}
+.tier-bar>strong{font-size:19px}
+.tier-bar>span{color:#415d71;flex:1;min-width:140px}
+.tier-bar>span button{margin-left:8px}
+.tier-bottom{border-top:1px solid #dce5ec}
+.tier-body,.tier-picker>.tier-bar+div{overflow:auto;overscroll-behavior:contain;padding:12px 20px}
+.tier-tools{gap:4px 22px}
+.tier-tools>details[open]{flex-basis:100%;order:1;background:white;padding:12px;border-radius:9px}
+.tier-info,.tier-hint,.tier-dialog small{color:#53697c;font-size:13px}
+.tier-info{margin:5px 0 12px}
+.tier-members{display:grid;gap:6px 16px;grid-template-columns:repeat(auto-fill,minmax(265px,1fr));max-height:265px;overflow:auto}
+.tier-members label{justify-content:space-between}
+.tier-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:12px}
+.tier-grid>section{border:1px solid #d6e2e9;border-radius:10px;border-top:4px solid #168875;background:white;min-width:0}
+.tier-grid>section:nth-child(2){border-top-color:#377caf}
+.tier-grid>section:nth-child(3){border-top-color:#8265ad}
+.tier-grid>section>details{padding:6px 15px;font-size:16px}
+.tier-dialog article{padding:14px;background:white;border-top:1px solid #e0e9ee;overflow-wrap:anywhere}
+.tier-text{font-size:15px;line-height:1.8;white-space:pre-wrap;margin:7px 0;overflow:auto}
+.tier-actions b{margin-right:auto}
+.tier-actions button{padding:3px 8px;font-size:13px}
+.tier-picker{width:min(800px,95vw)}
+.tier-picker input{flex:1}
+.tier-picker article button{margin-right:10px}
+@media(max-width:850px){.tier-grid{grid-template-columns:1fr}.tier-bar,.tier-body{padding:9px}.tier-bar>span{flex-basis:100%;order:2}.tier-bottom{max-height:30vh;overflow:auto}}
