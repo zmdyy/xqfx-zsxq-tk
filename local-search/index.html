@@ -12,15 +12,15 @@
 <textarea id="stem" rows="2" aria-label="原题题干" placeholder="粘贴一道物理题，比较两种排序"></textarea>
 <div class="actions">
 <label>题库<select id="bank"><option value="example">示例题库</option><option value="own">本机题库</option></select></label>
-<label>新版<select id="mode"><option value="fast">本地快速</option><option value="semantic">本地语义 · BGE</option></select></label>
-<button id="compare" class="primary">对比推荐</button><small id="note">仅在本机运行，无需 API Key</small></div>
+<label>模拟热力图分组<select id="group"><option value="">全班</option><option value="A">A 组 · 提升</option><option value="B">B 组 · 巩固</option><option value="C">C 组 · 基础</option></select></label>
+<button id="compare" class="primary">对比推荐</button><small id="note">本机运行，首次加载语义模型约 35 MB</small></div>
 </section>
 <p id="status" role="status"></p>
 <div class="grid">
 <section><div class="line"><h2>原版推荐</h2><small id="beforeTime"></small></div><div id="before"></div></section>
-<section><div class="line"><h2 id="label">本地快速</h2><small id="afterTime"></small></div><div id="after"></div></section>
+<section><div class="line"><h2 id="label">本地推荐</h2><small id="afterTime"></small></div><div id="after"></div></section>
 </div>
-<footer>每列最多显示 3 道题。示例题为自编，切换到本机题库可对比自己的题目。仅比较文字与已有标注，图片供查看。计时包含首次建索引或加载模型，不含读取题库和绘制页面。</footer>
+<footer>每列最多显示 3 道题。示例题为自编，难度为演示标注，切换到本机题库可对比自己的题目。仅比较文字与已有标注，图片供查看。计时包含首次建索引或加载模型，不含读取题库和绘制页面。</footer>
 </main>
 <script src="../data/knowledge/knowledge-db.js"></script>
 <script src="../data/knowledge/concept-assessment-data.js"></script>
@@ -28,6 +28,6 @@
 <script src="../question-bank/workspace.js"></script>
 <script src="../wrong-question-recommendations.js"></script>
 <script src="../practice-match.js?v=per-major-1216"></script>
-<script src="minisearch.js"></script><script src="hybrid.js?v=per-major-1216"></script>
-<script src="compare.js?v=per-major-1216"></script>
+<script src="minisearch.js"></script><script src="hybrid.js?v=auto-local-tier-1216"></script>
+<script src="compare.js?v=auto-local-tier-1216"></script>
 </html>

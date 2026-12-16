@@ -64,3 +64,10 @@
 .practice-by-major .practice-panel{background:#fff;margin:0;border-radius:6px}
 .practice-by-major .practice-panel>.practice-bar>strong{font-size:16px;color:#185677}
 .practice-panel textarea{min-width:0;flex:1 1 190px;padding:7px;border:1px solid #b9cddf;border-radius:5px;font:inherit}
+
+.practice-settings [hidden]{display:none!important}
+.practice-tier,.practice-difficulty{white-space:nowrap;font-size:13px;padding:3px 7px;border-radius:5px;line-height:1.45}
+.practice-tier{background:#dceff8;color:#174d6d;font-weight:600}
+.practice-difficulty{background:#edf1f5;color:#44566b}
+.practice-difficulty.preferred{background:#ddf4e9;color:#106144;font-weight:600}
+.practice-panel article .practice-bar>strong{flex:1 1 180px}

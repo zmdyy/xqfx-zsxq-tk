@@ -16,4 +16,18 @@ assert.equal(P.plansFor(P.remove(d,p.find(p=>p.student.name==='甲').key,'x')).f
 assert.equal(P.uniform(P.plansFor({entries:[d.entries[0]]})),true);
 fail=true;assert.throws(()=>add('21','w',[D]),/保存失败/);fail=false;assert.equal(P.stats(P.read()).questions,3);
 workspace='grade9';assert.equal(P.stats(P.read()).people,0);assert.throws(()=>add('13','x',[A],{workspace:'grade8'}),/切换/);
+fail=false;
+add('11','review',[A,B],{groupLabel:'C+',question:{...q('review'),difficulty:'容易'}});
+add('11','review',[C],{groupLabel:'A',question:{...q('review'),difficulty:'容易'}});
+add('11','extension',[C],{groupLabel:'A',question:{...q('extension'),difficulty:'困难'}});
+add('11','review',[C],{groupLabel:'A',question:{...q('review'),difficulty:'容易'}});
+const layered=P.read(),plans=P.plansFor(layered);
+assert.deepEqual(plain(P.stats(layered)),{people:3,questions:2,assignments:4});
+assert.deepEqual(plain(plans.find(p=>p.student.name==='丙').questions.map(q=>q.difficulty)),['容易','困难']);
+assert.equal(plans.find(p=>p.student.name==='乙').questions[0].origins[0].groupLabel,'C+');
+assert.equal(plans.find(p=>p.student.name==='丙').questions[0].origins[0].groupLabel,'A');
+const sheets=P.prepare(layered,{questions:['review','extension'].map(q)});
+assert.equal(sheets.find(p=>p.student.name==='丙').items.length,2);
+assert.equal(sheets.find(p=>p.student.name==='甲').items.length,1);
+assert(!JSON.stringify(sheets).includes('groupLabel'));
 console.log('PASS: per-question recipients, duplicate merge, workspace isolation, removal, uniform export guard and revision validation');

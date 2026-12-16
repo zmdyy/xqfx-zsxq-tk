@@ -21,16 +21,23 @@ const server=http.createServer((req,res)=>{
   const one=page.locator('#after article').first();
   await one.waitFor();assert.match(await one.innerText(),/判断像距/);
   assert.match(await page.locator('#before article').first().innerText(),/性质/);
-  assert(!requests.some(x=>x.includes('.onnx')));
+  assert.equal(await page.locator('#mode').count(),0);
   if(process.env.INSPECT)await page.screenshot({path:process.env.INSPECT+'local.png'});
-  await page.locator('#mode').selectOption('semantic');
   await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('BGE 已参与'));
   assert.match(await one.innerText(),/判断像距/);
   for(const [i,label] of [[0,'先求总电阻'],[2,'阿基米德原理'],[3,/振动|音调|频率/],[4,/熔点|液化|凝华/]]){
    await page.locator('[data-index="'+i+'"]').click();
-   await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('BGE 已参与'));
+   await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('新版详细匹配'));
    assert.match(await one.innerText(),new RegExp(label));
   }
+  await page.locator('[data-index="3"]').click();
+  await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('BGE 已参与'));
+  for(const [grade,difficulty]of [['A','困难'],['C','容易'],['B','普通']]){
+   await page.locator('#group').selectOption(grade);
+   await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('BGE 已参与'));
+   assert((await one.locator('b').innerText()).includes(difficulty),await one.innerText());
+  }
+  assert.deepEqual(await page.evaluate(()=>['A+','A-','B','C+','D','80–90%','60–80%','40–60%','全班','低分学生'].map(g=>LocalPractice.tier(g)?.code||'')),['A','A','B','C','C','A','B','C','','']);
   assert(requests.every(x=>x.startsWith(host+'/')));
   await page.setViewportSize({width:390,height:800});
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -47,7 +54,6 @@ const server=http.createServer((req,res)=>{
   assert.deepEqual(check,[1,0,0,true]);
   await page.route('**/semantic-worker.js',route=>route.abort());
   await page.reload();await page.locator('#after article').first().waitFor();
-  await page.locator('#mode').selectOption('semantic');
   await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('模型未加载'));
   assert.match(await one.innerText(),/判断像距/);
   // One score column represents two unrelated original paper questions.
@@ -62,9 +68,9 @@ const server=http.createServer((req,res)=>{
    PhysicsBankWorkspace.readForPractice=async()=>({id:'school',name:'物理题库',questions,events:[]});
    const container=document.createElement('div');container.id='case';container.style.cssText='position:fixed;inset:0;z-index:99999;overflow:auto;background:white';document.body.append(container);
    const item={batchId:batch.id,subjectName:'物理',itemName:'11、12'};
-   window.mergedTest=async mode=>{
+   window.mergedTest=async (mode,group='全班')=>{
     localStorage.setItem('physics-practice:mode',mode);
-    await PracticePanel.fromExam(container,item,[],'全班',{precision:true});
+    await PracticePanel.fromExam(container,item,[],group,{precision:true});
    };
    window.testCase={batch,item,questions};
    await mergedTest('local');
@@ -89,7 +95,9 @@ const server=http.createServer((req,res)=>{
   await main.locator('[data-heat-results] [data-paper-major="12"] article').first().waitFor({timeout:5000});
   assert(await main.locator('[data-heat-results] [data-paper-major="11"] article').count()>0);
   await main.evaluate(()=>mergedTest('semantic'));await checkBoth();
-  for(let i=0;i<2;i++)assert.match(await cards.nth(i).innerText(),/BGE/);
+  await main.waitForFunction(()=>!document.querySelector('#case').textContent.includes('正在优化'));
+  assert.equal(await main.evaluate(()=>localStorage.getItem('physics-practice:mode')),'local');
+  await checkBoth();
   // No markdown. Recover native text within each reviewed crop, excluding the other row.
   await main.evaluate(async d=>{
    const {batch}=testCase;batch.uploadedPdfs[0].markdown='';
@@ -110,11 +118,12 @@ const server=http.createServer((req,res)=>{
    window.notebookReviewedText=async()=>'';
    window.notebookReviewedSnapshots=async ref=>['data:image/png;base64,'+btoa(String(ref.paperMajor))];
    PracticeAPI.remember({...AiPracticeCore.presets.deepseek,apiKey:'MOCK-KEY'});
-   window.calls=[];
+   window.calls=[];window.preferred=[];
    AiPracticeCore.chat=async(cfg,messages)=>{
     const input=messages[1].content,doc=JSON.parse(input[0].text);
     const n=atob(input.find(b=>b.type==='image_url').image_url.url.split(',')[1]);
     calls.push([n,!!doc.candidates]);
+    if(doc.candidates)preferred.push(doc.preferredDifficulty);
     if(doc.candidates)return JSON.stringify({ids:n==='11'?['q0']:[]});
     return JSON.stringify({parts:[{task:n==='11'?'判断振动快慢对音调的影响':'判断撒盐对冰雪熔点的影响',steps:[],evidence:'试卷',image_required:true}]});
    };
@@ -128,6 +137,13 @@ const server=http.createServer((req,res)=>{
   await main.evaluate(()=>mergedTest('local'));await checkBoth();
   assert.match(await cards.nth(0).innerText(),/复用已识别考点/);
   assert.equal(await main.evaluate(()=>calls.length),4);
+  await main.evaluate(()=>mergedTest('deepseek','C+'));
+  assert.equal(await main.locator('#case .practice-tier').innerText(),'基础 · 容易题优先');
+  await main.evaluate(()=>mergedTest('deepseek','A'));
+  assert.equal(await main.locator('#case .practice-tier').innerText(),'提升 · 困难题优先');
+  assert.deepEqual(await main.evaluate(()=>preferred.slice(2)),['容易','容易','困难','困难']);
+  await main.evaluate(()=>mergedTest('deepseek','C+'));
+  assert.equal(await main.evaluate(()=>preferred.length),6,'same tier reuses the selection');
   await main.setViewportSize({width:390,height:800});
   assert(await main.locator('#case').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   await main.close();

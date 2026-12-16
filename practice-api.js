@@ -101,19 +101,19 @@ async function indexBatch(bank,items,cfg,signal,progress){
     }
     return failed;
 }
-async function select(bank,q,rows,cfg,signal){
+async function select(bank,q,rows,cfg,signal,preferredDifficulty){
     const pool=rows.slice(0,12),allowed=new Map(pool.map(row=>[row.q.id,row]));
     if(!pool.length)return [];
-    const key=[scope(bank),core.hash([signature(q),q.units,cfg.model,cfg.baseUrl,cfg.vision,pool.map(row=>[row.q.id,signature(row.q),row.unit])])];
+    const key=[scope(bank),core.hash([signature(q),q.units,cfg.model,cfg.baseUrl,cfg.vision,preferredDifficulty,pool.map(row=>[row.q.id,signature(row.q),row.unit,row.q.difficulty])])];
     const previous=await read('results',key);
     if(previous&&previous.every(id=>allowed.has(id)))return previous.map(id=>allowed.get(id));
     const pictures=questionMedia(q).map(url=>({label:'原题',url}));
     const candidates=pool.map(row=>{
         for(const url of questionMedia(row.q))pictures.push({label:'候选题 '+row.q.id,url});
-        return {...payload(row.q),matchedTask:row.unit};
+        return {...payload(row.q),matchedTask:row.unit,difficulty:row.q.difficulty||'未评定'};
     });
-    const instruction='你是初中物理教师。从候选中选最多3道变式。比较原题小问和候选实际必须完成的步骤，排除仅同章节、已给出关键中间量或多出明显难点的题。多个小问可覆盖不同技能。不推断学生具体错因。只返回 JSON {"ids":["候选ID"]}，没有合适题返回空数组。';
-    const value=core.parse(await core.chat(cfg,messages(instruction,{target:payload(q),candidates},pictures),signal));
+    const instruction='你是初中物理教师。从候选中选最多3道变式。比较原题小问和候选实际必须完成的步骤，排除仅同章节、已给出关键中间量或多出明显难点的题。多个小问可覆盖不同技能。有 preferredDifficulty 时，考法同样匹配的候选优先选该难度。缺少该难度时可选相近难度，不因难度牺牲考法。不推断学生具体错因。只返回 JSON {"ids":["候选ID"]}，没有合适题返回空数组。';
+    const value=core.parse(await core.chat(cfg,messages(instruction,{target:payload(q),candidates,preferredDifficulty},pictures),signal));
     if(!Array.isArray(value.ids)||value.ids.length>3||new Set(value.ids).size!==value.ids.length||value.ids.some(id=>!allowed.has(id)))throw Error('模型返回了候选范围外的题目');
     await save('results',key,value.ids);
     return value.ids.map(id=>allowed.get(id));

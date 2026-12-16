@@ -335,10 +335,12 @@ const server=http.createServer((req,res)=>{
         await rec.getByText('推荐设置',{exact:true}).click();
         const settings=rec.locator('.practice-settings');
         assert.equal(new URL(await settings.locator('a').getAttribute('href')).pathname,'/local-search/');
-        await settings.locator('select').first().selectOption('semantic');
+        assert.deepEqual(await settings.locator('select').first().locator('option').allTextContents(),['本地推荐','DeepSeek','其他 API']);
+        await settings.locator('select').first().selectOption('local');
         assert(await settings.locator('input[type=password]').isHidden());
         assert(await settings.getByText(/首次加载约 35 MB/).isVisible());
-        await settings.locator('select').first().selectOption('glm-5.3-flash');
+        await settings.locator('select').first().selectOption('other');
+        await settings.locator('select').nth(1).selectOption('glm-5.3-flash');
         await settings.locator('input[type=password]').fill('MOCK-KEY');
         await settings.getByRole('button',{name:'应用'}).click();
         await rec.getByText('AI 推荐',{exact:true}).waitFor();assert.equal(calls.length,2);

@@ -137,10 +137,23 @@ function neighbors(tags,group){
  }
  return new Set(edges);
 }
-function fit(q,group){
+// Only the selected heatmap row sets the preference. A single wrong answer
+// or a class-wide selection does not identify a student's level.
+function tier(label){
+ const group=String(label||'').normalize('NFKC').trim().toUpperCase().replace(/等级$/,'');
+ const grade=/^([A-F])[+\-−]?$/.exec(group);
+ const band=/^(\d{1,2})\s*[–—~-]\s*(\d{1,3})%$/.exec(group);
+ let code=grade?.[1];
+ if(band&&+band[1]<+band[2]&&+band[2]<=100)code=+band[1]>=80?'A':+band[1]>=60?'B':'C';
+ if(!code)return null;
+ if(code==='A')return {code:'A',goal:'提升',difficulty:'困难',index:2};
+ if(code==='B')return {code:'B',goal:'巩固',difficulty:'普通',index:1};
+ return {code:'C',goal:'基础',difficulty:'容易',index:0};
+}
+function fit(q,level){
  const d=['容易','简单','基础'].includes(q.difficulty)?0:['普通','中等'].includes(q.difficulty)?1:['困难','难'].includes(q.difficulty)?2:null;
- if(d==null||!/^[ABC]\+?$/.test(group))return .5;
- return [1,.55,0][Math.abs(d-({A:2,B:1,C:0})[group[0]])];
+ if(d==null||!level)return .5;
+ return [1,.55,0][Math.abs(d-level.index)];
 }
 function weights(key){
  try{const w=JSON.parse(localStorage.getItem(key));if(Array.isArray(w)&&w.length===4&&w.every(Number.isFinite))return w;}catch{}
@@ -174,13 +187,15 @@ function diversify(rows){
  return [...out,...pool,...rows.slice(36)];
 }
 async function recommend(key,questions,query,options={},signal,progress){
- const {annotations,related,semantic,group=''}=options;
+ const {annotations,related,automatic,group=''}=options;
+ const semantic=options.semantic||automatic&&!related;
+ const preference=tier(group);
  const started=performance.now(),target=fields(query),stats={total:questions.length};
  abort(signal);
  const {state,live}=await index(key,questions,annotations,signal,progress);
  const hits=state.search.search(target.focus+' '+target.stem,{boost:{focus:2,answer:.35}});
  const lexical=new Map(hits.map((h,i)=>[h.id,i+1]));
- const adjacent=neighbors(target.tags,group),ids=new Set(hits.slice(0,220).map(h=>h.id));
+ const adjacent=neighbors(target.tags,preference?.code||''),ids=new Set(hits.slice(0,220).map(h=>h.id));
  // Union independent routes, so a wording change cannot crowd every matching method out of BM25.
  for(const tag of [...target.methods,...target.tags,...adjacent]){
   const pool=state.byKey.get(tag);
@@ -193,41 +208,50 @@ async function recommend(key,questions,query,options={},signal,progress){
  let rows=await rank(shortlist);stats.scanned=shortlist.length;
  if((!rows[2]||rows[2].probe)&&shortlist.length<all.length&&(!target.methods.length||!rows.length||rows[0].probe)){rows=await rank(all);stats.scanned=all.length;}
  abort(signal);
- const scores=new Map();
- if(semantic&&rows.length){
+ const strict=rows.filter(r=>!r.probe);
+ function order(input,scores=new Map()){
+  // Keep the first paint independent of the later semantic ranking.
+  let rows=input.map(row=>({...row}));
+  const ordered=new Map([...scores].sort((a,b)=>b[1]-a[1]).map(([id],i)=>[id,i+1]));
+  const preferenceKey='local-practice:rank:v1:'+JSON.stringify([key,preference?.code||'all']);
+  const w=weights(preferenceKey);
+  for(const [i,row] of rows.entries()){
+   const id=row.q.id,keys=state.items.get(id)?.keys||[];
+   const semanticRank=ordered.get(id),lexicalRank=lexical.get(id),level=fit(row.q,preference);
+   const graph=keys.some(k=>target.tags.includes(k))?1:keys.some(k=>adjacent.has(k)) ? .5 : 0;
+   // Weighted reciprocal rank fusion. Physical task compatibility is enforced before this step.
+   const rr=r=>r?20/(19+r):0;
+   const features=[rr(lexicalRank),rr(semanticRank),graph,level];
+   const prior=w.reduce((sum,v,k)=>sum+v*features[k],0)*.018;
+   row.features=features;row.preferenceKey=preferenceKey;
+   row.rankScore=2*(row.alignment?.length||0)+2*(row.circuitPriority||0)+(row.exactMethod?1:0)
+    +.60*rr(i+1)+.12*features[0]+.23*features[1]+.06*graph+.20*level+prior-(options.recent?.has(id) ? .16 : 0);
+   if(semanticRank)row.semantic=scores.get(id);
+  }
+  rows.sort((a,b)=>b.rankScore-a.rankScore);
+  rows=diversify(rows);
+  return {rows,stats:{...stats,ms:performance.now()-started}};
+ }
+ const quick=order(strict);
+ if(!semantic||!rows.length||automatic&&strict.length===1)return quick;
+ async function enhance(){
   progress?.({stage:'model'});
-  const candidates=rows.slice(0,32),texts=[passage({stem:target.focus,context:target.stem}),...candidates.map(r=>passage(r.unit))];
+  const candidates=(strict.length?strict:rows).slice(0,32);
+  const texts=[passage({stem:target.focus,context:target.stem}),...candidates.map(r=>passage(r.unit))];
   try{
    const result=await vectors(texts,signal,progress);
-   candidates.forEach((r,i)=>scores.set(r.q.id,result[i]));
+   abort(signal);
+   const scores=new Map(candidates.map((r,i)=>[r.q.id,result[i]]));
    stats.semantic=true;
-  }catch(e){abort(signal);stats.fallback=true;console.warn('本地语义模型不可用',e.message);}
+   // Semantic alternatives are only shown if no rule-based match exists.
+   return order(strict.length?strict:candidates.filter(r=>scores.get(r.q.id)>=.68),scores);
+  }catch(e){
+   abort(signal);console.warn('本地语义模型不可用',e.message);
+   return {...quick,stats:{...quick.stats,fallback:true}};
+  }
  }
- // Unconfirmed semantic matches only fill an otherwise empty list. Never
- // present them as verified same-method exercises, or use them on model failure.
- const strict=rows.filter(r=>!r.probe);
- if(strict.length)rows=strict;
- else rows=rows.filter(r=>scores.get(r.q.id)>=.68);
- const ordered=new Map([...scores].sort((a,b)=>b[1]-a[1]).map(([id],i)=>[id,i+1]));
- const preferenceKey='local-practice:rank:v1:'+JSON.stringify([key,group.match(/^[ABC]\+?$/)?.[0]||'all']);
- const w=weights(preferenceKey);
- for(const [i,row] of rows.entries()){
-  const id=row.q.id,keys=state.items.get(id)?.keys||[];
-  const semanticRank=ordered.get(id),lexicalRank=lexical.get(id),level=fit(row.q,group);
-  const graph=keys.some(k=>target.tags.includes(k))?1:keys.some(k=>adjacent.has(k)) ? .5 : 0;
-  // Weighted reciprocal rank fusion. Physical task compatibility is enforced before this step.
-  const rr=r=>r?20/(19+r):0;
-  const features=[rr(lexicalRank),rr(semanticRank),graph,level];
-  const prior=w.reduce((sum,v,k)=>sum+v*features[k],0)*.018;
-  row.features=features;row.preferenceKey=preferenceKey;
-  row.rankScore=2*(row.alignment?.length||0)+2*(row.circuitPriority||0)+(row.exactMethod?1:0)
-   +.60*rr(i+1)+.12*features[0]+.23*features[1]+.06*graph+.10*level+prior-(options.recent?.has(id) ? .16 : 0);
-  if(semanticRank)row.semantic=scores.get(id);
- }
- rows.sort((a,b)=>b.rankScore-a.rankScore);
- rows=diversify(rows);
- stats.ms=performance.now()-started;
- return {rows,stats};
+ if(automatic)return {...quick,refinement:enhance()};
+ return enhance();
 }
-root.LocalPractice={recommend,learn,method};
+root.LocalPractice={recommend,learn,method,tier};
 })(typeof window==='undefined'?globalThis:window);

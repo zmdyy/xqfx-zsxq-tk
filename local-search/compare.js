@@ -25,7 +25,8 @@ const examples=[
 ['冬季窗玻璃上的冰花，是水蒸气发生了哪种物态变化？','水蒸气直接变成冰，属于凝华。'],
 ['厨房中的水沸腾时，持续加热，水的温度如何变化？','气压不变时，水沸腾过程中温度保持不变。']]]
 ];
-const sampleBank=examples.flatMap(([,questions],i)=>questions.map(([stem,answer],j)=>({id:'sample-'+i+'-'+j,stem,answer})));
+const difficulties=[['容易','普通','普通','容易'],['普通','困难','容易','普通'],['普通','普通','普通'],['普通','困难','容易','容易'],['普通','困难','容易','容易']];
+const sampleBank=examples.flatMap(([,questions],i)=>questions.map(([stem,answer],j)=>({id:'sample-'+i+'-'+j,stem,answer,difficulty:difficulties[i][j]})));
 const byId=id=>document.getElementById(id);
 const node=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;return el};
 function render(side,rows,time){
@@ -34,7 +35,7 @@ function render(side,rows,time){
  if(!rows.length)host.append(node('p','暂无合适题目'));
  rows.slice(0,3).forEach(({q,reason,matched,transfer,probe},i)=>{
   const card=node('article','');
-  card.append(node('b',[String(i+1).padStart(2,'0'),matched,probe?'语义相近 · 请核对考法':reason?(transfer?'迁移 · ':'')+reason:'文字与考点匹配'].filter(Boolean).join('  /  ')),node('p',PracticeMatch.clean(q.stem)));
+  card.append(node('b',[String(i+1).padStart(2,'0'),q.difficulty,matched,probe?'语义相近 · 请核对考法':reason?(transfer?'迁移 · ':'')+reason:'文字与考点匹配'].filter(Boolean).join('  /  ')),node('p',PracticeMatch.clean(q.stem)));
   for(const m of q.images||[]){
    const src=m.data||m.src||'';
    if(/^data:image\//.test(src)){const img=document.createElement('img');img.src=src;img.alt='题图';card.append(img);}
@@ -45,14 +46,14 @@ function render(side,rows,time){
   host.append(card);
  });
 }
-const statusLine=byId('status'),stem=byId('stem'),mode=byId('mode');
+const statusLine=byId('status'),stem=byId('stem'),group=byId('group');
 let controller;
 async function compare(){
  controller?.abort();controller=new AbortController();
- const signal=controller.signal,semantic=mode.value==='semantic',query={stem:stem.value.trim()};
+ const signal=controller.signal,tier=LocalPractice.tier(group.value),query={stem:stem.value.trim()};
  byId('before').replaceChildren();byId('after').replaceChildren();
  byId('beforeTime').textContent=byId('afterTime').textContent='';
- byId('label').textContent=mode.selectedOptions[0].textContent;
+ byId('label').textContent='本地推荐'+(tier?' · '+tier.difficulty+'题优先':' · 不限难度');
  if(!PracticeMatch.hasTaskEvidence(query)){statusLine.textContent='请先输入原题文字。';return;}
  statusLine.textContent='正在读取题库…';
  try{
@@ -62,12 +63,14 @@ async function compare(){
   const start=performance.now();
   const prev=await PracticeMatch.rankAsync('baseline:'+bank.id,bank.questions,query,{legacy:true},signal);
   signal.throwIfAborted();render('before',prev,performance.now()-start);
-  const {rows,stats}=await LocalPractice.recommend(bank.id,bank.questions,query,{semantic},signal,({stage,done,total})=>{
+  const initial=await LocalPractice.recommend(bank.id,bank.questions,query,{automatic:true,group:group.value},signal,({stage,done,total})=>{
    statusLine.textContent=({model:'加载本地语义模型，首次约 35 MB…',semantic:'比较题意 '+done+' / '+total,index:'建立索引 '+done+' / '+total})[stage]||'正在匹配考法…';
   });
-  signal.throwIfAborted();render('after',rows,stats.ms);
-  if(stats.fallback)byId('label').textContent='本地快速';
-  statusLine.textContent=bank.name+' · 共 '+stats.total+' 道 · 新版详细匹配 '+stats.scanned+' 道'+(stats.fallback?' · 模型未加载，已用快速推荐':stats.semantic?' · BGE 已参与排序':'');
+  if(!signal.aborted&&initial.rows.length)render('after',initial.rows,initial.stats.ms);
+  const {rows,stats}=initial.refinement?await initial.refinement:initial;
+  signal.throwIfAborted();
+  if(!byId('after').querySelector('details[open]'))render('after',rows,stats.ms);
+  statusLine.textContent=bank.name+' · 共 '+stats.total+' 道 · 新版详细匹配 '+stats.scanned+' 道'+(stats.fallback?' · 语义模型未加载，已保留初选结果':stats.semantic?' · BGE 已参与排序':'');
  }catch(e){if(!signal.aborted)statusLine.textContent=e.message;}
 }
 function choose(index){
@@ -79,5 +82,7 @@ for(const [i,text]of ['串联电路','凸透镜成像','浮力计算','音乐公
 }
 stem.oninput=()=>{controller?.abort();for(const btn of document.querySelectorAll('#samples button'))btn.setAttribute('aria-pressed','false');statusLine.textContent='题干已修改，点击「对比推荐」更新结果。';};
 byId('compare').onclick=byId('bank').onchange=compare;
-mode.onchange=()=>{byId('note').textContent=mode.value==='semantic'?'首次加载约 35 MB，无需 API Key':'仅在本机运行，无需 API Key';compare();};
-choose(({sound:3,phase:4})[new URLSearchParams(location.search).get('example')]??1);
+group.onchange=compare;
+const params=new URLSearchParams(location.search);
+if(['A','B','C'].includes(params.get('group')))group.value=params.get('group');
+choose(({sound:3,phase:4})[params.get('example')]??1);

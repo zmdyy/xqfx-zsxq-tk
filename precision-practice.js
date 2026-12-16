@@ -7,7 +7,7 @@ const cls=v=>root.StudentNameSearch?.normalizeClassName(clean(v))||clean(v).repl
 const classLabel=value=>clean(value).replace(/班$/,'')+'班';
 const personKey=p=>JSON.stringify([cls(p.className),clean(p.name)]);
 const peopleOf=list=>[...new Map((list||[]).map(p=>({name:clean(p.name),className:cls(p.className)})).filter(p=>p.name&&p.className).map(p=>[personKey(p),p])).values()];
-const entryKey=e=>JSON.stringify([e.batchId,e.subject,e.itemName,e.questionId]);
+const entryKey=e=>JSON.stringify([e.batchId,e.subject,e.itemName,e.questionId,e.groupLabel||'']);
 const storage=()=>root.AppCore?.storage;
 const workspace=()=>storage()?.workspaceId?.();
 function read(){
@@ -30,7 +30,7 @@ function add({bankId=null,bankName,workspace:owner,batchId,batchLabel,subject,it
  if(question.archivedAsDuplicate)throw Error('此题已归档，请重新推荐');
  const d=read();
  if(d.entries.length&&d.bankId!==bankId)throw Error('布置篮中有另一题库的任务，请先导出或清空，再切换题库');
- const row={batchId:String(batchId),batchLabel:clean(batchLabel),subject:clean(subject),itemName:clean(itemName),groupLabel:clean(groupLabel),questionId:question.id,revision:question.revision||1,source:clean(question.source),sourceNo:clean(question.sourceNo),stemPreview:clean(question.stem).slice(0,90),people:selected};
+ const row={batchId:String(batchId),batchLabel:clean(batchLabel),subject:clean(subject),itemName:clean(itemName),groupLabel:clean(groupLabel),questionId:question.id,difficulty:clean(question.difficulty),revision:question.revision||1,source:clean(question.source),sourceNo:clean(question.sourceNo),stemPreview:clean(question.stem).slice(0,90),people:selected};
  const old=d.entries.find(e=>entryKey(e)===entryKey(row)),prev=old?.people||[];
  if(old&&old.revision!==row.revision)throw Error('该题已修改，请先从精准布置篮移除旧题再加入');
  const same=d.entries.find(e=>e.questionId===row.questionId&&e.revision!==row.revision);
@@ -47,7 +47,7 @@ function plansFor(d){
    if(!plans.has(key))plans.set(key,{key,student:person,questions:[]});
    const list=plans.get(key).questions;
    let item=list.find(q=>q.id===e.questionId);
-   if(!item){item={id:e.questionId,revision:e.revision,source:e.source,sourceNo:e.sourceNo,stemPreview:e.stemPreview,origins:[]};list.push(item);}
+   if(!item){item={id:e.questionId,difficulty:e.difficulty,revision:e.revision,source:e.source,sourceNo:e.sourceNo,stemPreview:e.stemPreview,origins:[]};list.push(item);}
    item.origins.push({batchId:e.batchId,batchLabel:e.batchLabel,subject:e.subject,itemName:e.itemName,groupLabel:e.groupLabel});
  }
  return [...plans.values()].sort((a,b)=>a.student.className.localeCompare(b.student.className,'zh-CN',{numeric:true})||a.student.name.localeCompare(b.student.name,'zh-CN'));
@@ -115,8 +115,8 @@ function render(message=''){
      const cell=el('td');
      for(const q of p.questions){
        const line=el('div',null,'precision-question'),info=el('div');
-       info.append(el('strong',[q.source,q.sourceNo?'第'+q.sourceNo+'题':'',q.stemPreview].filter(Boolean).join(' · ')));
-       info.append(el('small',q.origins.map(o=>(o.batchLabel||o.batchId)+' / '+o.subject+' / 原题 '+o.itemName).join('；')));
+       info.append(el('strong',[q.difficulty,q.source,q.sourceNo?'第'+q.sourceNo+'题':'',q.stemPreview].filter(Boolean).join(' · ')));
+       info.append(el('small',q.origins.map(o=>(o.batchLabel||o.batchId)+' / '+o.subject+' / 原题 '+o.itemName+(o.groupLabel?' / '+o.groupLabel:'')).join('；')));
        line.append(info,button('移除',()=>{try{save(remove(read(),p.key,q.id),owner);render();}catch(e){status.textContent=e.message;}}));cell.append(line);
      }
      row.append(cell,el('td',String(p.questions.length)));tbody.append(row);
