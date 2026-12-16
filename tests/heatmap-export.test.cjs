@@ -17,7 +17,7 @@ const context={console,Blob,Image:ExportImage,URL:{createObjectURL(blob){const i
 vm.createContext(context);
 for(const fn of ['sortCollectiveHeatmapQuestions','collectCollectiveHeatmapExportRosters','buildCollectiveHeatmapExportSvg'])vm.runInContext(source(fn),context);
 const palette=vm.runInContext(html.match(/const collectiveViridis = (\[.*?\]);/)[1],context);
-context.collectiveViridis=palette;
+context.heatPalette=palette;
 vm.runInContext(source('collectiveHeatLabel'),context);
 assert.equal(palette[0],'#440154');assert.equal(palette.at(-1),'#fde725');
 assert.equal(context.collectiveHeatLabel(0,'rate'),'#ffffff');

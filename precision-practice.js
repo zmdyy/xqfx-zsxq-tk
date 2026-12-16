@@ -175,7 +175,7 @@ async function paperOptions(plans,status){
  document.body.append(host);
  try{
   const api=previewEngine(plans[0],host,notice,true);
-  const requested=control('layout').value;
+
   const options={title:'物理精准练习',flow:control('wordFlow').value,answerMode:control('answerMode').value,
    feedback:control('feedback').checked,answerSections:api.answerSections(),answerCoreSections:api.answerCoreSections()};
   const layouts=new Map();
@@ -184,7 +184,7 @@ async function paperOptions(plans,status){
    const key=JSON.stringify(plan.items.map(item=>item.id));
    if(!layouts.has(key)){
     const engine=previewEngine(plan,host,notice,true);
-    const p=requested==='auto'?await engine.showPreview():engine.buildPages(requested);
+    const p=await engine.showPreview();
     if(!p)throw Error(notice.textContent||'无法完成排版');
     layouts.set(key,{layout:p.layout,compactFigures:p.compactFigures,paperBlocks:p.paperBlocks});
    }

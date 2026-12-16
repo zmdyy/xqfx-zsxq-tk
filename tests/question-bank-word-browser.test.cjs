@@ -39,6 +39,7 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
   images:[{data:webp.replace('image/webp','image/png')}],
   answerImages:[{data:webp}]
  }),
+ q('CALC','电暖炉正常工作，请计算电能和效率。\n（1）求功率。\n（2）求加热效率。','【解答】能量转换：\\(W=Pt=UIt=I^2Rt=220\\times 2\\times 60=26400\\mathrm{J}=2.64\\times10^4\\mathrm{J}\\)',{type:'计算题',images:[{data:webp}]}),
  q('MANY',Array.from({length:75},(_,i)=>'续页题干'+String(i).padStart(3,'0')+'：根据实验装置分析物理过程，写出物理量之间的关系并说明实验现象。').join('\n'),Array.from({length:65},(_,i)=>'续页答案'+String(i).padStart(3,'0')+'：列出表达式并说明所用的物理规律，核对单位后计算。').join('\n')),
  q('HUGE','不可拆分答题表。\n项目 | 数值\n'+Array.from({length:65},(_,i)=>'实验'+i+' | 待填写').join('\n')),
  q('REFLECTION','在图中画出观察水面反射光的光路。','【解答】标出入射点并画出光线。',{type:'作图题',images:[{data:grayscale}],answerImages:[{data:grayscale}]}),
@@ -196,6 +197,18 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
  assert.equal((flow.xml.match(/<w:tbl>/g)||[]).length,7,'includes a native two-cell row for the short C and D options');assert.ok(flow.xml.indexOf('题干段9')<flow.xml.indexOf('A. 第一项'));assert.ok(flow.xml.indexOf('A. 第一项')<flow.xml.indexOf('B. 第二项'));
  assert.equal((flow.xml.match(/<w:drawing>/g)||[]).length,2);const optionWidths=[...flow.xml.matchAll(/<wp:extent cx="(\d+)" cy="(\d+)"\/>/g)].map(m=>Number(m[1]));assert.deepEqual(optionWidths,[1728000,1728000],'automatic option images use the compact width');assert.ok(flow.xml.includes('<m:sSubSup>'),'prime remains superscript in native equation');
  const optionParagraph=flow.xml.match(/<w:p>(?:(?!<w:p>)[\s\S])*?A\. 第一项(?:(?!<\/w:p>)[\s\S])*?<\/w:p>/)?.[0];assert.ok(optionParagraph.includes('<w:keepNext/>'));assert.ok(optionParagraph.includes('<w:keepLines/>'));assert.ok(optionParagraph.includes('这一段仍是A项'));
+ const withSpace=await exportCase(['OPTIONS','CALC','TABLE'],'double','calc-space');
+ assert.equal(await page.locator('#previewFront .calc-space').count(),1);
+ assert.equal(await page.locator('#previewBack .calc-space').count(),0);
+ const equations=page.locator('#previewBack [data-question="2"] .physics-math');
+ assert.ok(await equations.count()>1);
+ assert.ok(await equations.evaluateAll(ms=>ms.every(m=>m.getBoundingClientRect().right<=m.closest('.paper-column').getBoundingClientRect().right+1)));
+ assert.match(withSpace.xml,/w:line="360" w:lineRule="exact"/);
+ await page.click('#previewCloseBtn');await page.uncheck('#calcSpace');
+ const withoutSpace=await exportCase(['OPTIONS','CALC','TABLE'],'double','calc-no-space');
+ assert.equal(withSpace.overflow,withoutSpace.overflow);
+ assert.doesNotMatch(withoutSpace.xml,/w:line="360" w:lineRule="exact"/);
+ await page.click('#previewCloseBtn');await page.check('#calcSpace');
  const compact=await exportCase(['COMPACT'],'single','compact-figures',true);
  const sizes=[...compact.xml.matchAll(/<wp:extent cx="(\d+)" cy="(\d+)"\/>/g)]
   .map(([,w,h])=>[Number(w),Number(h)]);

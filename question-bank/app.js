@@ -1248,7 +1248,7 @@ $('savedBasketList').addEventListener('click',e=>{
 });
 $('clearBasketBtn').onclick=()=>{state.basket=[];invalidateWordDownload();renderBasket()};
 $('previewBtn').onclick=showPreview;$('wordBtn').onclick=exportWord;$('previewExportBtn').onclick=exportWord;$('previewCloseBtn').onclick=()=>$('previewDialog').close();$('assignBtn').onclick=assignBasket;
- for(const id of ['layout','wordFlow','answerMode','feedback','answerText','answerSolution','answerKnowledge','answerAnalysis','answerExplanation']){
+ for(const id of ['layout','wordFlow','calcSpace','answerMode','feedback','answerText','answerSolution','answerKnowledge','answerAnalysis','answerExplanation']){
    $(id).addEventListener('change',()=>{
      invalidateWordDownload();
      const hint=$('layoutDecision');
@@ -1618,7 +1618,7 @@ async function exportWord(){
    const requested=$('layout').value;
    const candidate=buildPages(requested==='auto'&&state.preview?state.preview.layout:undefined,
      requested==='auto'&&state.preview?.compactFigures);
-   const outdated=!state.preview||state.preview.flow!==candidate.flow||state.preview.front!==candidate.front||state.preview.back!==candidate.back;
+   const outdated=!state.preview||state.preview.calcSpace!==candidate.calcSpace||state.preview.flow!==candidate.flow||state.preview.front!==candidate.front||state.preview.back!==candidate.back;
    if(outdated){
      const evaluated=await showPreview();
      if(!evaluated)throw Error('无法完成A4预览，请检查题目内容');

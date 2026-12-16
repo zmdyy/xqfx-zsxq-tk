@@ -273,7 +273,10 @@ async function createDocx(options){
        const heights=await Promise.all(blocks.map(block=>measureBlock(block,columnWidth/20)));
        if(heights.reduce((sum,height)=>sum+height,0)<=535)blocks.slice(0,-1).forEach(block=>{block.keepWithNext=true;});
      }
-     return await renderBlocks(blocks,num);
+     const content=await renderBlocks(blocks,num);
+     const lines=isAnswer?0:blocks.at(-1)?.writingLines||0;
+     const blank='<w:p><w:pPr><w:widowControl w:val="0"/><w:snapToGrid w:val="0"/><w:spacing w:before="0" w:after="0" w:line="360" w:lineRule="exact"/></w:pPr></w:p>';
+     return content+blank.repeat(lines);
    }catch(error){
      throw Error('第 '+num+' 题'+(isAnswer?'答案':'题干')+'：'+error.message,{cause:error});
    }

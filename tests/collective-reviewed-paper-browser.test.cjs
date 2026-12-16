@@ -16,6 +16,37 @@ const server=http.createServer((req,res)=>{
   page.on('pageerror',e=>errors.push(e.message));
   await page.goto('http://127.0.0.1:'+server.address().port+'/');
   await page.evaluate(()=>dataStartupPromise);
+  const palette=page.locator('[data-heat-palette]');
+  assert.equal(await palette.count(),2);
+  assert.deepEqual(await palette.first().locator('option').allTextContents(),['Viridis','Jet']);
+  const choose=(i,value)=>palette.nth(i).evaluate((select,key)=>{
+   select.value=key;select.dispatchEvent(new Event('change'));
+  },value);
+  await choose(0,'jet');
+  assert.equal(await palette.last().inputValue(),'jet');
+  assert.ok(await page.evaluate(()=>buildHeatmapReportSvg('物理','__all__',[{label:'低',students:[]},{label:'高',students:[{name:'样本',score:1}]}],1).includes('#000080')));
+  await page.reload();await page.evaluate(()=>dataStartupPromise);
+  assert.equal(await palette.first().inputValue(),'jet');
+  await choose(1,'viridis');assert.equal(await palette.first().inputValue(),'viridis');
+  await page.evaluate(()=>{
+   const h='物理_17（6分）';
+   combinedStudentData=[20,40,85,89].map((score,i)=>({class:'4',name:'测试'+i,subjects:{物理:{score}}}));
+   allSubjectHeaders=['物理'];
+   getSubjectFullMarksFromInputs=()=>({物理:100});
+   getSelectedSubject=()=>'物理';
+   getCollectiveFilteredData=()=>({headers:['姓名','班级',h],fullScoreMap:{[h]:6},nameField:'姓名',classField:'班级',data:[{姓名:'测试甲',班级:'04班',[h]:2},{姓名:'测试乙',班级:'04班',[h]:6}]});
+   renderClassDiffHeatmap([],[],['物理']);renderCollectiveHeatmap();
+  });
+  const chartColors=()=>page.evaluate(()=>['classDiffHeatmapChart','collectiveHeatmapChart'].map(id=>{
+   const colors=document.getElementById(id).__chart.getOption().visualMap[0].inRange.color;
+   return [colors[0],colors.at(-1)];
+  }));
+  assert.deepEqual(await chartColors(),Array(2).fill(['#440154','#fde725']));
+  await choose(1,'jet');
+  assert.deepEqual(await chartColors(),Array(2).fill(['#000080','#800000']));
+  await choose(0,'viridis');
+  assert.deepEqual(await chartColors(),Array(2).fill(['#440154','#fde725']));
+  await page.reload();await page.evaluate(()=>dataStartupPromise);
   await page.waitForFunction(()=>!!window.pdfjsLib);
   await page.addScriptTag({url:'/jspdf.umd.min.js'});
   await page.evaluate(()=>{

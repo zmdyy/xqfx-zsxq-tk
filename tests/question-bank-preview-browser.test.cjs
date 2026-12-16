@@ -9,6 +9,29 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'打印预览验收样例
  try{
  const page=await browser.newPage({viewport:{width:1440,height:1100}}),errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
  await page.goto('http://127.0.0.1:'+server.address().port+'/question-bank/');await page.waitForSelector('.bank-ws-panel');
+ // Regression: illustrated question 3 may span columns. Never abandon the right column before it.
+ const simulate=height=>page.evaluate(capacity=>{
+  const host=document.createElement('div');
+  host.innerHTML='<div class="sheet" data-side="front"><div class="questions double"><div class="paper-column"></div><div class="paper-column"></div></div><span class="page-label"></span></div>';
+  const questions=host.querySelector('.questions');
+  questions.getBoundingClientRect=()=>({height:capacity+12});
+  [[46,42,42,42,48],[45,38,38,38,50],[115,24,110,26,26,160],[58,245],[55]].forEach((heights,index)=>{
+   heights.forEach((height,i)=>{
+    const el=document.createElement('div');
+    el.className='paper-block'+(i?'':' question-start');el.dataset.question=index===4?'feedback':String(index+1);
+    if(index>0&&index<4&&!i)el.append(document.createElement('img'));
+    el.getBoundingClientRect=()=>({height});questions.firstElementChild.append(el);
+   });
+  });
+  document.body.append(host);
+  const pages=PhysicsPaperLayout.paginate(host,'edit').frontPages;
+  const right=host.querySelector('.paper-column:nth-child(2)').childElementCount;
+  const last=host.querySelector('.sheet:last-child').querySelectorAll('.paper-block').length;
+  host.remove();return {pages,right,last};
+ },height);
+ const tight=await simulate(650);
+ assert.ok(tight.right>0&&tight.last>1);
+ assert.equal((await simulate(680)).pages,1);
  await page.getByRole('button',{name:'新建学年／年级题库'}).click();
  await page.fill('#bwy','2026—2027');await page.selectOption('#bwg','八年级');
  await page.getByRole('button',{name:'创建并进入'}).click();

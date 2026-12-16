@@ -23,7 +23,7 @@ const server=http.createServer((req,res)=>{
     window.AppCore={...AppCore,storage:{workspaceId:()=>'grade8',workspaceLocalGet:()=>saved,workspaceLocalSet:(k,v)=>{saved=v;return true;}}};
     const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
     ctx.fillStyle='blue';ctx.fillRect(10,10,100,60);
-    const question={id:'Q1',revision:1,type:'实验题',stem:'观察示意图\n（1）说明理由。\n（2）画出光路。',review:'approved',
+    const question={id:'Q1',revision:1,type:'计算题',stem:'观察示意图\n（1）说明理由。\n（2）画出光路。',review:'approved',
       answer:'【答案】反射\n【解答】作法线',images:[{data:canvas.toDataURL()}],answerImages:[{data:canvas.toDataURL('image/webp')}]};
     window.PhysicsBankWorkspace={readForPractice:async()=>({questions:[question]}),writeExport:async(bank,record)=>window.savedRecord=record};
     PrecisionPractice.add({bankId:'bank',workspace:'grade8',batchId:'exam',itemName:'17',subject:'物理',question,
@@ -35,6 +35,7 @@ const server=http.createServer((req,res)=>{
   await page.getByText('预览 A4',{exact:true}).click();
   const popup=page.locator('.precision-preview');
   await popup.locator('.sheet[data-side="front"]').first().waitFor();
+  await popup.locator('.calc-space').waitFor();
   await popup.locator('select').selectOption({index:1});
   await page.waitForFunction(()=>document.querySelector('.precision-preview .sheet')?.textContent.includes(document.querySelector('.precision-preview select').value.split(' ').pop()));
   await popup.getByText('关闭').click();
@@ -51,13 +52,15 @@ const server=http.createServer((req,res)=>{
   assert.equal(xml.match(/r:embed=/g)?.length,4);
   assert.equal(xml.match(/w:num="2"/g)?.length,4);
   assert.match(xml,/w:val="oddPage"/);
+  assert.equal(xml.match(/w:line="360" w:lineRule="exact"/g)?.length,12);
   assert.match(xml,/PhysicsStem/);assert.match(xml,/PhysicsAnswer/);
   assert.ok(await page.evaluate(()=>!!window.savedRecord));
   await page.selectOption('#pp-layout','auto');
   await page.uncheck('#pp-feedback');
+  await page.uncheck('#pp-calcSpace');
   const group=await download('统一练习（名单封面）','precision-group');
   assert.equal(group.match(/r:embed=/g)?.length,2);
-  assert.doesNotMatch(group,/完成后勾选|班班/);
+  assert.doesNotMatch(group,/完成后勾选|班班|w:line="360"/);
   for(const name of ['测试甲','测试乙'])assert.ok(group.includes(name));
   assert.deepEqual(errors,[]);
   console.log('PASS: precision preview, student switching, double columns, embedded WebP conversion and shared auto layout');
