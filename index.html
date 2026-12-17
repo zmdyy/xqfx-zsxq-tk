@@ -1083,6 +1083,11 @@
             <button class="filter-btn" id="classDiffBoxUpdateBtn" style="padding:4px 8px;font-size:12px;">更新图表</button>
         </div>
         <div id="classDiffBoxChart" style="width:100%;height:420px;"></div>
+        <div class="box-drill-launch">
+            <span>点击班级箱体或班级名称，查看分段名单与逐题得分率。</span>
+            <label>班级 <select id="classDiffBoxClass" aria-label="选择班级" disabled></select></label>
+            <button type="button" id="classDiffBoxOpen" class="filter-btn" disabled>查看分段诊断</button>
+        </div>
         <div style="margin-top:12px;font-size:12px;color:#555;line-height:2;">
             <div style="font-weight:bold;margin-bottom:2px;">📊 箱线图看图说明</div>
             <div style="display:flex;align-items:flex-start;gap:6px;">
@@ -1100,7 +1105,7 @@
                 <span><b>上下竖线（须线）= 最小值 ~ 最大值</b></span>
             </div>
             <div style="margin-top:4px;color:#888;font-size:11px;">
-                💡 悬停查看均值、标准差等详情 &nbsp;|&nbsp; 示例：某班语文 Q1=75、中位数=82、Q3=89 → 25% 学生 ≤75分，中间50% 在 75~89 分，25% 学生 ≥89 分
+                悬停查看均值、标准差等详情；点击箱体查看分段诊断。同分学生不拆分，实际各段人数可能不等。
             </div>
         </div>
     </div>
@@ -18812,80 +18817,7 @@ function generateClassDiffColors(classes) {
 }
 
 function renderClassDiffBoxPlot() {
-    var chartDiv = document.getElementById('classDiffBoxChart');
-    if (!chartDiv) return;
-    var subject = document.getElementById('classDiffBoxSubject').value;
-    if (!subject) return;
-    // Group by class
-    var classMap = {};
-    combinedStudentData.forEach(function(stu) {
-        var cls = stu.class || '未知班级';
-        if (!classMap[cls]) classMap[cls] = [];
-        var sd = getSubjectDataByAlias(stu, subject);
-        if (sd) { var s = parseFloat(sd.score); if (!isNaN(s)) classMap[cls].push(s); }
-    });
-    var classNames = Object.keys(classMap).sort(function(a,b) {
-        var na = parseInt((a||'').toString().match(/\d+/)?.[0] || '0');
-        var nb = parseInt((b||'').toString().match(/\d+/)?.[0] || '0');
-        return na - nb || a.localeCompare(b);
-    });
-    if (!classNames.length) { chartDiv.innerHTML = '<div class="no-data">无有效数据</div>'; return; }
-    // Compute boxplot values + std dev / median for each class
-    function computeBoxValues(scores) {
-        if (!scores.length) return null;
-        var sorted = scores.slice().sort(function(a,b){return a-b;});
-        var n = sorted.length;
-        var min = sorted[0], max = sorted[n-1];
-        var median = n % 2 === 1 ? sorted[Math.floor(n/2)] : (sorted[n/2-1] + sorted[n/2]) / 2;
-        var q1i = Math.floor(n * 0.25), q3i = Math.floor(n * 0.75);
-        var q1 = n % 2 === 0 ? sorted[q1i] : (sorted[q1i] + sorted[q1i+1]) / 2;
-        var q3 = n % 2 === 0 ? sorted[q3i] : (sorted[q3i] + sorted[q3i+1]) / 2;
-        var mean = scores.reduce(function(a,b){return a+b;},0) / n;
-        var variance = scores.reduce(function(a,b){return a + (b-mean)*(b-mean);},0) / n;
-        var stdDev = Math.sqrt(variance);
-        return { min: min, q1: q1, median: median, q3: q3, max: max, stdDev: stdDev, mean: mean };
-    }
-    var boxData = [], stdDevs = [], medians = [];
-    classNames.forEach(function(cls) {
-        var scores = classMap[cls];
-        var bv = computeBoxValues(scores);
-        if (bv) boxData.push([bv.min, bv.q1, bv.median, bv.q3, bv.max]);
-        else boxData.push([0,0,0,0,0]);
-        stdDevs.push(bv ? bv.stdDev : 0);
-        medians.push(bv ? bv.median : 0);
-    });
-    // Render box plot
-    safeDisposeChart(chartDiv);
-    var chart = AppCore.charts.initWithCopy(chartDiv, null, {renderer:'svg'});
-    var series = [{
-        name: '箱线图', type: 'boxplot', data: boxData,
-        itemStyle: { color: 'rgba(84,112,198,0.3)', borderColor: '#1e3a5f', borderWidth: 2.5 },
-        emphasis: { itemStyle: { borderWidth: 3.5 } }
-    }];
-    chart.setOption({
-        tooltip: {
-            trigger: 'item',
-            formatter: function(params) {
-                if (!params.data || !Array.isArray(params.data)) return '';
-                var cls = classNames[params.dataIndex];
-                var bv = classMap[cls] ? computeBoxValues(classMap[cls]) : null;
-                if (!bv) return '';
-                return '<b>' + cls + '</b><br/>'
-                    + '最大值: ' + bv.max.toFixed(1) + '<br/>'
-                    + 'Q3(75%): ' + bv.q3.toFixed(1) + '<br/>'
-                    + '中位数: <b>' + bv.median.toFixed(1) + '</b><br/>'
-                    + 'Q1(25%): ' + bv.q1.toFixed(1) + '<br/>'
-                    + '最小值: ' + bv.min.toFixed(1) + '<br/>'
-                    + '均值: ' + bv.mean.toFixed(2) + '<br/>'
-                    + '标准差: <b>' + bv.stdDev.toFixed(2) + '</b>';
-            }
-        },
-        grid: { left: 80, right: 40, top: 30, bottom: 80 },
-        xAxis: { type: 'category', data: classNames, axisLabel: { fontSize: 14, rotate: 45, interval: 0 }, boundaryGap: true },
-        yAxis: { type: 'value', name: '分数', nameLocation: 'middle', nameGap: 45, axisLabel: { fontSize: 14 } },
-        series: series
-    });
-    chart.resize();
+    ClassBoxDrilldown.renderChart();
 }
 
 // Event handler for box plot update button (in case change on select doesn't work)
@@ -18945,6 +18877,35 @@ const dataStartupPromise = new Promise(resolve => document.addEventListener('DOM
 <script src="app-core.js?v=workspace-removal"></script>
 <script src="workspace-manager.js?v=workspace-removal-confirmation"></script>
 <script src="analysis-leaderboards.js?v=score-grades"></script>
+<script src="class-box-drilldown.js?v=20261217"></script>
+<style>
+.box-drill-launch{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;background:#f2f6fb;border:1px solid #dce5ee;border-radius:7px;color:#334155;font-size:13px}
+.box-drill-launch span{flex:1;min-width:220px}
+.box-drill select,.box-drill-launch select{padding:5px 8px;border:1px solid #cbd5e1;border-radius:5px;background:white;color:#253b54;font-size:13px}
+#studentListModalPanel:has(.box-drill){box-sizing:border-box}
+.box-drill{color:#253b54;line-height:1.5}
+.box-drill-meta{font-size:14px;margin:0 0 12px}
+.box-drill-segments{display:grid;grid-template-columns:repeat(auto-fit,minmax(136px,1fr));gap:8px}
+.box-drill-segments button{background:#f7f9fc;border:1px solid #ccd8e5;color:#263d57;border-radius:7px;cursor:pointer;padding:12px 8px;text-align:left;min-height:68px}
+.box-drill-segments button[aria-pressed=true]{border-color:#215985;box-shadow:inset 0 0 0 1px #215985;background:#e9f2fb;color:#154872}
+.box-drill-segments strong,.box-drill-segments small{display:block}
+.box-drill-segments small{margin-top:5px;font-size:12px}
+.box-drill-note{font-size:12px;color:#526175;margin:8px 0 12px}
+.box-drill-grid{display:grid;grid-template-columns:minmax(220px,0.8fr) minmax(0,1.65fr);gap:16px;align-items:start}
+.box-drill-grid section{min-width:0}
+.box-drill h4{margin:0 0 8px;font-size:15px}
+.box-drill-controls{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;font-size:13px}
+.box-drill-scroll{max-height:48vh;overflow:auto;border:1px solid #dce5ee;border-radius:6px}
+.box-drill table{border-collapse:collapse;width:100%;font-size:13px;table-layout:auto}
+.box-drill th,.box-drill td{border-bottom:1px solid #e5ebf2;padding:7px;text-align:center;white-space:nowrap}
+.box-drill th{position:sticky;top:0;background:#edf3f9;color:#31475d;z-index:1}
+.box-drill tr:nth-child(even) td{background:#f8fafc}
+.box-drill td button{color:#215985;background:white;border:1px solid #cbd9e7;border-radius:5px;padding:4px 8px;cursor:pointer}
+.box-drill td button:disabled{color:#94a3b8;cursor:default}
+.box-drill-negative{color:#a54033;font-weight:700}
+.box-drill-loss{margin-top:12px;border:1px solid #dce5ee;border-radius:6px;padding:10px;max-height:260px;overflow:auto}
+@media(max-width:780px){.box-drill-grid{grid-template-columns:minmax(0,1fr)}.box-drill-scroll{max-height:36vh}}
+</style>
 <script src="personal-item-detail.js?v=practice-progress"></script>
 <script src="seating-data.js"></script>
 <script src="seating-engine.js"></script>
