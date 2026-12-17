@@ -91,6 +91,41 @@ function prepare(d,bank){
    return printable(q);
  })}));
 }
+// Keep the same numbers for the roster, worksheet, solutions and export history.
+// A question is identified by its bank ID, independent of how many groups used it.
+function commonSheet(d,plans){
+ const byId=new Map(plans.flatMap(p=>p.items.map(item=>[item.id,item])));
+ const ids=[...new Set(d.entries.map(e=>e.questionId))].filter(id=>byId.has(id));
+ if(!ids.length||ids.length!==byId.size)throw Error('共用练习单的题目不完整');
+ const numbers=new Map(ids.map((id,i)=>[id,i+1]));
+ const roster=plans.map(p=>{
+  const selected=p.items.map(item=>numbers.get(item.id)).sort((a,b)=>a-b);
+  if(!selected.length||selected.some(n=>!n))throw Error('名单与题号不匹配');
+  return {name:classLabel(p.student.className)+' '+p.student.name,numbers:selected};
+ });
+ const pairs=roster.length>12?2:1,rows=Math.ceil(roster.length/pairs);
+ const rosterRows=[Array.from({length:pairs},()=>['班级 · 姓名','指定题号']).flat()];
+ for(let i=0;i<rows;i++){
+  const line=[];
+  for(let j=0;j<pairs;j++){
+   const person=roster[j*rows+i];
+   line.push(person?.name||'',person?.numbers.join('、')||'');
+  }
+  rosterRows.push(line);
+ }
+ return {items:ids.map(id=>byId.get(id)),roster,rosterRows};
+}
+async function commonZip(options){
+ const {roster,rosterRows,...sheet}=options;
+ const create=root.PhysicsWordExport.createDocx;
+ const student=await create({...sheet,commonPart:'student'});
+ const teacher=await create({...sheet,roster,rosterRows,commonPart:'teacher'});
+ if(!student.size||!teacher.size)throw Error('共用练习单导出不完整');
+ const zip=new root.JSZip();
+ zip.file('01_学生练习单_打印'+roster.length+'份.docx',await student.arrayBuffer());
+ zip.file('02_教师名单与答案_双面打印1份.docx',await teacher.arrayBuffer());
+ return zip.generateAsync({type:'blob',mimeType:'application/zip'});
+}
 let dialog=null,owner=null,busy=false;
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
 function button(text,fn,cls){const b=el('button',text,cls);b.type='button';b.onclick=fn;return b;}
@@ -113,21 +148,25 @@ function render(message=''){
  try{if(owner!==workspace())throw Error('学情工作区已切换，请关闭后重新打开');d=read();}
  catch(e){body.append(el('p',e.message,'precision-warning'));return;}
  const plans=plansFor(d),count=stats(d);
+ const numbers=new Map([...new Set(d.entries.map(e=>e.questionId))].map((id,i)=>[id,i+1]));
  body.append(el('p',count.people+' 名学生 · '+count.questions+' 道不同题目 · '+count.assignments+' 人题次'+(d.entries.length?' · '+d.bankName:'')));
  if(!plans.length)body.append(el('p','从小题热力图打开推荐练习，勾选学生后点击“加入精准布置篮”。不同原题的练习会自动按学生累积。'));
  else{
    const settings=el('section',null,'precision-settings');
    root.PhysicsPaperLayout.mountSettings(settings,'pp-');
-   body.append(settings);
+   const instructions=el('p','共用卷按题号分配，人均 '+(count.assignments/count.people).toFixed(1)+' 题。学生卷印 '+count.people+' 份，教师名单与答案双面印 1 份。','precision-tip');
+   const position=settings.querySelector('#pp-answerMode').closest('label');
+   position.style.display='none';
+   body.append(instructions,settings);
    const table=el('table'),thead=el('thead'),tr=el('tr');
    for(const t of ['班级 / 姓名','练习题目与对应原题','题量'])tr.append(el('th',t));thead.append(tr);table.append(thead);
    const tbody=el('tbody');
    for(const p of plans){
-     const row=el('tr'),person=el('td',classLabel(p.student.className));person.append(el('div',p.student.name));row.append(person);
+     const row=el('tr'),person=el('td',classLabel(p.student.className));person.append(el('div',p.student.name));person.append(el('strong','做 '+p.questions.map(q=>numbers.get(q.id)).sort((a,b)=>a-b).join('、')+' 题'));row.append(person);
      const cell=el('td');
      for(const q of p.questions){
        const line=el('div',null,'precision-question'),info=el('div');
-       info.append(el('strong',[q.difficulty,q.source,q.sourceNo?'第'+q.sourceNo+'题':'',q.stemPreview].filter(Boolean).join(' · ')));
+       info.append(el('strong',['第'+numbers.get(q.id)+'题',q.difficulty,q.source,q.sourceNo?'第'+q.sourceNo+'题':'',q.stemPreview].filter(Boolean).join(' · ')));
        info.append(el('small',q.origins.map(o=>(o.batchLabel||o.batchId)+' / '+o.subject+' / 原题 '+o.itemName+(o.groupLabel?' / '+o.groupLabel:'')).join('；')));
        line.append(info,button('移除',()=>{try{save(remove(read(),p.key,q.id),owner);render();}catch(e){status.textContent=e.message;}}));cell.append(line);
      }
@@ -144,8 +183,13 @@ function render(message=''){
  preview.disabled=!plans.length;
  const sets=button('相同题目合卷',()=>void exportWord('sets',status),'precision-primary');
  sets.hidden=!plans.length||uniform(plans);
- foot.append(clear,preview,sets,shared,individual,status);
- if(plans.length&&!uniform(plans)&&!message)status.textContent='可按学生导出，或将题目相同的学生合卷并附发放名单。';
+ const paper=button('导出共用卷',()=>void exportWord('common',status),'precision-primary');
+ const review=button('预览共用卷',()=>void previewCommon(status));
+ paper.disabled=review.disabled=!plans.length;
+ const other=el('details'),summary=el('summary','其他方式');
+ other.append(summary,preview,sets,shared,individual);
+ other.ontoggle=()=>{const position=dialog.querySelector('#pp-answerMode')?.closest('label');if(position)position.style.display=other.open?'':'none';};
+ foot.append(clear,other,review,paper,status);
 }
 const control=id=>dialog.querySelector('#pp-'+id);
 function previewEngine(plan,host,notice,background=false,lookup=control){
@@ -182,6 +226,47 @@ async function previewStudent(status){
      }finally{student.disabled=false;}
    };
    student.onchange=show;await show();
+ }catch(e){status.textContent=e.message;popup.close();}
+}
+async function previewCommon(status,direct){
+ const popup=el('dialog',null,'precision-preview'),head=el('div',null,'precision-head');
+ const host=el('div',null,'sheet-container'),notice=el('span','正在生成共用卷…');
+ head.append(notice,button('关闭',()=>popup.close()));
+ popup.append(head,host);document.body.append(popup);
+ popup.onclose=()=>popup.remove();popup.showModal();
+ try{
+  let data;
+  if(direct){
+   const d=direct.draft,bank=await root.PhysicsBankWorkspace.readForPractice(d.bankId);
+   if(direct.workspace!==workspace()||bank.id!==d.bankId)throw Error('请重新打开当前工作区');
+   data={d,plans:prepare(d,bank)};
+  }else data=await loadPlans();
+  if(!popup.open)return;
+  const page=commonSheet(data.d,data.plans);
+  const p=await previewEngine(page,host,notice,false,direct?.lookup).showPreview();
+  if(!p||!popup.open)return;
+  const fronts=host.querySelectorAll('.sheet[data-side="front"]'),backs=host.querySelectorAll('.sheet[data-side="back"]');
+  const label=(n,title)=>{const h=n.querySelector('h2');if(h)h.textContent=title;};
+  for(const [i,s] of fronts.entries()){
+   label(s,'物理共用练习单');
+   const meta=s.querySelector('.meta');if(meta)meta.textContent='班级：________　姓名：________　指定题号：________________';
+   const foot=s.querySelector('.foot');if(foot)foot.textContent='学生卷　'+(i+1)+' / '+fronts.length;
+  }
+  for(const [i,s] of backs.entries()){
+   label(s,'参考答案 · 教师用');
+   const meta=s.querySelector('.meta');if(meta)meta.textContent='对应学生卷题号';
+   s.querySelector('.feedback')?.remove();
+   const foot=s.querySelector('.foot');if(foot)foot.textContent='教师卷 · 答案　'+(i+1)+' / '+backs.length;
+  }
+  const roster=el('section',null,'common-roster');
+  roster.append(el('h2','教师卷 · 练习发放名单'),el('p','双面打印 1 份，答案从背面开始。'));
+  const table=el('table');
+  for(const [i,line] of page.rosterRows.entries()){
+   const row=el('tr');for(const v of line)row.append(el(i?'td':'th',v));table.append(row);
+  }
+  roster.append(table);backs[0].before(roster);
+  const n=page.roster.length;
+  notice.textContent='学生卷预计 '+fronts.length+' 页 × '+n+' 份，双面约 '+Math.ceil(fronts.length/2)*n+' 张。教师卷 1 份，答案约 '+backs.length+' 页。实际以 Word 为准。';
  }catch(e){status.textContent=e.message;popup.close();}
 }
 async function paperOptions(plans,status,lookup=control){
@@ -241,9 +326,13 @@ async function exportWord(mode,status,direct){
    const pending=new Set(plans.flatMap(p=>p.items.filter(i=>i.q.review!=='approved').map(i=>i.id)));
    if(pending.size&&!root.confirm('有 '+pending.size+' 道题尚未审核，请核对题干、公式、配图和答案。继续导出吗？')){status.textContent='已取消导出';return;}
    const sets=mode==='sets'?collectSets(plans,d,!!direct):null;
-   const sheets=sets?sets.map(s=>s.plan):mode==='group'?plans.slice(0,1):plans;
+   const common=mode==='common'?commonSheet(d,plans):null;
+   const sheets=common?[common]:sets?sets.map(s=>s.plan):mode==='group'?plans.slice(0,1):plans;
    const options=await paperOptions(sheets,status,direct?.lookup);
-   if(sets){
+   if(common){
+     if(!options.answerCoreSections.length)throw Error('请在打印设置中勾选答案或解答');
+     Object.assign(options,common);
+   }else if(sets){
      options.distribution=sets.map((set,i)=>({label:'练习 '+(i+1),names:set.names}));
      options.plans=sets.map(({plan:{student,...sheet}},i)=>({...sheet,setLabel:options.distribution[i].label}));
    }else if(mode==='group'){
@@ -251,21 +340,22 @@ async function exportWord(mode,status,direct){
      options.group={examLabel:exams.map(e=>e.label).join(' / '),summary:'共 '+plans.length+' 人 · '+sheet.items.length+' 道题',names:plans.map(p=>classLabel(p.student.className)+' '+p.student.name)};
    }else options.plans=plans;
    const layout=mode==='group'?options.layout:sheets.every(p=>p.layout===sheets[0].layout)?sheets[0].layout:'mixed';
-   status.textContent='正在生成 Word…';
-   const blob=await root.PhysicsWordExport.createDocx(options);
+   status.textContent=common?'正在打包学生卷和教师卷…':'正在生成 Word…';
+   const blob=common?await commonZip(options):await root.PhysicsWordExport.createDocx(options);
    if(!blob?.size)throw Error('Word 文件为空');
    if(!unchanged()||(!direct&&JSON.stringify(d)!==JSON.stringify(read())))throw Error('布置篮或工作区已变化，已取消导出');
    const id='precision-'+(root.crypto?.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2));
-   const filename=(sets?'物理分层练习_'+sets.length+'套_':'物理精准练习_')+plans.length+'人_'+new Date().toISOString().slice(0,10)+'.docx';
-   const H=root.PracticeExportHistory,record=H.create({id,filename,source:'precision',scoreWorkspaceId:expected,exam:exams.length===1?exams[0]:{id:'',label:exams.map(e=>e.label).join(' / ')},subject:'物理',groupLabel:direct?'分层布置':'小题精准布置',layout,items:H.snapshot(plans.flatMap(p=>p.items)),recipients:plans.map(p=>({...p.student,itemIds:p.items.map(q=>q.id)}))});
+   const filename=common?'物理共用练习_'+plans.length+'人_'+new Date().toISOString().slice(0,10)+'.zip':(sets?'物理分层练习_'+sets.length+'套_':'物理精准练习_')+plans.length+'人_'+new Date().toISOString().slice(0,10)+'.docx';
+   const H=root.PracticeExportHistory,record=H.create({id,filename,source:'precision',scoreWorkspaceId:expected,exam:exams.length===1?exams[0]:{id:'',label:exams.map(e=>e.label).join(' / ')},subject:'物理',groupLabel:direct?'分层布置':'小题精准布置',layout,items:H.snapshot(common?.items||plans.flatMap(p=>p.items)),recipients:plans.map(p=>({...p.student,itemIds:p.items.map(q=>q.id)}))});
    record.precisionAssignmentsV1=d.entries;
+   if(common)record.commonQuestionOrder=common.items.map(item=>item.id);
    const url=URL.createObjectURL(blob),a=el('a');a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
-   try{await root.PhysicsBankWorkspace.writeExport(d.bankId,record);status.textContent='已生成 '+plans.length+' 人练习并记录导出'+(direct?'，未修改布置篮。':'，布置篮保留。');}
+   try{await root.PhysicsBankWorkspace.writeExport(d.bankId,record);status.textContent=common?'已下载共用卷压缩包。学生卷印 '+plans.length+' 份，教师卷双面印 1 份。':'已生成 '+plans.length+' 人练习并记录导出'+(direct?'，未修改布置篮。':'，布置篮保留。');}
    catch(e){status.textContent='Word 已生成，但导出记录保存失败：'+e.message;}
  }catch(e){status.textContent='导出失败：'+e.message;}
  finally{busy=false;controls.forEach(([b,disabled])=>b.disabled=disabled);}
 }
-root.PrecisionPractice={add,addMany,draftFor,exportWord,read,plansFor,stats,uniform,remove,prepare,open,updateBadges};
+root.PrecisionPractice={add,addMany,draftFor,exportWord,commonSheet,previewCommon,read,plansFor,stats,uniform,remove,prepare,open,updateBadges};
 if(root.document){
  document.addEventListener('click',e=>{if(e.target.closest('[data-precision-open]')){e.preventDefault();open();}});
  root.addEventListener('storage',updateBadges);

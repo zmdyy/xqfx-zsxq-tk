@@ -113,3 +113,14 @@
 .tier-picker input{flex:1}
 .tier-picker article button{margin-right:10px}
 @media(max-width:850px){.tier-grid{grid-template-columns:1fr}.tier-bar,.tier-body{padding:9px}.tier-bar>span{flex-basis:100%;order:2}.tier-bottom{max-height:30vh;overflow:auto}}
+.tier-more{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;padding:12px;border-top:1px solid #e0e9ee}
+.tier-more button{color:#086953;font-weight:600;background:#f4fbf8;border-color:#9dcfc1}
+
+.precision-tip{background:#e6f4ef;color:#125744;border-radius:8px;padding:9px 12px}
+.precision-footer details>summary{padding:6px;cursor:pointer}
+.precision-footer details[open]{flex-basis:100%}
+.precision-preview .common-roster{max-width:794px;margin:20px auto 12px;background:white;padding:28px 36px;box-sizing:border-box}
+.common-roster table{border-collapse:collapse;width:100%;font-size:14px}
+.common-roster td,.common-roster th{border:1px solid #b6c5d2;padding:5px;text-align:left}
+.tier-dialog .tier-bottom [hidden]{display:none}
+.tier-members small{display:block;font-size:12px}.tier-members label{border-bottom:1px solid #e2e9ed;padding:5px 0}

@@ -335,7 +335,30 @@ async function createDocx(options){
  const date=options.date||new Date().toISOString().slice(0,10);
  let body='';
  let finalStart=null,finalColumns=1;
- if(options.plans&&options.pairedPages){
+ if(options.commonPart){
+   // The two documents are rendered independently. Only the teacher file gets
+   // the distribution table and answer runs, including their embedded media.
+   if(options.commonPart==='student'){
+     body+=paragraph('物理共用练习单 · '+date,{align:'center',bold:true,size:30,after:130});
+     body+=paragraph('班级：________　姓名：________　指定题号：________________',{align:'center',size:20,after:160});
+     if(double)body+=sectionEnd(1,'nextPage');
+     body+=await pageItems(false);
+     if(options.feedback!==false)body+=feedbackTable(false,double);
+   }else if(options.commonPart==='teacher'){
+     const roster=options.roster;
+     if(!roster?.length)throw Error('缺少指定题号名单');
+     body+=paragraph('练习发放名单 · '+date,{align:'center',bold:true,size:30,after:130});
+     body+=paragraph('学生卷共 '+items.length+' 题，打印 '+roster.length+' 份　　教师卷双面打印 1 份',{align:'center',size:21,after:160});
+     body+=smallTable(options.rosterRows,fullWidth,false,{},0,true);
+     body+=sectionEnd(1,'nextPage');
+     body+=paragraph('参考答案 · 教师用',{align:'center',bold:true,size:30,after:160});
+     // evenPage starts the key on a reverse side even for a multi-page roster.
+     if(double)body+=sectionEnd(1,'evenPage');
+     body+=await pageItems(true);
+   }else throw Error('未知的共用卷类型');
+   finalColumns=double?2:1;
+   finalStart=double?'continuous':options.commonPart==='teacher'?'evenPage':'nextPage';
+ }else if(options.plans&&options.pairedPages){
    finalStart='nextPage';
    if(!options.plans.length)throw Error('没有可导出的学生');
    for(let index=0;index<options.plans.length;index++){

@@ -36,13 +36,41 @@ const server=http.createServer((req,res)=>{
    collectiveHeatmapContext={batchId:'merged',subjectName:'物理',threshold:.6,fd:{nameField:'姓名',classField:'班级'},
     rows:[{label:'全班',rows},{label:'C',rows:rows.slice(0,1)},{label:'B+',rows:rows.slice(1,2)},{label:'A',rows:rows.slice(2)}],
     questions:[{q,index:0,label:'11、12题',cells:[{qStudents:scores,avgRate:.5}],individualEntry:{affected:[]}}]};
-   showCollectiveHeatmapCellDetail(0,0);
+   // Open the A group with only one checked student, including a full-mark override.
+   const qm=collectiveHeatmapContext.questions[0];
+   qm.cells[3]={qStudents:scores.slice(2),avgRate:.77};
+   showCollectiveHeatmapCellDetail(0,3);
+   document.querySelectorAll('[data-ai-student]').forEach(box=>box.checked=box.closest('tr').textContent.includes('测试丁'));
    document.querySelector('[data-tier-start]').click();
   },sample);
   const win=page.locator('.tier-dialog').first(),grid=win.locator('.tier-grid');
   try{
    await grid.locator('article').first().waitFor();
-   assert.deepEqual(await win.locator('.tier-members select').evaluateAll(ns=>ns.map(n=>n.value)),['0','1','2','-1','1','-1']);
+   const levels=()=>win.locator('.tier-members select').evaluateAll(ns=>ns.map(n=>n.value));
+   assert.deepEqual(await levels(),['-1','2','-1','-1']);
+   const top=grid.locator('section').last(),cards=top.locator('article');
+   const before=await cards.allInnerTexts();
+   await top.locator('.tier-more select').selectOption('1');
+   await top.getByText('＋ 继续推荐').click();
+   assert.equal(await cards.count(),3);
+   assert.deepEqual((await cards.allInnerTexts()).slice(0,2),before);
+   assert.match(await cards.last().innerText(),/原题 12/);
+   assert.equal(new Set(await cards.locator(':scope > .tier-text').allTextContents()).size,3);
+   await cards.last().getByText('移除').click();
+   assert.equal(await cards.count(),2);
+   await win.getByText('关闭',{exact:true}).click();
+   await page.evaluate(()=>{
+    document.querySelectorAll('[data-ai-student]').forEach(box=>box.checked=false);
+    document.querySelector('[data-tier-start]').click();
+   });
+   await grid.locator('article').first().waitFor();
+   assert.deepEqual(await levels(),['-1','-1','-1','-1']);
+   assert(await win.getByText('导出共用卷').isDisabled());
+   await win.getByText('关闭',{exact:true}).click();
+   await page.evaluate(()=>TierPractice.open(collectiveHeatmapContext,0));
+   await grid.locator('article').first().waitFor();
+   await win.locator('[aria-label="筛选练习名单"]').selectOption('loss');
+   assert.deepEqual(await levels(),['0','1','2','-1','1','-1']);
    await win.getByText('调整名单').click();
    await win.locator('.tier-members select').nth(4).selectOption('0');
    await win.getByText('调整名单').click();
@@ -68,6 +96,32 @@ const server=http.createServer((req,res)=>{
     assert.doesNotMatch(xml,/测试丁|测试己/);
     return xml;
    };
+   assert.equal(await win.locator('[aria-label="导出方式"]').inputValue(),'common');
+   await win.getByText('打印预览').click();
+   await page.locator('.precision-preview .common-roster').waitFor();
+   assert.match(await page.locator('.common-roster').innerText(),/测试甲/);
+   await page.locator('.precision-preview button').click();
+   const event=page.waitForEvent('download');
+   await win.getByText('导出共用卷').click();
+   const file=await event;
+   assert.match(file.suggestedFilename(),/共用练习.*zip$/);
+   const unzip=require('../jszip.min.js');
+   const pack=await unzip.loadAsync(fs.readFileSync(await file.path()));
+   for(const [part,pattern] of [['student',/学生.*4份/],['teacher',/教师.*1份/]]){
+    const bytes=await pack.file(pattern)[0].async('nodebuffer');
+    if(process.env.WORD_TEST_OUTPUT_DIR)fs.writeFileSync(path.join(process.env.WORD_TEST_OUTPUT_DIR,part+'.docx'),bytes);
+    const doc=await unzip.loadAsync(bytes);
+    const body=await doc.file('word/document.xml').async('string');
+    if(part==='student'){
+     assert.doesNotMatch(body,/测试[甲乙丙丁戊己]|参考答案|测试答案|练习发放名单/);
+     assert.match(body,/a:blip r:embed/);
+    }else{
+     assert.match(body,/练习发放名单[\s\S]*测试甲[\s\S]*参考答案[\s\S]*测试答案/);
+     assert.doesNotMatch(body,/测试丁|测试己/);
+     assert.match(body,/w:val="evenPage"/);
+    }
+   }
+   await win.locator('[aria-label="导出方式"]').selectOption('0');
    const xml=await download('sets');
    assert.match(xml,/练习发放名单/);
    assert.equal((xml.match(/打印 \d 份/g)||[]).length,3);
@@ -125,6 +179,7 @@ const server=http.createServer((req,res)=>{
     document.querySelector('#questionStatsTable .tier-link').click();
    });
    await grid.locator('article').first().waitFor();
+   await win.locator('[aria-label="筛选练习名单"]').selectOption('loss');
    assert.match(await grid.innerText(),/提升 · 1 人/);
    await win.getByText('关闭',{exact:true}).click();
    await page.locator('#collectiveHeatmapChart svg text').filter({hasText:'11题'}).first().click();

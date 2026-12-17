@@ -3,23 +3,84 @@
 'use strict';
 const levels=['基础','巩固','提升'];
 const text=v=>String(v??'').normalize('NFKC').trim();
-function roster(model,question){
+const normalizeClass=raw=>root.StudentNameSearch?.normalizeClassName(text(raw))||text(raw).replace(/班$/,'').replace(/^0+(?=\d)/,'');
+const identity=(name,cls)=>JSON.stringify([normalizeClass(cls),text(name)]);
+function scoreName(subject,q){
+ const header=q.scoreHeader||'',prefix=subject+'_';
+ return header.startsWith(prefix)?header.slice(prefix.length).replace(/[（(][\d.]+分[）)]$/,''):q.title;
+}
+// Count only unambiguous, separately scored tasks in confirmed earlier exams.
+// Never attribute an aggregate score to the first task in a merged column.
+function previousLosses(model,question){
+ const found=new Set();
+ try{
+  const batches=DataPool.batches,order=JSON.parse(root.AppCore.storage.workspaceLocalGet('scorePracticeOrder')||'null');
+  if(!root.AiPracticeCore.validOrder(order,batches)||order.indexOf(model.batchId)<1)return found;
+  const subject=model.subjectName,helpers=root.AiPracticeUI.helpers;
+  function concept(batch,name){
+   if(helpers.majors(batch,subject,name).length>1)return;
+   const tags=helpers.tags(batch,subject,name);
+   if(tags.some(tag=>!tag.conceptId||!tag.scoreEligible))return;
+   const ids=new Set(tags.map(tag=>tag.conceptId));
+   if(ids.size===1)return [...ids][0];
+  }
+  const byId=new Map(batches.map(b=>[b.id,b]));
+  const target=concept(byId.get(model.batchId),scoreName(subject,question.q));
+  if(!target)return found;
+  for(const id of order.slice(0,order.indexOf(model.batchId))){
+   const b=byId.get(id),cache=new Map(),counts=new Map();
+   for(const s of b.combinedStudentData||[]){
+    const key=identity(s.name,s.class);counts.set(key,(counts.get(key)||0)+1);
+   }
+   for(const s of b.combinedStudentData||[]){
+    const key=identity(s.name,s.class);
+    if(counts.get(key)!==1||found.has(key))continue;
+    for(const [name,q] of Object.entries(s.subjects?.[subject]?.subScores||{})){
+     if(!q||q.summaryOf||!text(q.score)||!(q.maxScore>0)||!(q.score>=0&&Number(q.score)<Number(q.maxScore)))continue;
+     if(!cache.has(name))cache.set(name,concept(b,name));
+     if(cache.get(name)===target){found.add(key);break;}
+    }
+   }
+  }
+ }catch{return new Set();}
+ return found;
+}
+function roster(model,question,scope){
  const groups=new Map(),rates=new Map(question.cells[0].qStudents.map(s=>[s.row,s.rate]));
- for(const group of model.rows.slice(1))for(const row of group.rows)groups.set(row,group.label);
+ const other=new Map(),previous=previousLosses(model,question);
+ for(const q of model.questions){
+  if(q===question)continue;
+  for(const {row,rate} of q.cells[0].qStudents){
+   if(!Number.isFinite(rate)||rate<0||rate>1)continue;
+   const sum=other.get(row)||{total:0,n:0};sum.total+=rate;sum.n++;other.set(row,sum);
+  }
+ }
+ for(const group of model.rows.slice(1)){
+  const valid=group.rows.map(r=>rates.get(r)).filter(r=>Number.isFinite(r)&&r>=0&&r<=1);
+  const mean=valid.length>=3?valid.reduce((a,b)=>a+b,0)/valid.length:null;
+  for(const row of group.rows)groups.set(row,{grade:group.label,mean});
+ }
  const counts=new Map();
  const list=model.rows[0].rows.map(row=>{
-  const name=text(row[model.fd.nameField]),raw=text(row[model.fd.classField]);
-  const className=root.StudentNameSearch?.normalizeClassName(raw)||raw.replace(/班$/,'').replace(/^0+(?=\d)/,'');
-  const key=JSON.stringify([className,name]),rate=rates.get(row),grade=groups.get(row);
+  const name=text(row[model.fd.nameField]),className=normalizeClass(row[model.fd.classField]);
+  const key=JSON.stringify([className,name]),rate=rates.get(row),{grade,mean}=groups.get(row)||{};
   counts.set(key,(counts.get(key)||0)+1);
   const band=grade==='相对高分段'?'A':LocalPractice.tier(grade)?.code,low=rate<model.threshold;
-  let level=low?(band==='A'?1:0):(band==='A'?2:1);
+  const suggested=low?(band==='A'?1:0):(band==='A'?2:1);
   const invalid=!name||!className||!Number.isFinite(rate)||rate<0||rate>1;
-  if(invalid||rate===1)level=-1;
-  return {key,name,className,rate,grade,level,invalid};
+  const baseline=other.get(row);
+  const personal=baseline?baseline.total/baseline.n-rate:null,peer=mean==null?null:mean-rate;
+  const gap=Math.max(0,personal||0,peer||0),repeated=rate<1&&previous.has(key);
+  let priority=2;
+  if(invalid||rate===1)priority=3;
+  else if(repeated||(low&&gap>=.2-1e-9))priority=0;
+  else if(low||gap>=.15-1e-9)priority=1;
+  const selected=scope?scope.checked.has(row):priority===0;
+  const level=!invalid&&selected?suggested:-1;
+  return {key,name,className,rate,grade,level,invalid,priority,suggested,personal,peer,repeated};
  });
- for(const p of list)if(counts.get(p.key)>1){p.invalid=true;p.level=-1;}
- return list;
+ for(const p of list)if(counts.get(p.key)>1){p.invalid=true;p.level=-1;p.priority=3;}
+ return scope?list.filter((p,i)=>scope.visible.has(model.rows[0].rows[i])):list;
 }
 const difficulty=q=>['容易','简单','基础'].includes(q.difficulty)?0:['普通','中等'].includes(q.difficulty)?1:['困难','难'].includes(q.difficulty)?2:null;
 const family=q=>q.id.split('::')[0];
@@ -62,10 +123,9 @@ function showQuestion(host,row){
  questionText(solution,[q.answer,q.explanation].filter(Boolean).join('\n')||'暂无答案',q.answerImages);
  host.append(solution);
 }
-async function open(model,index){
- const question=model.questions[index],people=roster(model,question);
- const subject=model.subjectName,prefix=subject+'_',header=question.q.scoreHeader||'';
- const itemName=header.startsWith(prefix)?header.slice(prefix.length).replace(/[（(][\d.]+分[）)]$/,''):question.q.title;
+async function open(model,index,scope){
+ const question=model.questions[index],people=roster(model,question,scope);
+ const subject=model.subjectName,itemName=scoreName(subject,question.q);
  const item={batchId:model.batchId,subjectName:subject,itemName,lookupItemName:itemName};
  const workspace=root.AppCore.storage.workspaceId();
  const dialog=node('dialog',null,'tier-dialog'),head=node('div',null,'tier-bar'),body=node('div',null,'tier-body');
@@ -82,7 +142,9 @@ async function open(model,index){
  const foot=node('div',null,'tier-bar tier-bottom');
  const mode=node('select');mode.setAttribute('aria-label','导出方式');
  for(const [i,label] of ['按层合卷＋名单','按人合并导出','共同题＋分层题'].entries())mode.add(new Option(label,i));
- const mixed=()=>mode.value==='2';
+ mode.add(new Option('共用卷＋指定题号','common'),0);mode.value='common';
+ const mixed=()=>mode.value==='2',isCommon=()=>mode.value==='common';
+ const preview=button('打印预览',()=>deliver(false,true));
  const add=button('全部加入精准布置篮',()=>deliver(true));
  const download=button('直接导出 Word',()=>deliver(false),'tier-primary');
  const panel=node('div',null,'precision-settings');
@@ -94,20 +156,47 @@ async function open(model,index){
  const rerun=button('重新本地推荐',()=>run(false));
  const stop=button('停止优化',()=>{controller.abort();busy(false);status.textContent='已停止，保留原有选题';});
  const members=node('div',null,'tier-members');
- names.append(node('p','按当前筛选范围分组。低于 '+Math.round(model.threshold*100)+'% 时，A 档进巩固，其余进基础。达到阈值但未满分时，A 档进提升，其余进巩固。满分默认不选。无等级时参考热力图的学科得分段，80% 以上按 A 档。无得分段时仅看本题。'),members);
+ const filter=node('select');filter.setAttribute('aria-label','筛选练习名单');
+ const initial=people.map(p=>p.level);
+ const countUpTo=n=>people.filter(p=>p.priority<=n).length;
+ for(const [id,label] of [['initial',scope?'沿用勾选':'重点补练'],['priority','仅重点补练'],['review','含建议复练'],['loss','全部失分'],['none','取消全选'],['manual','手动调整']]){
+  if(!scope&&id==='priority')continue;
+  const counts={initial:initial.filter(n=>n>=0).length,priority:countUpTo(0),review:countUpTo(1),loss:countUpTo(2)};
+  const option=new Option(label+(id in counts?' · '+counts[id]+'人':''),id);
+  if(id==='manual')option.disabled=true;
+  filter.add(option);
+ }
+ const rule=details('筛选依据');
+ rule.append(node('p','低于本次阈值 '+Math.round(model.threshold*100)+'%，且比本人其余题均值或同层均值低至少 20 个百分点，列为重点补练。已确认考试顺序、同班同名唯一且同一计分考点再次失分，也列为重点。合并题不推断具体错因。'),
+  node('p','其余失分学生中，低于阈值或落后至少 15 个百分点，建议复练。同层不足 3 人时不作同层比较。分组根据学科等级和本题得分，均可手动调整。'));
+ names.append(rule,members);
+ const selects=[];
  for(const p of people){
   const label=node('label'),select=node('select');
   for(const [i,title] of ['不布置',...levels].entries())select.add(new Option(title,i-1));
-  select.value=p.level;select.disabled=p.invalid;
-  select.onchange=()=>{p.level=Number(select.value);update();};
-  label.append(node('span',[(p.className?p.className+'班':''),p.name,p.grade,p.invalid?'信息缺失或重名':Math.round(p.rate*100)+'%'].filter(Boolean).join(' ')),select);
-  members.append(label);
+  select.value=p.level;select.disabled=p.invalid;selects.push(select);
+  select.onchange=()=>{p.level=Number(select.value);filter.value='manual';feedback.textContent='';update();};
+  const summary=node('span',[(p.className?p.className+'班':''),p.name,p.grade,p.invalid?'信息缺失或重名':Math.round(p.rate*100)+'%'].filter(Boolean).join(' '));
+  if(!p.invalid){
+   const gap=(label,n)=>n>0?label+'低 '+Math.round(n*100)+' 点':'';
+   summary.append(node('small',[['重点补练','建议复练','观察','满分'][p.priority],gap('比个人',p.personal),gap('比同层',p.peer),p.repeated?'同考点再次失分':''].filter(Boolean).join(' · ')));
+  }
+  label.append(summary,select);members.append(label);
  }
+ filter.onchange=()=>{
+  const cutoff={priority:0,review:1,loss:2,none:-1}[filter.value];
+  people.forEach((p,i)=>{
+   p.level=filter.value==='initial'?initial[i]:p.priority<=cutoff?p.suggested:-1;
+   selects[i].value=p.level;
+  });
+  feedback.textContent='';update();
+ };
+ head.insertBefore(filter,close);
  controls.append(names,original,settings,smart);
  for(const d of controls.children)d.ontoggle=()=>{if(d.open)for(const other of controls.children)if(other!==d)other.open=false;};
  info.append(status,stop);
  body.append(controls,info,shared,grid,hint);
- foot.append(feedback,mode,add,download);
+ foot.append(feedback,mode,add,preview,download);
  dialog.append(head,body,foot);document.body.append(dialog);
  dialog.oncancel=e=>{if(writing)e.preventDefault();};
  dialog.onclose=()=>{controller.abort();key.value='';dialog.remove();};
@@ -121,20 +210,28 @@ async function open(model,index){
  }
  function update(){
   const count=people.filter(p=>p.level>=0).length,invalid=people.filter(p=>p.invalid).length;
-  meta.textContent='当前范围 '+people.length+' 人 · 已选 '+count+' 人'+(invalid?' · 缺分、信息不全或重名 '+invalid+' 人':'');
+  meta.textContent=(scope?scope.label+' · ':'')+'当前范围 '+people.length+' 人 · 已选 '+count+' 人'+(invalid?' · 缺分、信息不全或重名 '+invalid+' 人':'');
   for(const [i,g] of groups.entries()){
    const list=people.filter(p=>p.level===i);
    g.label.textContent=levels[i]+' · '+list.length+' 人';
    g.members.textContent=list.map(p=>p.name).join('、')||'暂无学生';
   }
-  const selections=groups.filter((g,i)=>people.some(p=>p.level===i)).map(g=>JSON.stringify(picked(g).map(s=>s.row.q.id).sort()));
-  hint.textContent=mode.value==='1'?'每人一份，标注班级和姓名，合为一个 Word。':'每组一套，名单和份数放在教师页，学生卷只显示练习编号。';
-  if(selections.length>new Set(selections).size)hint.textContent+=' 部分组的选题相同，可换题调整。';
-  add.disabled=download.disabled=!count||!ready||!groups.length;
+  const selections=groups.filter((g,i)=>people.some(p=>p.level===i)).map(g=>picked(g).map(s=>s.row.q.id).sort());
+  hint.textContent=!count?'当前未选学生，可改选“含建议复练”或展开“调整名单”。':mode.value==='1'?'每人一份，标注班级和姓名，合为一个 Word。':'每组一套，名单和份数放在教师页，学生卷只显示练习编号。';
+  const total=new Set(selections.flat()).size;
+  if(isCommon()&&count&&ready){
+   const tasks=groups.reduce((n,g,i)=>n+picked(g).length*people.filter(p=>p.level===i).length,0);
+   hint.textContent='共用 '+total+' 题 · 人均 '+(tasks/count).toFixed(1)+' 题 · 学生卷印 '+count+' 份 · 教师名单双面印 1 份，答案从背面开始。';
+  }
+  preview.hidden=!isCommon();
+  download.textContent=isCommon()?'导出共用卷':'直接导出 Word';
+  panel.querySelector('#tier-answerMode').closest('label').style.display=isCommon()?'none':'';
+  if(!isCommon()&&selections.length>new Set(selections.map(ids=>JSON.stringify(ids))).size)hint.textContent+=' 部分组的选题相同，可换题调整。';
+  preview.disabled=add.disabled=download.disabled=!count||!ready||!groups.length;
  }
  busy(true);
  function picked(group){return [...(mixed()?[common]:[]),...group.slots].filter(s=>s?.row);}
- function choose(slot,group){
+ function choose(slot,group,append=false){
   locked=true;
   const picker=node('dialog',null,'tier-dialog tier-picker'),search=node('input'),list=node('div');
   search.placeholder='输入关键词搜索整个题库';search.type='search';
@@ -149,10 +246,10 @@ async function open(model,index){
    list.replaceChildren();
    const term=text(search.value);
    const rows=term?bank.questions.filter(q=>q.id&&!q.archivedAsDuplicate&&!blocked.has(family(q))&&text(q.stem).includes(term)).map(q=>({q})):available;
-   list.append(node('p',term?'本机题库 · 前 30 条匹配，请核对考法':'同考点候选 · 可输入关键词另选'));
+   list.append(node('p',term?'本机题库 · 前 30 条匹配，请核对考法':append?'暂无更多匹配题，可输入关键词手动补题':'同考点候选 · 可输入关键词另选'));
    for(const row of rows.filter(r=>r.q.id!==slot.row?.q.id).slice(0,30)){
     const card=node('article');
-    card.append(button('选用',()=>{slot.row=row;edited=true;picker.close();draw();},'tier-primary'),node('b',row.q.difficulty||'难度未标'));
+    card.append(button('选用',()=>{slot.row=row;if(append)group.slots.push(slot);edited=true;picker.close();draw();},'tier-primary'),node('b',row.q.difficulty||'难度未标'));
     showQuestion(card,row);list.append(card);
    }
    if(!list.querySelector('article'))list.append(node('p','未找到其他候选，请换个关键词。'));
@@ -164,7 +261,12 @@ async function open(model,index){
   const row=slot.row;
   bar.append(node('b','原题 '+slot.source.no+' · '+(row?.q.difficulty|| (row?'难度未标':'待补题'))),
    button(row?'换题':'选题',()=>choose(slot,group)));
-  if(row)bar.append(button('移除',()=>{locked=edited=true;slot.row=null;draw();}));
+  if(row)bar.append(button('移除',()=>{
+   locked=edited=true;
+   if(slot.extra)group.slots.splice(group.slots.indexOf(slot),1);
+   else slot.row=null;
+   draw();
+  }));
   box.append(bar);
   if(row){
    if(slot.source.recent.has(family(row.q)))box.append(node('small','近期已布置过 · '));
@@ -174,13 +276,39 @@ async function open(model,index){
   }else box.append(node('p','可从本机题库手动补选。'));
   return box;
  }
+ function moreControls(g,i){
+  const bar=node('div',null,'tier-more'),select=node('select');
+  select.setAttribute('aria-label',levels[i]+'组追加原题');
+  sources.forEach((source,n)=>select.add(new Option('原题 '+source.no,n)));
+  select.value=g.nextSource||0;
+  select.onchange=()=>{g.nextSource=Number(select.value);locked=true;};
+  if(sources.length>1)bar.append(select);
+  const more=button('＋ 继续推荐',()=>{
+   locked=true;
+   const source=sources[Number(select.value)];
+   const row=rank(source.rows,i,picked(g).map(s=>s.row),source.recent)[0];
+   const vacant=g.slots.find(s=>s.source===source&&!s.row);
+   const slot=vacant||{source,target:i,extra:true};
+   if(!row){choose(slot,g,!vacant);return;}
+   slot.row=row;
+   if(!vacant)g.slots.push(slot);
+   edited=true;draw();
+   const col=grid.children[i];
+   const added=col.querySelectorAll('article')[g.slots.indexOf(slot)];
+   added.scrollIntoView({block:'nearest'});
+   added.querySelector('button')?.focus({preventScroll:true});
+   feedback.textContent=levels[i]+'组已补入 1 题，共 '+picked(g).length+' 题';
+  });
+  bar.append(more);
+  return bar;
+ }
  function draw(){
   grid.replaceChildren();shared.replaceChildren();feedback.textContent='';
   if(mixed())shared.append(node('strong','共同题 · 各组先做'),card(common,null));
-  for(const g of groups){
+  for(const [i,g] of groups.entries()){
    const col=node('section'),who=details('');
    who.firstChild.append(g.label);who.append(g.members);
-   col.append(who,...g.slots.map(slot=>card(slot,g)));
+   col.append(who,...g.slots.map(slot=>card(slot,g)),moreControls(g,i));
    grid.append(col);
   }
   update();
@@ -225,7 +353,7 @@ async function open(model,index){
   if(missing.length&&!confirm(missing.join('、')+' 尚未配题，是否仅布置已选内容？'))return;
   return rows;
  }
- async function deliver(basket){
+ async function deliver(basket,review=false){
   locked=true;
   try{
    const rows=assignments();if(!rows)return;
@@ -236,8 +364,10 @@ async function open(model,index){
     feedback.append(button('查看布置篮',()=>P.open()));
     return;
    }
+   const direct={dialog,draft,workspace,lookup:id=>panel.querySelector('#tier-'+id)};
+   if(review)return await P.previewCommon(feedback,direct);
    writing=true;
-   await P.exportWord(mode.value==='1'?'individual':'sets',feedback,{dialog,draft,workspace,lookup:id=>panel.querySelector('#tier-'+id)});
+   await P.exportWord(isCommon()?'common':mode.value==='1'?'individual':'sets',feedback,direct);
   }catch(e){feedback.textContent=e.message;}
   finally{writing=false;}
  }

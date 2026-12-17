@@ -799,7 +799,7 @@
 </style>
     <link rel="stylesheet" href="seating.css">
     <link rel="stylesheet" href="analysis-leaderboards.css?v=score-grades">
-<link rel="stylesheet" href="practice-panel.css?v=batch-1216">
+<link rel="stylesheet" href="practice-panel.css?v=shared-1217">
 </head>
 <body>
 <div class="container">
@@ -7706,9 +7706,11 @@ function showCollectiveHeatmapCellDetail(questionIndex, rowIndex, model = collec
             : qm.q.title;
         var host = document.querySelector('#studentListModalBody [data-collective-paper]');
         const body = document.getElementById('studentListModalBody');
-        body.querySelector('[data-tier-start]')?.addEventListener('click',()=>TierPractice.open(model,questionIndex));
         const practice = body.querySelector('[data-heat-practice]');
         const selectedPeople=()=>[...body.querySelectorAll('[data-ai-student]:checked')].map(box=>students[Number(box.dataset.aiStudent)]).filter(Boolean);
+        body.querySelector('[data-tier-start]')?.addEventListener('click',()=>TierPractice.open(model,questionIndex,{
+            visible:new Set(students.map(s=>s.row)),checked:new Set(selectedPeople().map(s=>s.row)),label:rowInfo.label
+        }));
         window.PrecisionPractice?.updateBadges();
         const toggle=body.querySelector('[data-roster-toggle]');
         if(toggle){
@@ -19063,7 +19065,7 @@ function closeStudentListModal() {
 <script src="question-bank/math-content.js?v=20261014export7"></script>
 <script src="question-bank/paper-layout.js?v=print-space-1216"></script>
 <script src="question-bank/vendor/zip-core-2.25.1.min.js"></script>
-<script src="question-bank/word-export.js?v=batch-1216"></script>
+<script src="question-bank/word-export.js?v=shared-1217"></script>
 <script src="ai-practice-diagnostics.js?v=6"></script>
 <script src="ai-practice-rules.js?v=20261105personal6"></script>
 <script src="ai-practice-core.js?v=auto-map-20261216"></script>
@@ -19076,9 +19078,9 @@ function closeStudentListModal() {
 <script src="local-search/hybrid.js?v=auto-local-tier-1216"></script>
 <script src="practice-basket.js?v=practice-recommendation"></script>
 <script src="practice-api.js?v=auto-local-tier-1216"></script>
-<script src="precision-practice.js?v=batch-1216"></script>
+<script src="precision-practice.js?v=shared-1217"></script>
 <script src="practice-panel.js?v=batch-1216"></script>
-<script src="tier-practice.js?v=batch-1216"></script>
+<script src="tier-practice.js?v=shared-1217"></script>
 <script src="ai-practice-ui.js?v=per-major-1216"></script>
 </body>
 </html>

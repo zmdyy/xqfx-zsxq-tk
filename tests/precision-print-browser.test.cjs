@@ -32,6 +32,7 @@ const server=http.createServer((req,res)=>{
   });
   assert.equal(await page.inputValue('#pp-layout'),'auto');
   assert.equal(await page.inputValue('#pp-wordFlow'),'edit');
+  await page.getByText('其他方式').click();
   await page.getByText('预览 A4',{exact:true}).click();
   const popup=page.locator('.precision-preview');
   await popup.locator('.sheet[data-side="front"]').first().waitFor();
