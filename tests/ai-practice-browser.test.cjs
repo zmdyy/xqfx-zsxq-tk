@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');const {chromium}=require('playwright');
-(async()=>{const browser=await chromium.launch({headless:true,executablePath:process.env.SCORE_TEST_BROWSER_EXECUTABLE||undefined,args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--single-process','--no-zygote']});try{const page=await browser.newPage({viewport:{width:1280,height:850}});const files=['jszip.min.js','katex.min.js','mathml2omml.js','question-bank/math-content.js','wrong-question-recommendations.js','ai-practice-diagnostics.js','ai-practice-rules.js','ai-practice-core.js','physics-figures.js','ai-practice-variant.js','question-bank/paper-layout.js','question-bank/word-export.js','ai-practice-preview.js','ai-practice-audit.js','question-bank/workspace.js','question-bank/export-history.js','ai-practice-ui.js'];page.setDefaultTimeout(10000);let calls=0,preparationCalls=0,annotations=0,mutateDuringRequest=false;const errors=[];page.on('pageerror',e=>errors.push(e.message));
+(async()=>{const browser=await chromium.launch({headless:true,executablePath:process.env.SCORE_TEST_BROWSER_EXECUTABLE||undefined,args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--single-process','--no-zygote']});try{const page=await browser.newPage({viewport:{width:1280,height:850}});const files=['jszip.min.js','katex.min.js','mathml2omml.js','question-bank/math-content.js','wrong-question-recommendations.js','ai-practice-diagnostics.js','ai-practice-rules.js','ai-practice-core.js','physics-figures.js','ai-practice-drawing.js','ai-practice-variant.js','question-bank/paper-layout.js','question-bank/word-export.js','ai-practice-preview.js','ai-practice-audit.js','question-bank/workspace.js','question-bank/export-history.js','ai-practice-ui.js'];page.setDefaultTimeout(10000);let calls=0,preparationCalls=0,annotations=0,mutateDuringRequest=false;const errors=[];page.on('pageerror',e=>errors.push(e.message));
 await page.route('http://localhost:5500/**',async route=>{const url=new URL(route.request().url());if(url.pathname==='/ai/chat'){const request=route.request().postDataJSON(),p=JSON.parse(request.messages[1].content[0].text);if(p.task==='annotate_score_item'){
  annotations++;
  assert(!/Test A|Test B|source.pdf|studentEvidence|studentAnswer|className/.test(JSON.stringify(request.messages)));
@@ -132,14 +132,23 @@ await page.route('http://localhost:5500/ai/chat',async route=>{
   assert(!/Test A|Test B|studentEvidence|studentAnswer|source.pdf|className|MOCK-KEY/.test(JSON.stringify(messages)));
   assert.equal(p.requiredStep,step);
   if(scenario==='picture'){
-   assert(p.requireFigure&&p.figureCatalog.some(t=>t.kind==='work'));
+   assert(p.requireFigure&&!p.figureCatalog&&!p.result_schema.figure);
    return reply({status:'ok',difficulty:'普通',conceptId:'mech_work',minutes:3,needsFigure:true,
     requiredStep:step,preserved:'沿力方向移动',changed:'调整拉力和距离',
-    figure:{kind:'work',force:18,distance:4,direction:'左'},stem:'忽略命题文本',answer:'999 J'});
+    type:'分段推理题',options:[],stem:'如图，救援车沿直线水平拖动雪橇，拉力沿运动方向。两段记录见表。【表格】第二段中拉力做了多少功？',
+    table:[['阶段','拉力/N','路程/m'],['第一段',15,9],['第二段',17,13]],
+    answer:'221 J',explanation:'第二段拉力做功 W = 17 N × 13 m = 221 J。',
+    figureBrief:'画雪橇和向右的水平拉力，标 F',solutionBrief:'补画移动方向'});
   }
   return reply({status:'ok',type:'计算题',difficulty:'普通',conceptId:'mech_work',stem:'用 30 N 的水平拉力使木箱沿拉力方向移动 4 m，求拉力做的功。',
    options:[],answer:'120 J',explanation:'W=Fs=30 N×4 m=120 J',needsFigure:false,minutes:3,
    requiredStep:step,preserved:'先判断沿力方向的距离',changed:'把小车改为木箱，并改变数据'});
+ }
+ if(p.task==='draw_exam_variant'){
+  assert(p.exercise.stem.includes('救援车')&&!p.original&&!p.exercise.answer);
+  if(!p.correction)return reply({student:[['unknown',1]]});
+  return reply({student:[['path',[[150,125],[300,125],[330,95]]],['line',70,130,540,130],['arrow',330,95,480,95],['text',420,70,'F']],
+    solution:[['arrow',150,200,330,200],['text',240,230,'移动方向']]});
  }
  if(p.task==='verify_exam_variant'){
   checks++;
@@ -147,8 +156,8 @@ await page.route('http://localhost:5500/ai/chat',async route=>{
    assert.equal(messages[1].content.length,2);
    checkedImage=messages[1].content[1].image_url.url;
    assert(checkedImage.startsWith('data:image/png;base64,'));
-   assert(p.exercise.stem.includes('18 N')&&!/72|999|忽略命题文本|explanation/.test(JSON.stringify(p)));
-   return reply({wellPosed:true,requiresStep:true,inScope:true,appropriate:true,answer:'72 J',minutes:3,basis:'拉力乘以沿拉力方向的距离'});
+   assert(p.exercise.stem.includes('第二段 | 17 | 13')&&!/221|移动方向|explanation|solution/.test(JSON.stringify(p)));
+   return reply({wellPosed:true,requiresStep:true,inScope:true,appropriate:true,answer:'221 J',minutes:3,basis:'拉力乘以沿拉力方向的距离'});
   }
   assert(!/120|explanation|reference_answer/.test(JSON.stringify(messages)));
   return reply({wellPosed:true,requiresStep:scenario!=='bad',inScope:true,appropriate:true,answer:'120 J',minutes:3,basis:'根据拉力和沿力方向的距离计算功'});
@@ -218,7 +227,9 @@ await page.locator('[data-strategy]').selectOption('figure');await runDialog();
 const illustrated=await record();assert.equal(illustrated.status,'ready',illustrated.error);
 assert.equal(illustrated.searchAttempts.length,0);
 const fig=illustrated.variantQuestion;
-assert(fig.answer.includes('72 J')&&!fig.answer.includes('999 J'));
+assert.equal(fig.type,'分段推理题');assert.equal(illustrated.variantRecord.figureAttempts,2);
+assert(fig.answer.includes('221 J')&&fig.stem.includes('雪橇'));
+assert.equal(await page.locator('[data-results] .physics-data-table').count(),1);
 assert.equal(fig.images[0].data,checkedImage);assert.notEqual(checkedImage,fig.answerImages[0].data);
 await page.locator('[data-preview]').click();
 await page.waitForFunction(()=>document.querySelector('[data-print-preview] [data-side="back"] img'));
@@ -228,6 +239,8 @@ for(const [face,src] of [['front',checkedImage],['back',fig.answerImages[0].data
 await page.locator('[data-review-view]').click();
 const [withFigures]=await Promise.all([page.waitForEvent('download'),page.locator('[data-export]').click()]);
 const z=await require('../jszip.min.js').loadAsync(fs.readFileSync(await withFigures.path()));
+const printed=await z.file('word/document.xml').async('string');
+assert([...printed.matchAll(/<w:tbl>[\s\S]*?<\/w:tbl>/g)].some(t=>t[0].includes('第二段')&&t[0].includes('17')&&t[0].includes('13')));
 const media=z.file(/word\/media\/.+png/);
 assert.equal(await media[0].async('base64'),checkedImage.split(',')[1]);
 assert.equal(await media[1].async('base64'),fig.answerImages[0].data.split(',')[1]);
@@ -237,7 +250,7 @@ await page.waitForFunction(()=>document.querySelector('[data-status]').textConte
 const savedFig=await page.evaluate(async id=>(await PhysicsBankWorkspace.readForPractice('ninth-bank')).questions.find(q=>q.id===id),fig.id);
 assert.equal(savedFig.answerImages[0].data,fig.answerImages[0].data);
 console.log('PASS illustrated adaptation, student-only verification, two-sided preview, DOCX, history and bank');
-// Simulate the two model stages independently, with no access to a real provider.
+// Simulate the model stages independently, with no access to a real provider.
 let scene='insulation',draftCalls=0,verifyCalls=0,studentOnly;
 await page.route('http://localhost:5500/ai/chat',async route=>{
  const {messages}=route.request().postDataJSON(),parts=messages[1].content;
@@ -246,12 +259,25 @@ await page.route('http://localhost:5500/ai/chat',async route=>{
  assert(!JSON.stringify(messages).includes('SENSITIVE_RESPONSE'));
  if(p.task==='adapt_exam'){
   draftCalls++;
-  assert((scene==='broken'||p.requireFigure)&&p.figureCatalog.some(t=>t.kind==='insulation'));
+  assert((scene==='broken'||p.requireFigure)&&!p.figureCatalog);
   if(scene==='broken'||(scene==='insulation'&&!p.formatCorrection))return send('{"status":"ok","reason":"SENSITIVE_RESPONSE');
   if(scene==='insulation')assert(p.formatCorrection);
-  const figure=scene==='vacuum'?{kind:'vacuum',scene:'双层玻璃'}:{kind:'insulation',source:'闹钟',sample:3};
+  const jar=scene==='vacuum';
   return send(JSON.stringify({status:'ok',conceptId:'sound',difficulty:'普通',minutes:3,needsFigure:true,
-   requiredStep:p.requiredStep,preserved:'观察实验条件与现象',changed:'改变实验情境或数据',figure}));
+   type:'实验论证题',options:[],requiredStep:p.requiredStep,preserved:'观察实验条件与现象',changed:'改变实验情境或数据',
+   stem:jar?'如图，实验室的两层玻璃之间逐渐抽气。忽略其他传播途径，抽成真空时能否继续通过夹层传声？请解释。':
+    '同一蜂鸣器分别用相同厚度的三种材料包裹，其他条件不变。图中给出同一同学从远处走近时刚听见声音的距离。哪种材料隔音最好？请说明理由。',
+   figureBrief:jar?'双层玻璃夹层抽气':'距离依次为 13.7、7.9、5.1 m，标出材料代号',
+   answer:jar?'不能传播声音':'丙',explanation:jar?'真空不能传声':'丙的 5.1 m 最短，需要靠得最近才能听到'}));
+ }
+ if(p.task==='draw_exam_variant'){
+  if(scene==='vacuum')return send(JSON.stringify({tool:{kind:'vacuum',scene:'双层玻璃'}}));
+  return send(JSON.stringify({student:[['line',40,260,550,260],['rect',100,123,50,137],['rect',265,181,50,79],['rect',430,209,50,51],
+   ['text',125,98,'甲 13.7 m'],['text',290,157,'乙 7.9 m'],['text',455,185,'丙 5.1 m']],solution:[['arrow',455,285,455,263]]}));
+ }
+ if(p.task==='compare_variant_answers'){
+  assert.equal(p.independent.answer,'不能');assert.equal(p.proposed.answer,'不能传播声音');
+  return send(JSON.stringify({equivalent:true,basis:'均说明没有介质不能传声'}));
  }
  assert.equal(p.task,'verify_exam_variant');verifyCalls++;
  assert.equal(parts.length,2);assert(!p.exercise.answer&&!p.exercise.explanation&&!p.original);
@@ -269,7 +295,7 @@ const sound=()=>page.evaluate(async kind=>{
  try{
   const built=await AiPracticeVariant.generate(ctx),{q}=built;
   const result=AiPracticeVariant.attach(null,built,ctx);
-  return {record,answer:q.answer,student:q.images[0].data,teacher:q.answerImages[0].data,count:result.plan.items.length};
+  return {record,answer:q.answer,student:q.images[0].data,teacher:q.answerImages[0]?.data,equivalent:q.adaptation.equivalentAnswer,count:result.plan.items.length};
  }catch(e){return {record,error:e.message,code:e.code};}
 },scene);
 const table=await sound();
@@ -278,7 +304,7 @@ assert.equal(table.student,studentOnly);assert.notEqual(table.teacher,studentOnl
 assert.deepEqual([draftCalls,verifyCalls],[2,2]);
 scene='vacuum';const vacuum=await sound();
 assert.equal(vacuum.count,1,vacuum.error);assert(vacuum.answer.includes('不能'));
-assert.equal(vacuum.student,studentOnly);assert.notEqual(vacuum.teacher,studentOnly);
+assert.equal(vacuum.student,studentOnly);assert.equal(vacuum.teacher,undefined);assert(vacuum.answer.includes('不能传播声音')&&vacuum.equivalent);
 assert.deepEqual([draftCalls,verifyCalls],[3,4],'verification format retry must keep the original draft');
 scene='brokenCheck';const checkFailure=await sound();
 assert.equal(checkFailure.code,'variant_check_json');assert.match(checkFailure.error,/独立复核/);

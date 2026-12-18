@@ -62,3 +62,50 @@ for(const [i,winner] of [...'乙甲丙甲乙丙'].entries()){
  assert.equal(q.answer,winner);assert(q.explanation.includes('距离')&&!q.stem.includes('最短'));
 }
 console.log('PASS conservative JSON repairs, incomplete/ambiguous rejection and sound table answers');
+
+assert(!input.figureCatalog&&!input.result_schema.figure);
+const custom={...d,type:'实验评价题',stem:'小组比较甲乙两批样品，测量结果如下。【表格】分析样品密度是否相同。',
+ table:[['样品','质量/g','体积/cm³'],['甲',19.73,4],['乙',23.43,7]]};
+const written=V.checkDraft(custom,input);
+assert.equal(written.type,custom.type);
+assert(written.stem.includes('甲 | 19.73 | 4\n乙 | 23.43 | 7\n分析'));
+assert.throws(()=>V.checkDraft(custom,{...input,requireFigure:true}));
+for(const table of [[],[['A','B'],[2]],[[1,2],['a|b',2]],[[1,2],['a\nb',2]]])assert.throws(()=>V.checkDraft({...custom,table},input));
+assert.equal(V.checkDraft({...d,type:'判断题',answer:'正确',stem:'实心物块浸没后，排开水的体积等于物块体积。判断正误。'},input).type,'判断题');
+const drawing=require('../ai-practice-drawing.js');
+const ok={student:[['point',30,30],['line',30,30,400,90],['text',50,80,'O']],solution:[['arrow',30,30,100,30]]};
+assert.deepEqual(drawing.validate(ok),ok);
+for(const item of [['rect',560,100,60,25],['component','invalid',50,50,100,100],['line',0,0,0,0],
+ ['text',50,60,'答案：乙'],['text',80,40,'<script>'],['arrow',1,1,NaN,40],['svg','code'],['graph','t','s',0,4,0,5,4,5,[[0,0],[7,4]]]]){
+ assert.throws(()=>drawing.validate({student:[...ok.student,item]}));
+}
+console.log('PASS autonomous type, native table and composable drawing guards');
+
+// A table-only missing skill does not need an image model or a drawing call.
+(async()=>{
+ const C=require('../ai-practice-core.js'),chat=C.chat,requests=[];
+ const target='根据测点相同处的声级比较隔音效果';
+ const sample={...ctx,mode:'auto',originals:[],config:{vision:false},record:{},
+  packet:{focus:{itemName:'18'},original:{stem:'比较刚好听到闹钟声时的距离，判断隔音效果。'},practiceIntent:{goal:target,requiredStep:target}},
+  targets:{parts:[{conceptId:'sound'}],conceptIds:['sound']}};
+ try{
+  C.chat=async(cfg,msgs)=>{
+   const body=JSON.parse(msgs[1].content[0].text);
+   requests.push(body.task);
+   if(body.task==='adapt_exam'){
+    assert(!body.requireFigure&&!body.figureCatalog);
+    return JSON.stringify({...d,conceptId:'sound',requiredStep:target,type:'证据分析题',preserved:'用测量数据比较隔音效果',
+     changed:'改用声级计测量',stem:'声源和测点均固定，仅更换同厚度的隔音板，测得以下声级。【表格】哪种板隔音效果更好？请解释。',
+     table:[['材料','声级/dB'],['甲',54.7],['乙',61.2]],answer:'甲',explanation:'相同条件下，甲板后测点的声级更低。'});
+   }
+   assert.equal(body.task,'verify_exam_variant');
+   assert(!body.original&&!body.exercise.answer&&body.exercise.stem.includes('甲 | 54.7'));
+   return JSON.stringify({...check,answer:'甲',basis:'54.7 dB 小于 61.2 dB'});
+  };
+  const result=await V.generate(sample);
+  assert.deepEqual(requests,['adapt_exam','verify_exam_variant']);
+  assert.equal(result.q.images.length,0);
+  assert(result.q.stem.includes('乙 | 61.2'));
+  console.log('PASS automatic table-only variant with independently verified dB comparison');
+ }finally{C.chat=chat}
+})().catch(e=>{console.error(e);process.exitCode=1});
