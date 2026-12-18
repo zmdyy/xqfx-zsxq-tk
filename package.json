@@ -27,7 +27,7 @@
     "test:local-search": "node tests/local-search-browser.test.cjs && node tests/practice-match-browser.test.cjs",
     "test:ai-practice:browser": "node tests/ai-practice-browser.test.cjs",
     "test:word-xml": "node tests/word-xml-safety.test.cjs",
-    "test:ai-practice": "node tests/word-xml-safety.test.cjs && node tests/ai-practice-core.test.cjs && node tests/ai-practice-rules.test.cjs && node tests/personal-practice-pipeline.test.cjs && node tests/internal-task-context.test.mjs && node tests/ai-practice-audit.test.cjs && node tests/ai-practice-diagnostics.test.cjs && node tests/ai-practice-preview.test.mjs && node tests/ai-practice-flow.test.mjs"
+    "test:ai-practice": "node tests/word-xml-safety.test.cjs && node tests/ai-practice-core.test.cjs && node tests/ai-practice-variant.test.cjs && node tests/ai-practice-rules.test.cjs && node tests/personal-practice-pipeline.test.cjs && node tests/internal-task-context.test.mjs && node tests/ai-practice-audit.test.cjs && node tests/ai-practice-diagnostics.test.cjs && node tests/ai-practice-preview.test.mjs && node tests/ai-practice-flow.test.mjs"
   },
   "devDependencies": {
     "playwright": "1.62.1",

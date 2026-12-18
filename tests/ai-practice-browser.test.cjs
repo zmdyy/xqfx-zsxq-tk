@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');const {chromium}=require('playwright');
-(async()=>{const browser=await chromium.launch({headless:true,executablePath:process.env.SCORE_TEST_BROWSER_EXECUTABLE||undefined,args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--single-process','--no-zygote']});try{const page=await browser.newPage({viewport:{width:1280,height:850}});const files=['jszip.min.js','katex.min.js','mathml2omml.js','question-bank/math-content.js','wrong-question-recommendations.js','ai-practice-diagnostics.js','ai-practice-rules.js','ai-practice-core.js','question-bank/paper-layout.js','question-bank/word-export.js','ai-practice-preview.js','ai-practice-audit.js','question-bank/workspace.js','question-bank/export-history.js','ai-practice-ui.js'];page.setDefaultTimeout(10000);let calls=0,preparationCalls=0,annotations=0,mutateDuringRequest=false;const errors=[];page.on('pageerror',e=>errors.push(e.message));
+(async()=>{const browser=await chromium.launch({headless:true,executablePath:process.env.SCORE_TEST_BROWSER_EXECUTABLE||undefined,args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--single-process','--no-zygote']});try{const page=await browser.newPage({viewport:{width:1280,height:850}});const files=['jszip.min.js','katex.min.js','mathml2omml.js','question-bank/math-content.js','wrong-question-recommendations.js','ai-practice-diagnostics.js','ai-practice-rules.js','ai-practice-core.js','ai-practice-variant.js','question-bank/paper-layout.js','question-bank/word-export.js','ai-practice-preview.js','ai-practice-audit.js','question-bank/workspace.js','question-bank/export-history.js','ai-practice-ui.js'];page.setDefaultTimeout(10000);let calls=0,preparationCalls=0,annotations=0,mutateDuringRequest=false;const errors=[];page.on('pageerror',e=>errors.push(e.message));
 await page.route('http://localhost:5500/**',async route=>{const url=new URL(route.request().url());if(url.pathname==='/ai/chat'){const request=route.request().postDataJSON(),p=JSON.parse(request.messages[1].content[0].text);if(p.task==='annotate_score_item'){
  annotations++;
  assert(!/Test A|Test B|source.pdf|studentEvidence|studentAnswer|className/.test(JSON.stringify(request.messages)));
@@ -120,5 +120,86 @@ await page.evaluate(async()=>{
 });
 assert(await page.locator('[data-run]').isDisabled(),'later annotations of other items do not invalidate saved work');
 console.log('PASS automatic mapping: rollback, teacher priority, image guard, cross-class reuse and current-only diagnosis');
+{
+// Exercise the live dialog, IndexedDB, local provider contract and real DOCX path.
+let generated=0,checks=0,scenario='partial';
+const step='判断力方向上的距离并求功';
+await page.route('http://localhost:5500/ai/chat',async route=>{
+ const messages=route.request().postDataJSON().messages,p=JSON.parse(messages[1].content[0].text);
+ const reply=data=>route.fulfill({json:{content:JSON.stringify(data)}});
+ if(p.task==='adapt_exam'){
+  generated++;
+  assert(!/Test A|Test B|studentEvidence|studentAnswer|source.pdf|className|MOCK-KEY/.test(JSON.stringify(messages)));
+  assert.equal(p.requiredStep,step);
+  return reply({status:'ok',type:'计算题',difficulty:'普通',conceptId:'mech_work',stem:'用 30 N 的水平拉力使木箱沿拉力方向移动 4 m，求拉力做的功。',
+   options:[],answer:'120 J',explanation:'W=Fs=30 N×4 m=120 J',needsFigure:false,minutes:3,
+   requiredStep:step,preserved:'先判断沿力方向的距离',changed:'把小车改为木箱，并改变数据'});
+ }
+ if(p.task==='verify_exam_variant'){
+  checks++;
+  assert(!/120|explanation|reference_answer/.test(JSON.stringify(messages)));
+  return reply({wellPosed:true,requiresStep:scenario!=='bad',inScope:true,appropriate:true,answer:'120 J',minutes:3,basis:'根据拉力和沿力方向的距离计算功'});
+ }
+ if(!p.candidates)return reply({goal:'计算力做的功',requiredStep:step,startingPoint:'same_skill',evidenceKeys:['E1'],basis:['本次考试原题'],avoidDemands:[]});
+ const items=[{id:p.candidates[0].id,reason:'辨析做功条件',minutes:3,
+  suitability:{relation:'same_skill',completeness:'complete',answerConsistency:'consistent',fitsStartingPoint:true,solutionSteps:['辨析做功条件'],prerequisites:['功'],basis:['题干']}}];
+ return reply({goal:'计算力做的功',summary:'验证是否能选择沿力方向的距离',reason:'依据本次原题',evidenceKeys:['E1'],items:scenario==='none'?[]:items,unmetNeeds:scenario==='enough'?[]:[step]});
+});
+async function reopen(clear=true){
+ await page.locator('[data-close]').click();
+ await page.locator('dialog').waitFor({state:'detached'});
+ await page.evaluate(async clear=>{
+  if(clear)DataPool.batches[1].aiPracticeTasks=[];
+  delete DataPool.batches[1].questionConceptMap["物理/21"];
+  window.extractCompleteQuestionTextFromPdf=()=>({text:'水平推力为 20 N，小车沿力方向移动 5 m，求推力所做的功。'});
+  window.notebookReviewStatus=()=>false;
+  await AiPracticeUI.start();
+ },clear);
+}
+const record=()=>page.evaluate(()=>DataPool.batches[1].aiPracticeTasks.at(-1).students[0]);
+await reopen();await runDialog();
+assert.equal((await record()).status,'ready',JSON.stringify((await record()).error));
+assert.equal((await record()).plan.items.length,2);
+assert.equal(generated,1);assert.equal(checks,1);
+assert((await page.locator('[data-results]').innerText()).includes(step));
+assert.match(await page.locator('[data-results]').innerText(),/AI 改编题/);
+await page.locator('[data-preview]').click();
+await page.waitForFunction(()=>document.querySelector('[data-print-preview]').textContent.includes('木箱'));
+await page.locator('[data-review-view]').click();
+const [download]=await Promise.all([page.waitForEvent('download'),page.locator('[data-export]').click()]);
+const xml=await (await require('../jszip.min.js').loadAsync(fs.readFileSync(await download.path()))).file('word/document.xml').async('string');
+assert(xml.includes('木箱')&&xml.includes('120')&&!/改编依据|学生需完成|AI 改编题|判断力方向上的距离并求功/.test(xml));
+await reopen(false);assert.equal(generated,1);assert(await page.locator('[data-run]').isHidden());
+const report=await page.evaluate(()=>AiPracticeUI.reasonReport());
+assert(report.students[0].items.some(it=>it.adaptation?.requiredStep===step&&it.question.stem.includes('木箱')));
+scenario='enough';await reopen();await runDialog();assert.equal((await record()).plan.items.length,1);assert.equal(generated,1);
+scenario='bad';await reopen();await runDialog();assert.equal((await record()).plan.items.length,1);
+assert((await record()).variantWarning.includes('独立复核'));assert.equal(checks,5);
+scenario='none';await reopen();
+const beforeBankOnly=generated;
+await page.locator('[data-strategy]').selectOption('bank');await runDialog();
+assert.equal((await record()).status,'error');assert.equal(generated,beforeBankOnly);
+await page.locator('[data-strategy]').selectOption('auto');await runDialog();assert.equal((await record()).plan.items.length,1);
+assert.equal((await record()).plan.items[0].adaptation.requiredStep,step);
+await page.evaluate(async()=>{
+ const db=await new Promise(resolve=>{const r=indexedDB.open('PhysicsTrainingBankV1_ninth-bank');r.onsuccess=()=>resolve(r.result);});
+ await new Promise(resolve=>{const tx=db.transaction('questions','readwrite');tx.objectStore('questions').clear();tx.oncomplete=resolve;});db.close();
+});
+await reopen();await runDialog();
+assert.equal((await record()).status,'ready',(await record()).error);
+assert.equal((await record()).searchAttempts.length,0);
+assert.equal((await page.evaluate(async()=>(await PhysicsBankWorkspace.readForPractice('ninth-bank')).questions.length)),0);
+await page.locator('[data-promote]').click();
+await page.waitForFunction(()=>document.querySelector('[data-status]').textContent.includes('已加入本任务'));
+const approved=await page.evaluate(async()=>(await PhysicsBankWorkspace.readForPractice('ninth-bank')).questions);
+assert.equal(approved.length,1);assert.equal(approved[0].review,'approved');assert(!/Test A|Test B|MOCK-KEY/.test(JSON.stringify(approved)));
+const beforeDirect=generated;
+await page.locator('[data-strategy]').selectOption('adapt');
+await page.locator('[data-upgrade-current]').click();
+await page.waitForFunction(()=>document.querySelector('[data-status]').textContent.includes('已保留旧推荐'));
+assert.equal((await record()).status,'ready');assert.equal(generated,beforeDirect+2);
+assert.equal((await record()).plan.items[0].id,approved[0].id);
+console.log('PASS bank-first, partial and empty retrieval, isolated verification, shared drafts, failure retention, preview, DOCX, archive and promotion');
+}
 const graphPage=await browser.newPage(),graphRequests=[],graphErrors=[];graphPage.on('pageerror',e=>graphErrors.push(e.message));const graphFiles=['ai-practice-rules.js','ai-practice-core.js','ai-practice-audit.js','data/knowledge/知识点数据库.json','data/knowledge/关联连线数据库.json','knowledge/关系修正数据库.js'];await graphPage.route('http://localhost:5600/**',async route=>{const file=decodeURIComponent(new URL(route.request().url()).pathname.slice(1));graphRequests.push(file);if(file==='fixture'){await route.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><script src="/ai-practice-rules.js"></script><script src="/ai-practice-core.js"></script><script src="/ai-practice-audit.js"></script>'});return;}if(!graphFiles.includes(file)){await route.fulfill({status:404,body:'missing:'+file});return;}await route.fulfill({contentType:file.endsWith('.json')?'application/json':'application/javascript',body:fs.readFileSync(path.join(__dirname,'..',file),'utf8')});});await graphPage.goto('http://localhost:5600/fixture');const loaded=await graphPage.evaluate(async()=>{await AiPracticeAudit.loadGraph();return AiPracticeAudit.knowledgeContext(['therm_升华与凝华'])});assert.equal(loaded.status,'available','production lazy graph JSON + runtime patch loader: '+JSON.stringify({graphRequests,graphErrors}));assert(loaded.nodes.some(n=>n.id==='therm_temperature'));assert(loaded.nodes.some(n=>n.id==='therm_物态变化中的能量转化'));await graphPage.close();assert.deepEqual(errors,[]);console.log('PASS Chromium: wrapper/citation handling, input-echo repair, actual wheel/keyboard scrolling, fixed controls, responsive preview, saved/cohort reuse without calls, stale result retention and anonymous selection reasons');}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1});
 

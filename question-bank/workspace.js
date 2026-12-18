@@ -355,5 +355,27 @@ async function resolve({readOnly=false}={}){
 }
 function current(){if(!active)throw Error('尚未选择题库工作区');return{id:active.id,dbName:dbName(active.id),meta:active}}
 function decorateLinks(){document.querySelectorAll('a[href]').forEach(a=>{try{const u=new URL(a.href,location.href);if(u.origin===location.origin&&u.pathname.includes('/question-bank/')&&/dashboard\.html|index\.html/.test(u.pathname)&&!u.searchParams.has('workspace'))u.searchParams.set('workspace',active?.id||'');if(u.searchParams.get('workspace')==='')u.searchParams.delete('workspace');a.href=u.href}catch(_){}})}
-root.PhysicsBankWorkspace={resolve,current,list,get,dbName,decorateLinks,readForPractice,writeExport,notifyExport,watchExports};
+// Only an explicit teacher action may promote a task-local variant.
+async function approveVariant(id,question){
+ if(!question?.adaptation||!/^adapt-[a-z0-9]+$/.test(question.id)||!question.stem||!question.answer)throw Error('改编题不完整');
+ const release=await acquire(id??'legacy');
+ if(!release)throw Error('请先关闭正在编辑的题库页面，再确认入库。');
+ let db;
+ try{
+  const meta=id===null?null:await get(id);
+  if(id!==null&&(!meta||meta.removed))throw Error('本任务的题库已移除');
+  db=await openExisting(meta?dbName(meta.id):LEGACY);
+  if(!db||!db.objectStoreNames.contains('questions'))throw Error('请先创建并打开题库，再确认入库。');
+  const now=new Date().toISOString();
+  const row={...question,createdAt:now,updatedAt:now,review:'approved'};
+  await new Promise((resolve,reject)=>{
+   const tx=db.transaction('questions','readwrite');
+   tx.objectStore('questions').add(row);
+   tx.oncomplete=resolve;
+   tx.onabort=()=>reject(Error(tx.error?.name==='ConstraintError'?'同编号题目已存在，未覆盖。':'题库写入失败，原练习已保留。'));
+  });
+  return row;
+ }finally{db?.close();release();}
+}
+root.PhysicsBankWorkspace={approveVariant,resolve,current,list,get,dbName,decorateLinks,readForPractice,writeExport,notifyExport,watchExports};
 })(window);
