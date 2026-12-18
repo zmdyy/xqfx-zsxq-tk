@@ -213,6 +213,7 @@ await page.waitForFunction(()=>document.querySelector('[data-status]').textConte
 assert.equal((await record()).status,'ready');assert.equal(generated,beforeDirect+2);
 assert.equal((await record()).plan.items[0].id,approved[0].id);
 scenario='picture';await reopen();
+assert.equal(await page.locator('.ai-practice-dialog a[href*="physics-figures.html"]').count(),0);
 await page.locator('[data-strategy]').selectOption('figure');await runDialog();
 const illustrated=await record();assert.equal(illustrated.status,'ready',illustrated.error);
 assert.equal(illustrated.searchAttempts.length,0);
