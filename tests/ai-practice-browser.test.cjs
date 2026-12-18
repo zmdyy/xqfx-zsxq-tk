@@ -237,6 +237,62 @@ await page.waitForFunction(()=>document.querySelector('[data-status]').textConte
 const savedFig=await page.evaluate(async id=>(await PhysicsBankWorkspace.readForPractice('ninth-bank')).questions.find(q=>q.id===id),fig.id);
 assert.equal(savedFig.answerImages[0].data,fig.answerImages[0].data);
 console.log('PASS illustrated adaptation, student-only verification, two-sided preview, DOCX, history and bank');
+// Simulate the two model stages independently, with no access to a real provider.
+let scene='insulation',draftCalls=0,verifyCalls=0,studentOnly;
+await page.route('http://localhost:5500/ai/chat',async route=>{
+ const {messages}=route.request().postDataJSON(),parts=messages[1].content;
+ const p=JSON.parse(parts[0].text);
+ const send=content=>route.fulfill({json:{content}});
+ assert(!JSON.stringify(messages).includes('SENSITIVE_RESPONSE'));
+ if(p.task==='adapt_exam'){
+  draftCalls++;
+  assert((scene==='broken'||p.requireFigure)&&p.figureCatalog.some(t=>t.kind==='insulation'));
+  if(scene==='broken'||(scene==='insulation'&&!p.formatCorrection))return send('{"status":"ok","reason":"SENSITIVE_RESPONSE');
+  if(scene==='insulation')assert(p.formatCorrection);
+  const figure=scene==='vacuum'?{kind:'vacuum',scene:'双层玻璃'}:{kind:'insulation',source:'闹钟',sample:3};
+  return send(JSON.stringify({status:'ok',conceptId:'sound',difficulty:'普通',minutes:3,needsFigure:true,
+   requiredStep:p.requiredStep,preserved:'观察实验条件与现象',changed:'改变实验情境或数据',figure}));
+ }
+ assert.equal(p.task,'verify_exam_variant');verifyCalls++;
+ assert.equal(parts.length,2);assert(!p.exercise.answer&&!p.exercise.explanation&&!p.original);
+ if(!p.formatCorrection)studentOnly=parts[1].image_url.url;
+ else assert.equal(parts[1].image_url.url,studentOnly);
+ if(scene==='brokenCheck'||!p.formatCorrection)return send('{"basis":"SENSITIVE_RESPONSE');
+ return send(JSON.stringify({answer:scene==='vacuum'?'不能':'丙',wellPosed:true,requiresStep:true,
+  inScope:true,appropriate:true,minutes:3,basis:scene==='vacuum'?'抽气时声音变弱，真空不能传声':'丙的 5.1 m 最短，需要靠得最近才能听到'}));
+});
+const sound=()=>page.evaluate(async kind=>{
+ const step=kind==='vacuum'?'根据抽气现象说明真空不能传声':'根据距离表比较隔音效果并给出理由';
+ const record={},ctx={config:{baseUrl:'https://api.deepseek.com',model:'deepseek-flash',vision:true},mode:'figure',record,
+  packet:{focus:{itemName:'物理18'},original:{stem:'实验探究材料隔音性能与真空中声音的传播。'},practiceIntent:{goal:step,requiredStep:step}},
+  targets:{conceptIds:['sound'],parts:[{conceptId:'sound'}]},bank:[],originals:[],sourceId:'18'};
+ try{
+  const built=await AiPracticeVariant.generate(ctx),{q}=built;
+  const result=AiPracticeVariant.attach(null,built,ctx);
+  return {record,answer:q.answer,student:q.images[0].data,teacher:q.answerImages[0].data,count:result.plan.items.length};
+ }catch(e){return {record,error:e.message,code:e.code};}
+},scene);
+const table=await sound();
+assert.equal(table.count,1,table.error);assert(table.answer.includes('丙')&&table.answer.includes('5.1'));
+assert.equal(table.student,studentOnly);assert.notEqual(table.teacher,studentOnly);
+assert.deepEqual([draftCalls,verifyCalls],[2,2]);
+scene='vacuum';const vacuum=await sound();
+assert.equal(vacuum.count,1,vacuum.error);assert(vacuum.answer.includes('不能'));
+assert.equal(vacuum.student,studentOnly);assert.notEqual(vacuum.teacher,studentOnly);
+assert.deepEqual([draftCalls,verifyCalls],[3,4],'verification format retry must keep the original draft');
+scene='brokenCheck';const checkFailure=await sound();
+assert.equal(checkFailure.code,'variant_check_json');assert.match(checkFailure.error,/独立复核/);
+assert.deepEqual([draftCalls,verifyCalls],[4,6]);
+scene='broken';
+await page.locator('[data-strategy]').selectOption('adapt');
+await page.locator('[data-upgrade-current]').click();
+await page.waitForFunction(()=>document.querySelector('[data-status]').textContent.includes('改编命题阶段'));
+assert.match(await page.locator('[data-status]').innerText(),/已保留旧推荐/);
+assert.equal((await record()).variantQuestion.id,fig.id);assert(await page.locator('[data-export]').isEnabled());
+assert.deepEqual([draftCalls,verifyCalls],[6,6]);
+const log=await page.evaluate(()=>JSON.stringify(AiPracticeDiagnostics.bundle()));
+assert(!log.includes('SENSITIVE_RESPONSE')&&log.includes('variant_check_json')&&log.includes('exam_variant_json'));
+console.log('PASS sound diagrams, bounded JSON recovery per stage, private diagnostics and retained export');
 console.log('PASS bank-first, partial and empty retrieval, isolated verification, shared drafts, failure retention, preview, DOCX, archive and promotion');
 }
 const graphPage=await browser.newPage(),graphRequests=[],graphErrors=[];graphPage.on('pageerror',e=>graphErrors.push(e.message));const graphFiles=['ai-practice-rules.js','ai-practice-core.js','ai-practice-audit.js','data/knowledge/知识点数据库.json','data/knowledge/关联连线数据库.json','knowledge/关系修正数据库.js'];await graphPage.route('http://localhost:5600/**',async route=>{const file=decodeURIComponent(new URL(route.request().url()).pathname.slice(1));graphRequests.push(file);if(file==='fixture'){await route.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><script src="/ai-practice-rules.js"></script><script src="/ai-practice-core.js"></script><script src="/ai-practice-audit.js"></script>'});return;}if(!graphFiles.includes(file)){await route.fulfill({status:404,body:'missing:'+file});return;}await route.fulfill({contentType:file.endsWith('.json')?'application/json':'application/javascript',body:fs.readFileSync(path.join(__dirname,'..',file),'utf8')});});await graphPage.goto('http://localhost:5600/fixture');const loaded=await graphPage.evaluate(async()=>{await AiPracticeAudit.loadGraph();return AiPracticeAudit.knowledgeContext(['therm_升华与凝华'])});assert.equal(loaded.status,'available','production lazy graph JSON + runtime patch loader: '+JSON.stringify({graphRequests,graphErrors}));assert(loaded.nodes.some(n=>n.id==='therm_temperature'));assert(loaded.nodes.some(n=>n.id==='therm_物态变化中的能量转化'));await graphPage.close();assert.deepEqual(errors,[]);console.log('PASS Chromium: wrapper/citation handling, input-echo repair, actual wheel/keyboard scrolling, fixed controls, responsive preview, saved/cohort reuse without calls, stale result retention and anonymous selection reasons');}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1});

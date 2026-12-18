@@ -15,7 +15,7 @@ main{display:grid;grid-template-columns:274px minmax(0,1fr);gap:20px;padding-top
 aside,article{background:white;border:1px solid #dbe4e8;box-shadow:0 5px 14px #15355005;border-radius:16px;padding:22px}
 article{padding:24px 30px}h2{font-size:21px}strong{font-size:17px}
 nav{margin:0 0 18px;display:flex;flex-wrap:wrap;gap:7px}
-nav button{flex:1;white-space:nowrap;background:#f4f7f8;border:0;font-weight:600;padding:9px 8px}
+nav button{flex:1;white-space:nowrap;background:#f4f7f8;border:0;font-weight:600;padding:9px 5px}
 nav [aria-pressed=true],.primary{color:white;background:#096856;border-color:#096856}
 .primary:hover,nav [aria-pressed=true]:hover{background:#085946}
 label{display:block;margin:13px 0 5px;color:#486174;font-size:14px}
@@ -57,7 +57,7 @@ img{display:block;width:100%;max-width:640px;margin:4px auto 14px}
 <script src="jszip.min.js"></script>
 <script src="question-bank/paper-layout.js"></script>
 <script src="question-bank/word-export.js"></script>
-<script src="physics-figures.js?v=1"></script>
+<script src="physics-figures.js?v=2"></script>
 <script>
 'use strict';
 const F=PhysicsFigures,$=id=>document.getElementById(id),nav=document.querySelector('nav');
@@ -104,7 +104,7 @@ function group(name){
  for(const [k,t] of Object.entries(F.types))if(t.group===name)$('kind').add(new Option(t.name,k));
  choose($('kind').value);
 }
-for(const name of ['力学','光学','电学']){
+for(const name of ['力学','光学','电学','声学']){
  const b=document.createElement('button');b.textContent=name;b.onclick=()=>group(name);nav.append(b);
 }
 $('kind').onchange=()=>{show=false;choose($('kind').value)};

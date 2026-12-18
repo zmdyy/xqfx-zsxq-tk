@@ -51,3 +51,14 @@ for(const spec of [null,{kind:'__proto__'},{kind:'unknown'},{...F.defaults('seri
 assert.equal(V.bodyFor({...ctx,mode:'figure'}).input.requireFigure,true);
 assert.equal(V.bodyFor({...ctx,mode:'auto'}).input.requireFigure,false);
 console.log('PASS '+n+' physical parameter combinations and invalid input guards');
+const parse=V.parseVariant;
+assert.deepEqual(parse('以下是结果：\n```json\n{"status":"ok","reason":"甲\n乙","list":[1,2,],}\n```'),{status:'ok',reason:'甲\n乙',list:[1,2]});
+assert.deepEqual(parse('{"reason":"包含 } 和 ,] 或 \\"引号\\" 的字符串",}'),{reason:'包含 } 和 ,] 或 "引号" 的字符串'});
+for(const bad of ['{"status":"ok"', '{"status":"ok"}{"status":"blocked"}','[{"status":"ok"}]','{"a":1,,}','{"a":"未转义"引号"}','{"a":[,]}']){
+ assert.throws(()=>parse(bad));
+}
+for(const [i,winner] of [...'乙甲丙甲乙丙'].entries()){
+ const q=F.build({kind:'insulation',sample:i+1,source:'闹钟'});
+ assert.equal(q.answer,winner);assert(q.explanation.includes('距离')&&!q.stem.includes('最短'));
+}
+console.log('PASS conservative JSON repairs, incomplete/ambiguous rejection and sound table answers');

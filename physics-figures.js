@@ -12,7 +12,13 @@ const resistors={
  r1:field('电阻 R₁',[10,5,15,20,25,30],'Ω'),
  r2:field('电阻 R₂',[20,5,10,15,25,30],'Ω')
 };
+// Rows are in material order (甲、乙、丙). Only the student table supplies the data.
+const distances=[[8.6,4.3,12.5],[3.8,11.2,7.6],[10.3,14.6,5.1],[7.2,12.8,9.5],[11.6,6.1,8.4],[9.8,6.3,3.5]];
 const types={
+ insulation:{group:'声学',name:'比较隔音性能',step:'读出刚好听到声音的距离，比较三种材料的隔音性能并用数据解释结论',fields:{
+  sample:field('实验数据组',[1,2,3,4,5,6]),source:field('声源',['蜂鸣器','闹钟','小音箱'])}},
+ vacuum:{group:'声学',name:'真空与传声',step:'利用抽气实验的变化推断声音传播需要介质，解释真空不能传声',fields:{
+  scene:field('实验情境',['玻璃罩','双层玻璃'])}},
  reflection:{group:'光学',name:'平面镜反射',step:'把光线与镜面的夹角换算成入射角，再应用反射定律',fields:{angle:field('光线与镜面夹角',[40,20,25,30,35,45,50,55,60,65,70],'°'),side:field('入射位置',['左','右'])}},
  lens:{group:'光学',name:'凸透镜成像',step:'比较物距与一倍、二倍焦距，判断实像的大小',fields:{f:field('焦距',[10,6,8,12,14,16,18,20],'cm'),ratio:field('物距与焦距之比',[1.5,2,3],'倍')}},
  friction:{group:'力学',name:'二力平衡',step:'根据匀速直线运动推断滑动摩擦力的大小和方向',fields:pulls},
@@ -35,12 +41,29 @@ function defaults(kind){
  return {kind,...Object.fromEntries(Object.entries(types[kind].fields).map(([k,f])=>[k,f.values[0]]))};
 }
 function catalog(){
- return Object.entries(types).map(([kind,t])=>({kind,step:t.step,fields:Object.fromEntries(Object.entries(t.fields).map(([k,f])=>[k,[f.label+f.unit,...f.values]]))}));
+ return Object.entries(types).map(([kind,t])=>({kind,step:t.step,example:defaults(kind),fields:Object.fromEntries(Object.entries(t.fields).map(([k,f])=>[k,[f.label+f.unit,...f.values]]))}));
 }
 function build(raw){
  const s=validate(raw),{kind,angle,side,f,ratio,force,direction,distance,seconds,first,last,volts,r1,r2}=s;
  let type='计算题',stem,answer,explanation,description;
  switch(kind){
+ case 'insulation':{
+  const rows=distances[s.sample-1],min=Math.min(...rows);
+  type='实验题';
+  stem='用厚度相同的甲、乙、丙三种材料分别严密包裹同一个'+s.source+'。保持声源发声情况和其他条件相同，同一位同学每次都从远处沿相同路线走近声源，记录刚好听到声音时与声源的距离，结果如表所示。哪种材料隔音效果最好？请结合数据说明理由。';
+  description='表中刚好听到声音时的距离分别为'+rows.map((v,i)=>'甲乙丙'[i]+' '+v+' m').join('、')+'。';
+  answer='甲乙丙'[rows.indexOf(min)];
+  explanation='用'+answer+'材料包裹时，要走到距声源 '+min+' m 处才能刚好听到声音，距离比另两次都短。其他条件相同，需要靠得越近才能听到，说明材料隔音效果越好。';
+  break;}
+ case 'vacuum':{
+  const jar=s.scene==='玻璃罩';
+  type='实验题';
+  stem=jar?'将正在发声的电铃悬挂在密闭玻璃罩中，逐渐抽出空气，电铃始终以相同方式振动。观察结果如图。忽略固体传声，若罩内达到理想真空，罩外的人还能听到铃声吗？请根据实验现象推理并解释。':
+   '在双层玻璃窗外放置持续发声的音箱，保持其发声情况和听者位置不变。逐渐抽出两层玻璃间的空气，结果如图。忽略窗框等其他传声途径，若夹层达到理想真空，室内的人还能通过这条路径听到音乐吗？请根据实验现象推理并解释。';
+  description=s.scene+'实验记录，空气充足时听到的声音较响，抽出部分空气后声音变弱，继续抽气后声音很微弱。';
+  answer='不能';
+  explanation='声源发声情况不变，空气越稀薄，听到的声音越弱。由此推断，若完全抽去空气，声音就无法沿这条路径传播。声音的传播需要介质，真空不能传声。';
+  break;}
  case 'reflection':
   type='填空题';
   stem='如图，一束光从'+side+'上方射向水平平面镜上的 O 点，入射光线与镜面的夹角为 '+angle+'°。反射角是多少度？';
@@ -124,6 +147,44 @@ function render(raw,solution=false){
   c.lineWidth=2;c.fillStyle='white';c.fillRect(x,y,w,h);c.strokeStyle=ink;c.strokeRect(x,y,w,h);
  }
  switch(s.kind){
+ case 'insulation':{
+  const rows=distances[s.sample-1],best=rows.indexOf(Math.min(...rows));
+  rect(26,18,428,164);
+  line(140,18,140,182);
+  text('材料',83,39);text('刚好听到声音时的距离 / m',297,39,17);
+  for(let i=0;i<3;i++){
+   const y=59+i*41,mark=solution&&i===best;
+   line(26,y,454,y,ink,1.4);
+   text('甲乙丙'[i],83,y+21,19,mark?accent:ink);
+   text(rows[i],297,y+21,19,mark?accent:ink);
+   if(mark){arrow(386,y+21,334,y+21,accent);text('最短',416,y+21,16,accent);}
+  }
+  if(solution)text('听到声音需要靠得更近，隔音效果更好',240,211,17,accent);
+  break;}
+ case 'vacuum':{
+  const jar=s.scene==='玻璃罩';
+  for(let i=0;i<3;i++){
+   const x=84+156*i;
+   text(['空气充足','抽出部分空气','继续抽气'][i],x,20,16);
+   if(i<2)arrow(x+58,92,x+97,92,soft);
+   if(jar){
+    arc(x,92,47,pi,2*pi,ink);
+    for(const k of [-1,1])line(x+k*47,92,x+k*47,143);
+    rect(x-54,143,108,7);
+    line(x,45,x,78);circle(x,92,14,ink,false);circle(x,92,3);
+    line(x+12,107,x+18,121);circle(x+12,107,2);
+   }else{
+    for(const k of [-1,1])rect(x+k*40-4,45,8,98);
+    text('玻璃夹层',x,151,13,soft);
+   }
+   for(const [dx,dy] of [[-30,78],[25,127],[24,65],[-22,118],[27,97],[-21,100],[-12,66],[-9,130],[13,74],[-30,91],[27,111],[29,82]].slice(0,[12,6,2][i])){
+    circle(x+dx,dy,1.7,soft);
+   }
+   text(['声音较响','声音变弱','声音很微弱'][i],x,176,16);
+  }
+  if(solution)text('空气越稀薄，声音越弱 → 真空不能传声',240,214,17,accent);
+  else text('小点表示空气粒子（示意）',240,214,14,soft);
+  break;}
  case 'reflection':{
   const a=s.angle*pi/180,k=s.side==='左'?-1:1,x=240,y=199,L=191;
   const u=L*Math.cos(a),v=L*Math.sin(a);
