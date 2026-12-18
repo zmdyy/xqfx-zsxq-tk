@@ -23,3 +23,31 @@ for(const patch of [{requiresStep:false},{wellPosed:false},{answer:'2.7 kg/m³'}
  assert.throws(()=>V.checkSolution({...check,...patch},d,input));
 }
 console.log('PASS exam-only input, density reasoning, figure/duplicate/answer guards and time limits');
+
+// Exhaust the exact parameter sets offered by both the model and trial page.
+const F=require('../physics-figures.js');
+let n=0;
+for(const {kind,fields} of F.catalog()){
+ const specs=Object.entries(fields).reduce((rows,[key,[, ...values]])=>
+  rows.flatMap(row=>values.map(v=>({...row,[key]:v}))),[{kind}]);
+ for(const spec of specs){
+  n++;
+  const {answer,stem,description,explanation}=F.build(spec);
+  assert(stem&&description&&explanation&&!/NaN|Infinity|undefined/.test([stem,answer,description,explanation].join(' ')));
+  if(kind==='reflection')assert.equal(answer,(90-spec.angle)+'°');
+  if(kind==='lens')assert.equal(answer,spec.ratio===2?'等大':spec.ratio<2?'放大':'缩小');
+  if(kind==='friction')assert.equal(answer,spec.force+' N；水平向'+(spec.direction==='左'?'右':'左'));
+  if(kind==='motion')assert.equal(answer,spec.last+' m/s');
+  if(kind==='work')assert.equal(answer,spec.force*spec.distance+' J');
+  if(kind==='series')assert(Math.abs(parseFloat(answer)-spec.volts/(spec.r1+spec.r2)*spec.r2)<=0.005001);
+  if(kind==='parallel')assert(Math.abs(parseFloat(answer)-spec.volts/spec.r1)<=0.005001);
+ }
+}
+for(const spec of [null,{kind:'__proto__'},{kind:'unknown'},{...F.defaults('series'),r1:0},
+ {...F.defaults('work'),distance:-8},{...F.defaults('reflection'),angle:'40'},
+ {...F.defaults('motion'),extra:1},{...F.defaults('lens'),ratio:1},{kind:'parallel'}]){
+ assert.throws(()=>F.build(spec));
+}
+assert.equal(V.bodyFor({...ctx,mode:'figure'}).input.requireFigure,true);
+assert.equal(V.bodyFor({...ctx,mode:'auto'}).input.requireFigure,false);
+console.log('PASS '+n+' physical parameter combinations and invalid input guards');

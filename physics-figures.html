@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>物理习题绘图室 · 学情分析题库</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#172e42;background:#f3f6f8;font:16px/1.65 "Microsoft YaHei",system-ui,sans-serif}
+h1,h2,p{margin:0}button,select,a{font:inherit;color:inherit;border-radius:9px}button,select{border:1px solid #cbd8df;background:white;padding:8px 14px;cursor:pointer}
+button:hover,select:hover{border-color:#167569}button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid #5eb6a5;outline-offset:3px}
+header{background:#143346;color:#fff}header>div,main{max-width:1180px;margin:auto;padding:20px 28px}
+header>div,.row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+h1{font-size:24px;letter-spacing:1px}header span{font-size:14px;color:#c8e2e6}
+main{display:grid;grid-template-columns:274px minmax(0,1fr);gap:20px;padding-top:26px;align-items:start}
+aside,article{background:white;border:1px solid #dbe4e8;box-shadow:0 5px 14px #15355005;border-radius:16px;padding:22px}
+article{padding:24px 30px}h2{font-size:21px}strong{font-size:17px}
+nav{margin:0 0 18px;display:flex;flex-wrap:wrap;gap:7px}
+nav button{flex:1;white-space:nowrap;background:#f4f7f8;border:0;font-weight:600;padding:9px 8px}
+nav [aria-pressed=true],.primary{color:white;background:#096856;border-color:#096856}
+.primary:hover,nav [aria-pressed=true]:hover{background:#085946}
+label{display:block;margin:13px 0 5px;color:#486174;font-size:14px}
+select{display:block;width:100%;margin-top:5px;color:#102e43;font-size:16px;padding:10px}
+hr{height:1px;border:0;background:#e4eaee;margin:20px 0}aside button#swap{width:100%;margin-top:18px;font-weight:600}
+#tip{margin-top:20px;color:#576d7c;font-size:14px}
+#stem{font-size:19px;line-height:1.85;margin:18px 0 8px;min-height:3.7em}
+#tabs{background:#eef3f6;padding:4px;border-radius:12px;display:flex}
+#tabs button{border:0;background:transparent;color:#54697a;padding:6px 15px;font-size:15px}
+#tabs [aria-pressed=true]{background:white;color:#096856;font-weight:700;box-shadow:0 1px 5px #18385421}
+img{display:block;width:100%;max-width:640px;margin:4px auto 14px}
+#info{background:#edf7f4;padding:15px 19px;border-radius:10px;color:#1b5049;margin:10px 0 22px}
+#info strong{display:block;font-size:15px;margin-bottom:3px}#info p{font-size:16px}
+.actions{justify-content:flex-end;font-size:15px}a{color:#066957;padding:8px 10px;font-weight:600;text-decoration:none}a:hover{text-decoration:underline}
+#status{color:#9e3a21}button:disabled{opacity:.65;cursor:wait}
+@media(max-width:800px){main{grid-template-columns:1fr;padding:14px;gap:12px}aside,article{padding:16px}header>div{padding:14px 18px}h1{font-size:20px}#fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px}#tip{margin-top:10px;font-size:13px}hr{display:none}nav{margin-bottom:10px}label{margin:6px 0}aside button#swap{margin-top:9px}#stem{font-size:17px;min-height:0;margin-top:10px}h2{font-size:18px}#tabs button{padding:6px 10px}.actions{gap:4px;justify-content:space-between}.actions button{padding:8px 12px}}
+</style>
+</head>
+<body>
+<header><div><h1>物理习题绘图室</h1><span>学情分析题库　/　离线试画</span></div></header>
+<main>
+<aside>
+<nav aria-label="物理模块"></nav>
+<label>练习类型<select id="kind"></select></label>
+<hr>
+<div id="fields"></div>
+<button id="swap">换一组条件</button>
+<p id="tip">改动条件即可重新绘图。试画使用本地模板，不调用 AI，也不会写入题库。</p>
+</aside>
+<article>
+<div class="row"><h2 id="title"></h2><div id="tabs"><button id="student" aria-pressed="true">学生题图</button><button id="teacher" aria-pressed="false">教师解析</button></div></div>
+<p id="stem"></p>
+<img id="diagram" width="640" style="height:auto" alt="物理题图">
+<div id="info" aria-live="polite"><strong id="result"></strong><p id="detail"></p><p id="step" style="margin-top:10px;font-size:14px"></p></div>
+<div class="row actions"><a id="png" download>下载题图 PNG</a><button id="word" class="primary">导出 Word（含解析）</button></div>
+<p id="status" role="alert"></p>
+</article>
+</main>
+<script src="jszip.min.js"></script>
+<script src="question-bank/paper-layout.js"></script>
+<script src="question-bank/word-export.js"></script>
+<script src="physics-figures.js?v=1"></script>
+<script>
+'use strict';
+const F=PhysicsFigures,$=id=>document.getElementById(id),nav=document.querySelector('nav');
+let q,spec,show=false;
+function view(answer){
+ show=answer;
+ $('teacher').setAttribute('aria-pressed',show);
+ $('student').setAttribute('aria-pressed',!show);
+ $('diagram').src=(show?q.answerImages:q.images)[0].data;
+ $('diagram').alt=show?q.explanation:q.description;
+ $('info').hidden=!show;
+ $('result').textContent=show?'答案　'+q.answer:'';
+ $('detail').textContent=show?q.explanation:'';
+ $('step').textContent=show?'训练目标　'+q.step:'';
+ $('png').href=$('diagram').src;
+ $('png').download=F.types[spec.kind].name+(show?'_解析图':'_题图')+'.png';
+ $('png').textContent=show?'下载解析图 PNG':'下载题图 PNG';
+}
+function update(){
+ q=F.create(spec);
+ $('title').textContent=F.types[spec.kind].name;
+ $('stem').textContent=q.stem;
+ $('status').textContent='';
+ view(show);
+}
+function choose(kind,values=F.defaults(kind)){
+ spec=values;
+ $('fields').replaceChildren();
+ for(const [key,f] of Object.entries(F.types[kind].fields)){
+  const label=document.createElement('label'),select=document.createElement('select');
+  label.textContent=f.label;select.dataset.param=key;
+  const options=[...f.values];if(typeof options[0]==='number')options.sort((a,b)=>a-b);
+  for(const v of options)select.add(new Option(v+' '+f.unit,v));
+  select.value=spec[key];
+  select.onchange=()=>{spec[key]=options[select.selectedIndex];update()};
+  label.append(select);$('fields').append(label);
+ }
+ update();
+}
+function group(name){
+ show=false;
+ for(const btn of nav.children)btn.setAttribute('aria-pressed',name===btn.textContent);
+ $('kind').replaceChildren();
+ for(const [k,t] of Object.entries(F.types))if(t.group===name)$('kind').add(new Option(t.name,k));
+ choose($('kind').value);
+}
+for(const name of ['力学','光学','电学']){
+ const b=document.createElement('button');b.textContent=name;b.onclick=()=>group(name);nav.append(b);
+}
+$('kind').onchange=()=>{show=false;choose($('kind').value)};
+$('student').onclick=()=>view(false);
+$('teacher').onclick=()=>view(true);
+$('swap').onclick=()=>{
+ const next={kind:spec.kind};
+ for(const [key,f] of Object.entries(F.types[spec.kind].fields)){
+  const values=f.values.filter(v=>v!==spec[key]);
+  next[key]=values[Math.floor(Math.random()*values.length)];
+ }
+ choose(spec.kind,next);
+};
+$('word').onclick=async()=>{
+ const name=F.types[spec.kind].name;
+ const item={id:spec.kind,stem:q.stem,answer:'【答案】'+q.answer+'\n【解析】'+q.explanation,
+  images:[q.images[0].data],answerImages:[q.answerImages[0].data],imageDetails:q.images,answerImageDetails:q.answerImages};
+ $('word').disabled=true;
+ try{
+  const blob=await PhysicsWordExport.createDocx({title:'物理练习 · '+name,items:[item],answerSections:["解析"],feedback:false});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name+'_练习与解析.docx';a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+ }catch(e){$('status').textContent=e.message}finally{$('word').disabled=false}
+};
+group('光学');
+</script>
+</body>
+</html>

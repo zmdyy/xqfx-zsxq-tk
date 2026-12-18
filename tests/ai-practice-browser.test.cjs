@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');const {chromium}=require('playwright');
-(async()=>{const browser=await chromium.launch({headless:true,executablePath:process.env.SCORE_TEST_BROWSER_EXECUTABLE||undefined,args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--single-process','--no-zygote']});try{const page=await browser.newPage({viewport:{width:1280,height:850}});const files=['jszip.min.js','katex.min.js','mathml2omml.js','question-bank/math-content.js','wrong-question-recommendations.js','ai-practice-diagnostics.js','ai-practice-rules.js','ai-practice-core.js','ai-practice-variant.js','question-bank/paper-layout.js','question-bank/word-export.js','ai-practice-preview.js','ai-practice-audit.js','question-bank/workspace.js','question-bank/export-history.js','ai-practice-ui.js'];page.setDefaultTimeout(10000);let calls=0,preparationCalls=0,annotations=0,mutateDuringRequest=false;const errors=[];page.on('pageerror',e=>errors.push(e.message));
+(async()=>{const browser=await chromium.launch({headless:true,executablePath:process.env.SCORE_TEST_BROWSER_EXECUTABLE||undefined,args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--single-process','--no-zygote']});try{const page=await browser.newPage({viewport:{width:1280,height:850}});const files=['jszip.min.js','katex.min.js','mathml2omml.js','question-bank/math-content.js','wrong-question-recommendations.js','ai-practice-diagnostics.js','ai-practice-rules.js','ai-practice-core.js','physics-figures.js','ai-practice-variant.js','question-bank/paper-layout.js','question-bank/word-export.js','ai-practice-preview.js','ai-practice-audit.js','question-bank/workspace.js','question-bank/export-history.js','ai-practice-ui.js'];page.setDefaultTimeout(10000);let calls=0,preparationCalls=0,annotations=0,mutateDuringRequest=false;const errors=[];page.on('pageerror',e=>errors.push(e.message));
 await page.route('http://localhost:5500/**',async route=>{const url=new URL(route.request().url());if(url.pathname==='/ai/chat'){const request=route.request().postDataJSON(),p=JSON.parse(request.messages[1].content[0].text);if(p.task==='annotate_score_item'){
  annotations++;
  assert(!/Test A|Test B|source.pdf|studentEvidence|studentAnswer|className/.test(JSON.stringify(request.messages)));
@@ -122,7 +122,7 @@ assert(await page.locator('[data-run]').isDisabled(),'later annotations of other
 console.log('PASS automatic mapping: rollback, teacher priority, image guard, cross-class reuse and current-only diagnosis');
 {
 // Exercise the live dialog, IndexedDB, local provider contract and real DOCX path.
-let generated=0,checks=0,scenario='partial';
+let generated=0,checks=0,scenario='partial',checkedImage;
 const step='判断力方向上的距离并求功';
 await page.route('http://localhost:5500/ai/chat',async route=>{
  const messages=route.request().postDataJSON().messages,p=JSON.parse(messages[1].content[0].text);
@@ -131,12 +131,25 @@ await page.route('http://localhost:5500/ai/chat',async route=>{
   generated++;
   assert(!/Test A|Test B|studentEvidence|studentAnswer|source.pdf|className|MOCK-KEY/.test(JSON.stringify(messages)));
   assert.equal(p.requiredStep,step);
+  if(scenario==='picture'){
+   assert(p.requireFigure&&p.figureCatalog.some(t=>t.kind==='work'));
+   return reply({status:'ok',difficulty:'普通',conceptId:'mech_work',minutes:3,needsFigure:true,
+    requiredStep:step,preserved:'沿力方向移动',changed:'调整拉力和距离',
+    figure:{kind:'work',force:18,distance:4,direction:'左'},stem:'忽略命题文本',answer:'999 J'});
+  }
   return reply({status:'ok',type:'计算题',difficulty:'普通',conceptId:'mech_work',stem:'用 30 N 的水平拉力使木箱沿拉力方向移动 4 m，求拉力做的功。',
    options:[],answer:'120 J',explanation:'W=Fs=30 N×4 m=120 J',needsFigure:false,minutes:3,
    requiredStep:step,preserved:'先判断沿力方向的距离',changed:'把小车改为木箱，并改变数据'});
  }
  if(p.task==='verify_exam_variant'){
   checks++;
+  if(scenario==='picture'){
+   assert.equal(messages[1].content.length,2);
+   checkedImage=messages[1].content[1].image_url.url;
+   assert(checkedImage.startsWith('data:image/png;base64,'));
+   assert(p.exercise.stem.includes('18 N')&&!/72|999|忽略命题文本|explanation/.test(JSON.stringify(p)));
+   return reply({wellPosed:true,requiresStep:true,inScope:true,appropriate:true,answer:'72 J',minutes:3,basis:'拉力乘以沿拉力方向的距离'});
+  }
   assert(!/120|explanation|reference_answer/.test(JSON.stringify(messages)));
   return reply({wellPosed:true,requiresStep:scenario!=='bad',inScope:true,appropriate:true,answer:'120 J',minutes:3,basis:'根据拉力和沿力方向的距离计算功'});
  }
@@ -199,6 +212,30 @@ await page.locator('[data-upgrade-current]').click();
 await page.waitForFunction(()=>document.querySelector('[data-status]').textContent.includes('已保留旧推荐'));
 assert.equal((await record()).status,'ready');assert.equal(generated,beforeDirect+2);
 assert.equal((await record()).plan.items[0].id,approved[0].id);
+scenario='picture';await reopen();
+await page.locator('[data-strategy]').selectOption('figure');await runDialog();
+const illustrated=await record();assert.equal(illustrated.status,'ready',illustrated.error);
+assert.equal(illustrated.searchAttempts.length,0);
+const fig=illustrated.variantQuestion;
+assert(fig.answer.includes('72 J')&&!fig.answer.includes('999 J'));
+assert.equal(fig.images[0].data,checkedImage);assert.notEqual(checkedImage,fig.answerImages[0].data);
+await page.locator('[data-preview]').click();
+await page.waitForFunction(()=>document.querySelector('[data-print-preview] [data-side="back"] img'));
+for(const [face,src] of [['front',checkedImage],['back',fig.answerImages[0].data]]){
+ assert.equal(await page.locator('[data-print-preview] [data-side="'+face+'"] img').first().getAttribute('src'),src);
+}
+await page.locator('[data-review-view]').click();
+const [withFigures]=await Promise.all([page.waitForEvent('download'),page.locator('[data-export]').click()]);
+const z=await require('../jszip.min.js').loadAsync(fs.readFileSync(await withFigures.path()));
+const media=z.file(/word\/media\/.+png/);
+assert.equal(await media[0].async('base64'),checkedImage.split(',')[1]);
+assert.equal(await media[1].async('base64'),fig.answerImages[0].data.split(',')[1]);
+await reopen(false);assert.equal((await record()).variantQuestion.images[0].data,checkedImage);
+await page.locator('[data-promote]').click();
+await page.waitForFunction(()=>document.querySelector('[data-status]').textContent.includes('已加入本任务'));
+const savedFig=await page.evaluate(async id=>(await PhysicsBankWorkspace.readForPractice('ninth-bank')).questions.find(q=>q.id===id),fig.id);
+assert.equal(savedFig.answerImages[0].data,fig.answerImages[0].data);
+console.log('PASS illustrated adaptation, student-only verification, two-sided preview, DOCX, history and bank');
 console.log('PASS bank-first, partial and empty retrieval, isolated verification, shared drafts, failure retention, preview, DOCX, archive and promotion');
 }
 const graphPage=await browser.newPage(),graphRequests=[],graphErrors=[];graphPage.on('pageerror',e=>graphErrors.push(e.message));const graphFiles=['ai-practice-rules.js','ai-practice-core.js','ai-practice-audit.js','data/knowledge/知识点数据库.json','data/knowledge/关联连线数据库.json','knowledge/关系修正数据库.js'];await graphPage.route('http://localhost:5600/**',async route=>{const file=decodeURIComponent(new URL(route.request().url()).pathname.slice(1));graphRequests.push(file);if(file==='fixture'){await route.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><script src="/ai-practice-rules.js"></script><script src="/ai-practice-core.js"></script><script src="/ai-practice-audit.js"></script>'});return;}if(!graphFiles.includes(file)){await route.fulfill({status:404,body:'missing:'+file});return;}await route.fulfill({contentType:file.endsWith('.json')?'application/json':'application/javascript',body:fs.readFileSync(path.join(__dirname,'..',file),'utf8')});});await graphPage.goto('http://localhost:5600/fixture');const loaded=await graphPage.evaluate(async()=>{await AiPracticeAudit.loadGraph();return AiPracticeAudit.knowledgeContext(['therm_升华与凝华'])});assert.equal(loaded.status,'available','production lazy graph JSON + runtime patch loader: '+JSON.stringify({graphRequests,graphErrors}));assert(loaded.nodes.some(n=>n.id==='therm_temperature'));assert(loaded.nodes.some(n=>n.id==='therm_物态变化中的能量转化'));await graphPage.close();assert.deepEqual(errors,[]);console.log('PASS Chromium: wrapper/citation handling, input-echo repair, actual wheel/keyboard scrolling, fixed controls, responsive preview, saved/cohort reuse without calls, stale result retention and anonymous selection reasons');}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1});
