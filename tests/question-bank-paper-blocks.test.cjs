@@ -10,11 +10,17 @@ const table=P.paragraphs('题干\n名称 | 表达式\n电压 | \\(U_1=2\\)\n答�
 const math=P.paragraphs('\\(A.\nB.\\)\n第二段');assert.equal(math.length,2);assert.equal(math[0].text,'\\(A.\nB.\\)');
 const imageChoice={id:'U',q:{type:'选择题'},stem:'判断电路。\nA. B.\nC. D.',images:['1','2','3','4']};
 const pairs=P.itemBlocks(imageChoice,2);
-assert.deepEqual(pairs.slice(1).map(row=>row.choices.map(choice=>[choice.label,choice.images[0].src])),[[['A','1'],['B','2']],[['C','3'],['D','4']]]);
+assert.deepEqual(pairs.slice(1).map(row=>row.choices.map(choice=>[choice.label,choice.images[0].src])),[[['A','1'],['B','2'],['C','3'],['D','4']]]);
+const withStem={...imageChoice,stem:'下图中符合要求的是（ ） A. B. C. D.',images:['stem',...imageChoice.images],
+ imageDetails:[{placement:{kind:'paragraph',text:'下图中符合要求的是（ ）'}}]};
+const mapped=P.itemBlocks(withStem,1,false,{layout:'double'});
+assert.equal(mapped[0].images[0].src,'stem');
+assert.deepEqual(mapped.slice(1).map(row=>row.choices.map(c=>c.images[0].src)),[['1','2'],['3','4']]);
+assert.equal(P.itemBlocks({...withStem,imageDetails:[]},1).at(-1).kind,'option-group');
 const stacked=P.itemBlocks(imageChoice,2,false,{layout:'double'});
-assert.deepEqual(stacked.slice(1).map(row=>row.choices.map(choice=>choice.label)),[['A'],['B'],['C'],['D']]);
+assert.deepEqual(stacked.slice(1).map(row=>row.choices.map(choice=>choice.label)),[['A','B'],['C','D']]);
 const wide=P.itemBlocks({...imageChoice,imageDetails:[{displayWidth:405}]},2);
-assert.deepEqual(wide.slice(1).map(row=>row.choices.map(choice=>choice.label)),[['A'],['B','C'],['D']]);
+assert.deepEqual(wide.slice(1).map(row=>row.choices.map(choice=>choice.label)),[['A','B','C','D']]);
 const explicit=P.itemBlocks({...imageChoice,imageDetails:[{optionLabel:'B'},{optionLabel:'A'},{optionLabel:'D'},{optionLabel:'C'}]},2);
 assert.deepEqual(explicit.slice(1).flatMap(row=>row.choices.map(choice=>choice.images[0].src)),['2','1','4','3']);
 const incomplete=P.itemBlocks({...imageChoice,images:['1','2','3']},2);

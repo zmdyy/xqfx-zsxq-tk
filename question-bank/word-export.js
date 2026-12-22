@@ -170,14 +170,14 @@ async function createDocx(options){
    const captioned=block.choices.some(choice=>!PL.blankOption.test(choice.text));
    const labelWidth=captioned?0:prefix?680:340;
    const grid=block.choices.map(()=>(captioned?'':'<w:gridCol w:w="'+labelWidth+'"/>')+'<w:gridCol w:w="'+(width-labelWidth)+'"/>').join('');
-   const cell=(size, content)=>'<w:tc><w:tcPr><w:tcW w:w="'+size+'" w:type="dxa"/><w:tcMar><w:left w:w="0" w:type="dxa"/><w:right w:w="90" w:type="dxa"/></w:tcMar><w:vAlign w:val="center"/></w:tcPr>'+content+'</w:tc>';
+   const cell=(size, content,isLabel=false)=>'<w:tc><w:tcPr><w:tcW w:w="'+size+'" w:type="dxa"/>'+(isLabel?'<w:noWrap/>':'')+'<w:tcMar><w:left w:w="0" w:type="dxa"/><w:right w:w="'+(isLabel?0:90)+'" w:type="dxa"/></w:tcMar><w:vAlign w:val="center"/></w:tcPr>'+content+'</w:tc>';
    let cells='';
    for (const [i,choice] of block.choices.entries()) {
      const line=paragraph((i===0?prefix:'')+choice.text,{style:editable?'PhysicsOption':null,keep:true,after,size:22});
      const picture=await addPicture(choice.images[0],width-labelWidth-110,block.choices.length>1||double?1.81:2.13,true);
      const figure=pictureParagraph(picture,{keep,after,center:false});
      if(captioned&&block.choices.length===1)return line+figure;
-     cells+=captioned?cell(width,line+figure):cell(labelWidth,line)+cell(width-labelWidth,figure);
+     cells+=captioned?cell(width,line+figure):cell(labelWidth,line,true)+cell(width-labelWidth,figure);
    }
    return '<w:tbl><w:tblPr><w:tblW w:w="'+columnWidth+'" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>'+grid+'</w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr>'+cells+'</w:tr></w:tbl>';
  }

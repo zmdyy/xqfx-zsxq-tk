@@ -87,7 +87,7 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'打印预览验收样例
  q('OPTIONS','选择正确说法。\nA. 第一项的文字说明。\n这一段仍是A项的内容。\nB. 第二项的文字说明。 C. 第三项。 D. 第四项。','正确选项为A',{type:'选择题',tags:['平面镜成像'],images:[{data:image('B'),optionLabel:'B'},{data:image('A'),optionLabel:'A'}]}),
  q('TABLE','读取实验数据并填写答题表。\n项目 | 数值\n电压 | \\(U_1=3\\)\n电流 | 0.2 A\n电阻 | 15 Ω','根据数据计算。'),
  q('MANY',Array.from({length:90},(_,i)=>'续页题干'+String(i).padStart(3,'0')+'：根据实验装置分析物理过程，写出物理量之间的关系并说明实验现象。').join('\n'),Array.from({length:80},(_,i)=>'续页答案'+String(i).padStart(3,'0')+'：列出表达式并说明所用的物理规律，核对单位后计算。').join('\n')),
- q('PICTURECHOICE','下列选项可能符合汽车等热机能量流向的是（　　）\nA.\nB.\nC.\nD.','B',{type:'选择题',images:['A','B','C','D'].map(label=>({data:image(label)}))}),
+ q('PICTURECHOICE','图中符合要求的电路图是（　　）\nA.\nB.\nC.\nD.','B',{type:'选择题',images:['A','B','C','D'].map(label=>({data:image(label)}))}),
  q('ILLUSTRATED','《天工开物》中的场景。\nA、拉弓 | B、推车 | C、制糖 | D、桔槔\n拉力 | 推力 | 密度 | 杠杆\nA. A\nB. B\nC. C\nD. D','B',{type:'选择题',images:[{data:image('A')},{data:image('B')},{data:image('C')}]}),
  q('LEVER','下列属于费力杠杆的是（　　）\nA. 汽车方向盘\nB. 门把手\nC. 水龙头\nD. 雨刮器','D',{type:'选择题',images:['A','B','C','D'].map(label=>({data:image(label)}))}),
  q('CELLFIGURES','《天工开物》中的四个场景。\nA、拉弓 | B、推车 | C、制糖 | D、桔槔\n | | | \n拉力 | 推力 | 密度 | 杠杆\nA. A\nB. B\nC. C\nD. D','B',{type:'选择题',images:['A','B','C','D'].map(label=>({data:image(label)}))}),
@@ -186,7 +186,7 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'打印预览验收样例
   return {y:text.top,inline:text.right<=image.getBoundingClientRect().left,src:image.getAttribute('src')};
  }));
  assert.equal(boxes[0].y,boxes[1].y);
- assert.ok(boxes[1].y<boxes[2].y&&boxes.every(box=>box.inline));
+ assert.ok(boxes.every(box=>box.y===boxes[0].y)&&boxes.every(box=>box.inline));
  assert.deepEqual(boxes.map(box=>box.src),['A','B','C','D'].map(label=>image(label)));
 
  await page.click('#previewExportBtn');
@@ -197,9 +197,9 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'打印预览验收样例
  const optionXml=await optionZip.file('word/document.xml').async('string');
  assert.deepEqual([...optionXml.matchAll(/<w:tr><w:trPr><w:cantSplit\/><\/w:trPr>[\s\S]*?<\/w:tr>/g)].map(row=>
   [...row[0].matchAll(/>([A-D]\.)<\/w:t>|r:embed="(rId\d+)"/g)].map(token=>token[1]||token[2])
- ).filter(row=>row.length),[['A.','rId2','B.','rId3'],['C.','rId4','D.','rId5']]);
+ ).filter(row=>row.length),[['A.','rId2','B.','rId3','C.','rId4','D.','rId5']]);
  await page.click('#previewCloseBtn');await preview('double');
- assert.deepEqual(await page.locator('.sheet[data-side="front"] .paper-picture-options').evaluateAll(rows=>rows.map(row=>row.children.length)),[1,1,1,1]);
+ assert.deepEqual(await page.locator('.sheet[data-side="front"] .paper-picture-options').evaluateAll(rows=>rows.map(row=>row.children.length)),[2,2]);
 
  await basket(['ILLUSTRATED']);await preview('auto');
  assert.equal(await page.locator('#previewFront .gallery img').count(),2);
@@ -239,8 +239,8 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'打印预览验收样例
  assert.deepEqual(captions.map(c=>c.src),['A','B','C','D'].map(label=>image(label)));
  assert.ok(captions.every(c=>c.below));
  const leverXml=await exportXml();
- assert.deepEqual(await wordCells(leverXml,'汽车方向盘'),[{text:'A. 汽车方向盘',pictures:['rId2']},{text:'B. 门把手',pictures:['rId3']}]);
- assert.deepEqual(await wordCells(leverXml,'水龙头'),[{text:'C. 水龙头',pictures:['rId4']},{text:'D. 雨刮器',pictures:['rId5']}]);
+ assert.deepEqual(await wordCells(leverXml,'汽车方向盘'),[{text:'A. 汽车方向盘',pictures:['rId2']},{text:'B. 门把手',pictures:['rId3']},
+  {text:'C. 水龙头',pictures:['rId4']},{text:'D. 雨刮器',pictures:['rId5']}]);
  await basket(['CELLFIGURES']);await preview('auto');
  const tableRows=page.locator('#previewFront .paper-data-table tr');assert.equal(await tableRows.count(),3);
  assert.deepEqual(await tableRows.nth(1).locator('td img').evaluateAll(imgs=>imgs.map(img=>img.getAttribute('src'))),['A','B','C','D'].map(label=>image(label)));

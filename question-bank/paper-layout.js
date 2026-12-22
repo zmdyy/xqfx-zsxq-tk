@@ -66,24 +66,17 @@ function imageOptionLabels(details, mapping, count) {
  return labels;
 }
 
-function pictureOptionRows(blocks, {layout,compactFigures}) {
- const rows = [];
- const columnWidth=(settings.widthMm-2*settings.sideMm-(layout==='double'?settings.gapMm:0))*96/25.4/(layout==='double'?2:1);
- const pairedWidth=columnWidth/2-12;
- const fitsPair=choice=>!(Number(choice.images[0].displayWidth)>pairedWidth);
- const pairCaptions=compactFigures&&blocks.filter(block=>block.kind==='option').length===4&&
-   blocks.filter(block=>block.kind==='option'&&block.images?.length===1&&!blankOption.test(block.text)).length===4;
- for (const block of blocks) {
-  const pictured = block.kind==='option' && block.images?.length===1 && !block.beforeImages?.length;
-  if (!pictured) {
+function pictureOptionRows(blocks,{layout}){
+ const pictured=b=>b.kind==='option'&&b.images?.length===1&&!b.beforeImages?.length&&!b.inlineImages?.length;
+ const complete=blocks.filter(pictured).map(b=>b.label).join('')===optionLabels;
+ const rows=[],perRow=layout==='double'?(complete?2:1):(complete?4:2);
+ for(const block of blocks){
+  if(!pictured(block)){
    rows.push(block);
    continue;
   }
-  const previous = rows.at(-1);
-  if ((layout!=='double'||pairCaptions) && previous?.kind==='picture-options' && previous.choices.length===1 &&
-      fitsPair(previous.choices[0]) && fitsPair(block) &&
-      (layout!=='double'||!blankOption.test(block.text)) &&
-      blankOption.test(previous.choices[0].text)===blankOption.test(block.text)) previous.choices.push(block);
+  const previous=rows.at(-1);
+  if(previous?.kind==='picture-options'&&previous.choices.length<perRow)previous.choices.push(block);
   else rows.push({kind:'picture-options',choices:[block]});
  }
  return rows;
@@ -166,7 +159,7 @@ function itemBlocks(item,num,answerSide=false,options={}){
  if(!blocks.length)blocks.push({kind:'paragraph',text:answerSide?'答案待核对':'题干缺失'});
  const tables=identifyTables(blocks),choiceTables=answerSide?[]:tables.filter(t=>optionTable(t.block));
  const labels=answerSide?[]:imageOptionLabels(details,item.optionImageIndexes||{},sources.length);
- const unbound=[],opening=[],afterTables=new Map();
+ const unbound=[],candidates=[],opening=[],afterTables=new Map();
  const add=(block,key,image)=>{(block[key]??=[]).push(image);};
  if(choiceTables.length&&sources.length){
   for(let i=blocks.length-1;i>=0;i--){
@@ -175,6 +168,13 @@ function itemBlocks(item,num,answerSide=false,options={}){
   }
  }
  if(!answerSide&&sources.length&&!choiceTables.length){
+  // Some imports append the empty A–D labels directly to the question.
+  const last=blocks.at(-1);
+  const suffix=last?.kind==='paragraph'&&last.text.match(/(?:[A-D][.．、:：)）]\s*){4}$/);
+  if(suffix&&suffix.index>0&&suffix[0].replace(/[^A-D]/g,'')===optionLabels){
+   last.text=last.text.slice(0,suffix.index).trimEnd();
+   blocks.push({kind:'paragraph',text:suffix[0]});
+  }
   const blanks=[];
   while(blocks.length&&blocks.at(-1).kind==='paragraph'&&/^(?:[A-D][.．、:：)）]\s*)+$/.test(blocks.at(-1).text)){
    blanks.unshift(...[...blocks.pop().text.matchAll(/[A-D][.．、:：)）]/g)].map(m=>({kind:'option',label:m[0][0],text:m[0]})));
@@ -189,8 +189,10 @@ function itemBlocks(item,num,answerSide=false,options={}){
  const legacyTable=emptyRows.length===1&&!choices.length&&labels.every(label=>!label)&&
   !independentFigure&&sources.length===4&&sources.every((_,i)=>canInfer(details[i]));
  const orderedOptions=choices.map(b=>b.label).join('')===optionLabels&&
-  blocks.slice(-4).every(b=>b.kind==='option')&&!independentFigure;
- const legacyOptions=!answerSide&&!choiceTables.length&&orderedOptions&&sources.length===4&&
+  blocks.slice(-4).every(b=>b.kind==='option');
+ // “下列电路图”也可能指四个空选项。先保留题干图及人工定位，只为剩余空位匹配独立图片。
+ const blankChoices=orderedOptions&&choices.every(b=>blankOption.test(b.text));
+ const legacyOptions=!answerSide&&!choiceTables.length&&orderedOptions&&!independentFigure&&sources.length===4&&
   sources.every((_,i)=>canInfer(details[i])&&(!labels[i]||labels[i]===optionLabels[i]));
  const paragraphsByText=new Map();
  blocks.forEach(block=>{
@@ -230,9 +232,20 @@ function itemBlocks(item,num,answerSide=false,options={}){
     return;
    }
   }
+  if(blankChoices&&!label&&canInfer(info))candidates.push(image);
   if(placement||(!answerSide&&(choices.length||choiceTables.length)))image.unplaced=true;
   unbound.push(image);
  });
+ if(blankChoices&&choices.every(b=>!b.images||b.images.length===1)){
+  const missing=choices.filter(b=>!b.images);
+  if(missing.length===unbound.length&&unbound.length===candidates.length){
+   missing.forEach((choice,i)=>{
+    delete candidates[i].unplaced;
+    add(choice,'images',candidates[i]);
+   });
+   unbound.length=0;
+  }
+ }
  const optionGroup=choices.length&&blocks.slice(-choices.length).every(b=>b.kind==='option')&&
   choices.every(b=>blankOption.test(b.text)&&!b.images?.length)&&unbound.some(im=>im.unplaced);
  if(optionGroup){
@@ -277,7 +290,7 @@ function renderBlock(block,math=root.PhysicsMathContent){
    (im.displayWidth?' style="max-width:min(100%,'+Math.max(80,Math.min(1200,Number(im.displayWidth)||320))+'px)"':'')+'>';
  const pictures=(images,cls,label)=>images?.length?'<div class="'+cls+'">'+images.map(im=>picture(im,label)).join('')+'</div>':'';
  let content='';
- if(block.kind==='picture-options')content='<div class="paper-picture-options'+(block.choices.length>1?' paired':'')+'">'+
+ if(block.kind==='picture-options')content='<div class="paper-picture-options'+(block.choices.length>1?' paired':'')+'" style="grid-template-columns:repeat('+block.choices.length+',minmax(0,1fr))">'+
    block.choices.map((choice,i)=>'<div class="paper-picture-option'+(blankOption.test(choice.text)?'':' captioned')+'" data-option="'+esc(choice.label)+'"><span class="paper-picture-label">'+(!i?number:'')+inline(choice.text)+'</span>'+picture(choice.images[0],choice.label)+'</div>').join('')+'</div>';
  else if(block.kind==='text-options')content='<div class="paper-text-options" style="grid-template-columns:repeat('+block.choices.length+',minmax(0,1fr))">'+
    block.choices.map((choice,i)=>'<div class="paper-text" data-option="'+choice.label+'">'+(!i?number:'')+inline(choice.text)+'</div>').join('')+'</div>';
@@ -336,7 +349,7 @@ function feedbackRows(answer=false){return answer?[['核对后：□ 能独立�
  ['针对性：□ 正好练到　□ 部分相关　□ 不太适合'],
  ['困难：□ 题图　□ 规律　□ 步骤衔接　□ 作图表达　□ 其他：________']
 ];}
-const style=`.sheet,.sheet *{box-sizing:border-box}.paper.sheet,.sheet{background:white;color:#111;font:${settings.fontPt}pt "Microsoft YaHei",SimSun,sans-serif;width:${settings.widthMm}mm;height:${settings.heightMm}mm;padding:${settings.topMm}mm ${settings.sideMm}mm ${settings.bottomMm}mm;position:relative;display:flex;flex-direction:column;overflow:visible;flex-shrink:0;page-break-after:always}.sheet:last-child{page-break-after:auto}.sheet h2{text-align:center;font-size:17pt;margin:0 0 5mm}.sheet .meta{text-align:center;font-size:10pt;border-bottom:1px solid #888;padding-bottom:4mm;margin-bottom:5mm}.sheet .questions{display:grid;grid-template-columns:minmax(0,1fr);gap:${settings.gapMm}mm;flex:1 1 0;min-height:0;align-items:stretch}.sheet .questions.double{grid-template-columns:repeat(2,minmax(0,1fr))}.sheet .paper-column{display:flex;flex-direction:column;min-width:0;min-height:0}.sheet .paper-block{flex-shrink:0;min-width:0;break-inside:avoid;page-break-inside:avoid;margin:0 0 3mm;overflow-wrap:anywhere}.sheet .question-start:not(:first-child){margin-top:2mm}.sheet .question-end{margin-bottom:5mm}.sheet .paper-text{white-space:pre-wrap;line-height:1.58}.sheet .paper-text-options{display:grid;gap:2mm}.sheet .images{display:grid;justify-items:center;align-items:center;gap:2.5mm;margin:1.5mm 0}.sheet .images img{max-width:100%;max-height:67mm;width:auto;height:auto;object-fit:contain}.sheet .double .images img{max-height:49.5mm}.sheet .gallery{grid-template-columns:repeat(2,minmax(0,1fr))}.sheet .gallery img{max-height:48mm}.sheet .gallery img:last-child:nth-child(odd){grid-column:1/-1}.sheet .double .gallery img{max-height:42mm}.sheet .paper-picture-options{display:grid;grid-template-columns:minmax(0,1fr);gap:5mm}.sheet .paper-picture-options.paired{grid-template-columns:repeat(2,minmax(0,1fr))}.sheet .paper-picture-option{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:1.8mm;min-width:0}.sheet .paper-picture-label{white-space:nowrap}.sheet .paper-picture-option.captioned{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start}.sheet .captioned .paper-picture-label{white-space:pre-wrap;line-height:1.5}.sheet .paper-cell-images{display:grid;justify-items:center;gap:1.2mm;padding:.6mm 0}.sheet .paper-cell-images img{display:block;width:auto;height:auto;max-width:100%;max-height:42mm;object-fit:contain}.sheet .paper-picture-option img{display:block;width:auto;height:auto;max-width:100%;max-height:54mm;object-fit:contain}.sheet .paper-picture-options.paired img,.sheet .double .paper-picture-option img{max-height:46mm}.sheet .paper-data-table{border-collapse:collapse;width:100%;table-layout:fixed;line-height:1.5}.sheet .paper-data-table td,.sheet .paper-data-table th{border:1px solid #999;padding:1.5mm;white-space:pre-wrap;overflow-wrap:anywhere}.sheet .feedback-slot{flex:none;padding-top:4mm}.sheet .column-feedback{font-size:9pt;padding-top:1mm}.sheet .feedback-slot:empty,.sheet .feedback-slot[hidden]{display:none}.sheet .feedback{width:100%;border-collapse:collapse;font-size:9pt;margin:0}.sheet .feedback td,.sheet .feedback th{border:1px solid #aaa;padding:2mm;text-align:left}.sheet .foot{position:static;flex:none;width:100%;display:flex;justify-content:space-between;color:#666;font-size:9pt;padding-top:3mm;gap:5mm}.sheet .foot span:last-child{white-space:nowrap}.paper.sheet.oversize,.sheet.oversize{height:auto;min-height:${settings.heightMm}mm}.sheet.oversize .questions{flex:none}.sheet .page-warning{font-size:9pt;color:#a12c22;margin:0 0 2mm}.sheet .page-warning[hidden]{display:none}@media print{.sheet{box-shadow:none!important;margin:0!important}.sheet-container{display:block;max-height:none;overflow:visible;padding:0}@page{size:A4;margin:0}}`;
+const style=`.sheet,.sheet *{box-sizing:border-box}.paper.sheet,.sheet{background:white;color:#111;font:${settings.fontPt}pt "Microsoft YaHei",SimSun,sans-serif;width:${settings.widthMm}mm;height:${settings.heightMm}mm;padding:${settings.topMm}mm ${settings.sideMm}mm ${settings.bottomMm}mm;position:relative;display:flex;flex-direction:column;overflow:visible;flex-shrink:0;page-break-after:always}.sheet:last-child{page-break-after:auto}.sheet h2{text-align:center;font-size:17pt;margin:0 0 5mm}.sheet .meta{text-align:center;font-size:10pt;border-bottom:1px solid #888;padding-bottom:4mm;margin-bottom:5mm}.sheet .questions{display:grid;grid-template-columns:minmax(0,1fr);gap:${settings.gapMm}mm;flex:1 1 0;min-height:0;align-items:stretch}.sheet .questions.double{grid-template-columns:repeat(2,minmax(0,1fr))}.sheet .paper-column{display:flex;flex-direction:column;min-width:0;min-height:0}.sheet .paper-block{flex-shrink:0;min-width:0;break-inside:avoid;page-break-inside:avoid;margin:0 0 3mm;overflow-wrap:anywhere}.sheet .question-start:not(:first-child){margin-top:2mm}.sheet .question-end{margin-bottom:5mm}.sheet .paper-text{white-space:pre-wrap;line-height:1.58}.sheet .paper-text-options{display:grid;gap:2mm}.sheet .images{display:grid;justify-items:center;align-items:center;gap:2.5mm;margin:1.5mm 0}.sheet .images img{max-width:100%;max-height:67mm;width:auto;height:auto;object-fit:contain}.sheet .double .images img{max-height:49.5mm}.sheet .gallery{grid-template-columns:repeat(2,minmax(0,1fr))}.sheet .gallery img{max-height:48mm}.sheet .gallery img:last-child:nth-child(odd){grid-column:1/-1}.sheet .double .gallery img{max-height:42mm}.sheet .paper-picture-options{display:grid;gap:2mm}.sheet .paper-picture-option{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:1.8mm;min-width:0}.sheet .paper-picture-label{white-space:nowrap}.sheet .paper-picture-option.captioned{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start}.sheet .captioned .paper-picture-label{white-space:pre-wrap;line-height:1.5}.sheet .paper-cell-images{display:grid;justify-items:center;gap:1.2mm;padding:.6mm 0}.sheet .paper-cell-images img{display:block;width:auto;height:auto;max-width:100%;max-height:42mm;object-fit:contain}.sheet .paper-picture-option img{display:block;width:auto;height:auto;max-width:100%;max-height:54mm;object-fit:contain}.sheet .paper-picture-options.paired img,.sheet .double .paper-picture-option img{max-height:46mm}.sheet .paper-data-table{border-collapse:collapse;width:100%;table-layout:fixed;line-height:1.5}.sheet .paper-data-table td,.sheet .paper-data-table th{border:1px solid #999;padding:1.5mm;white-space:pre-wrap;overflow-wrap:anywhere}.sheet .feedback-slot{flex:none;padding-top:4mm}.sheet .column-feedback{font-size:9pt;padding-top:1mm}.sheet .feedback-slot:empty,.sheet .feedback-slot[hidden]{display:none}.sheet .feedback{width:100%;border-collapse:collapse;font-size:9pt;margin:0}.sheet .feedback td,.sheet .feedback th{border:1px solid #aaa;padding:2mm;text-align:left}.sheet .foot{position:static;flex:none;width:100%;display:flex;justify-content:space-between;color:#666;font-size:9pt;padding-top:3mm;gap:5mm}.sheet .foot span:last-child{white-space:nowrap}.paper.sheet.oversize,.sheet.oversize{height:auto;min-height:${settings.heightMm}mm}.sheet.oversize .questions{flex:none}.sheet .page-warning{font-size:9pt;color:#a12c22;margin:0 0 2mm}.sheet .page-warning[hidden]{display:none}@media print{.sheet{box-shadow:none!important;margin:0!important}.sheet-container{display:block;max-height:none;overflow:visible;padding:0}@page{size:A4;margin:0}}`;
 // Use the same physical sizes as the editable Word styles. Keep protected layout unchanged.
 const editStyle=`
 .sheet[data-edit] h2{font-size:15pt;margin-bottom:8.5pt}
