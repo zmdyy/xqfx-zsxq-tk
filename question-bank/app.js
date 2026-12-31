@@ -457,7 +457,7 @@ function renderBasket(){
  window.WrongPractice?.render();
  $('basketCount').textContent=state.basket.length+'道';
  $('basket').innerHTML=state.basket.length?state.basket.map((id,i)=>
-  '<div class="basket-item"><span class="title">'+esc((i+1)+'. '+selectedLabel(id))+'</span>'
+  '<div class="basket-item" draggable="true" data-position="'+i+'" title="拖动调整题序"><span class="title" style="cursor:grab">⠿ '+esc((i+1)+'. '+selectedLabel(id))+'</span>'
   +'<button type="button" data-park="'+esc(id)+'"'+(savingShelf?' disabled':'')+'>暂存</button>'
   +'<button aria-label="上移" data-up="'+i+'" '+(!i?'disabled':'')+'>↑</button>'
   +'<button aria-label="下移" data-down="'+i+'" '+(i===state.basket.length-1?'disabled':'')+'>↓</button>'
@@ -805,7 +805,7 @@ function parseDocxBlocks(blocks){
    curr={n,text:'',images:[],blocks:[],type};append(curr,b,m[2]);questions.push(curr);seen.add(n);sectionCount++;
    if(type==='选择题')choiceQuestionNos.add(n);
    if(group){if(group.start==null){group.start=+n;group.end=group.end??ranges.get(+n)??+n;if(group.end===+n)warnings.push('第 '+n+' 题前有共用材料，未明确后续题号范围，请复核。');}
-    if(+n>=group.start&&+n<=group.end){curr.text=[group.text,curr.text].filter(Boolean).join('\n');curr.images=[...group.images,...curr.images];curr.blocks=[...group.blocks,...curr.blocks];}if(+n>=group.end)group=null;
+    if(+n>=group.start&&+n<=group.end){curr.sharedMaterial={text:group.text,imageCount:group.images.length};curr.text=[group.text,curr.text].filter(Boolean).join('\n');curr.images=[...group.images,...curr.images];curr.blocks=[...group.blocks,...curr.blocks];}if(+n>=group.end)group=null;
    }
    continue;
   }
@@ -982,7 +982,7 @@ for(const item of questions){
   id=baseId+'-'+hash(file.name+'|'+item.n+'|'+item.text+'|'+(++attempt));
  }
  const q={id,source:file.name,sourceNo:item.n,type:item.type,
-   stem:item.text,answer:ans?.text?(item.hint?'【分析】\n'+item.hint+'\n【解答】\n'+ans.text:ans.text):'',images,answerImages,
+   stem:item.text,sharedMaterial:item.sharedMaterial,answer:ans?.text?(item.hint?'【分析】\n'+item.hint+'\n【解答】\n'+ans.text:ans.text):'',images,answerImages,
    difficulty:'',tags:[],concept_ids:[],relation:'pending',review:'pending',revision:1,
    ...(item.topic?{sourceTopic:item.topic,sourceSubtopic:item.subtopic,originalSourceNo:item.originalNo,topicNotes:item.topicNotes,importHint:item.hint||'',guidedPractice:!!item.guided}:{}),
    parts:[],sourceRefs:[{file:file.name,no:item.n}],createdAt:now(),updatedAt:now()};
@@ -1197,7 +1197,7 @@ function practiceBank(record=state.importSelection){
    $('practiceIndexText').textContent=text;indicator.hidden=false;pause.hidden=!controller;pause.onclick=()=>controller?.abort();
   }};
 }
-function initBankManagement(){window.PhysicsBankBackup.init({dbName:DB_NAME,workspaceInfo:window.PhysicsBankWorkspace.current().meta,setSetting:saveBankSetting});window.PhysicsBankManagement.init({dbName:DB_NAME,workspaceInfo:window.PhysicsBankWorkspace.current().meta,questions:()=>state.questions,prepare:prepareImportFile,apply:applyPreparedImport,getSetting:bankSetting,setSetting:saveBankSetting,newQuestion,backup:options=>window.PhysicsBankBackup.backup(options),viewAdded:viewImportAdded,configurePractice:(host,record)=>window.PracticePanel.configure(host,practiceBank(record)),notify:tell,rememberAdded:record=>{state.importSelection=record},onChange:()=>{invalidateWordDownload();render()}})}
+function initBankManagement(){window.PhysicsBankBackup.init({dbName:DB_NAME,workspaceInfo:window.PhysicsBankWorkspace.current().meta,setSetting:saveBankSetting});window.PhysicsBankManagement.init({printable,dbName:DB_NAME,workspaceInfo:window.PhysicsBankWorkspace.current().meta,questions:()=>state.questions,prepare:prepareImportFile,apply:applyPreparedImport,getSetting:bankSetting,setSetting:saveBankSetting,newQuestion,backup:options=>window.PhysicsBankBackup.backup(options),viewAdded:viewImportAdded,configurePractice:(host,record)=>window.PracticePanel.configure(host,practiceBank(record)),notify:tell,rememberAdded:record=>{state.importSelection=record},onChange:()=>{invalidateWordDownload();render()}})}
 
 function bind(){
  $('practiceIndexDismiss')?.addEventListener('click',()=>{$('practiceIndexProgress').hidden=true});
@@ -1235,7 +1235,30 @@ $('results').addEventListener('click',e=>{let b=e.target.closest('button');if(!b
   void PracticePanel.show(host,unit?{...q,units:[unit]}:q,practiceBank());
  }
  if(b.dataset.add)addQuestion(b.dataset.add);if(b.dataset.edit)openEditor(b.dataset.edit)});
-$('basket').addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.park)return parkQuestions([b.dataset.park]);let val=b.dataset.remove??b.dataset.up??b.dataset.down;if(val==null)return;let n=Number(val);if(b.dataset.remove!=null)state.basket.splice(n,1);else if(b.dataset.up!=null&&n>0)[state.basket[n-1],state.basket[n]]=[state.basket[n],state.basket[n-1]];else if(b.dataset.down!=null&&n<state.basket.length-1)[state.basket[n+1],state.basket[n]]=[state.basket[n],state.basket[n+1]];invalidateWordDownload();renderBasket()});
+const basketList=$('basket');
+ let dragged=null,marked=null;
+ function clearMark(){if(marked){marked.style.boxShadow='';marked.classList.remove('drop-target')}marked=null;}
+ function clearDragged(){if(dragged)dragged.classList.remove('dragging');}
+ basketList.addEventListener('dragstart',e=>{
+   const row=e.target.closest('[data-position]');if(!row||e.target.closest('button'))return e.preventDefault();
+   clearDragged();dragged=row;row.classList.add('dragging');e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',row.dataset.position);
+ });
+ basketList.addEventListener('dragover',e=>{
+   const row=e.target.closest('[data-position]');clearMark();
+   if(!dragged||!row||!basketList.contains(dragged))return;
+   e.preventDefault();e.dataTransfer.dropEffect='move';marked=row;
+   if(row!==dragged){row.classList.add('drop-target');row.style.boxShadow='inset 0 '+(Number(row.dataset.position)>Number(dragged.dataset.position)?'-3':'3')+'px #167b78';}
+ });
+ basketList.addEventListener('dragleave',e=>{if(!basketList.contains(e.relatedTarget))clearMark()});
+ basketList.addEventListener('dragend',()=>{clearMark();clearDragged();dragged=null});
+ basketList.addEventListener('drop',e=>{
+   const row=e.target.closest('[data-position]');clearMark();clearDragged();
+   if(!dragged||!row||!basketList.contains(dragged))return;
+   e.preventDefault();const from=Number(dragged.dataset.position),to=Number(row.dataset.position);dragged=null;
+   if(from===to)return;
+   state.basket.splice(to,0,state.basket.splice(from,1)[0]);invalidateWordDownload();renderBasket();
+ });
+ $('basket').addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.park)return parkQuestions([b.dataset.park]);let val=b.dataset.remove??b.dataset.up??b.dataset.down;if(val==null)return;let n=Number(val);if(b.dataset.remove!=null)state.basket.splice(n,1);else if(b.dataset.up!=null&&n>0)[state.basket[n-1],state.basket[n]]=[state.basket[n],state.basket[n-1]];else if(b.dataset.down!=null&&n<state.basket.length-1)[state.basket[n+1],state.basket[n]]=[state.basket[n],state.basket[n+1]];invalidateWordDownload();renderBasket()});
 $('parkBasketBtn').onclick=()=>parkQuestions([...state.basket]);
 $('savedBasketList').addEventListener('click',e=>{
  const button=e.target.closest('button');
@@ -1558,9 +1581,9 @@ if(p&&((q.images?.length&&(!p.verifiedImages||!Array.isArray(p.imageIndexes)))||
 const subset=(arr,indexes)=>p&&Array.isArray(indexes)?indexes.map(i=>arr[i]).filter(Boolean):arr;
 const media=(arr,indexes)=>subset(arr,indexes).map(m=>({src:mediaSrc(m),sourceIndex:arr.indexOf(m),optionLabel:m?.optionLabel,displayWidth:m?.displayWidth,placement:m?.placement,sourcePlacement:m?.sourcePlacement})).filter(m=>m.src);
 const imgs=media(q.images||[],p?.imageIndexes),ansImgs=media(q.answerImages||[],p?.answerImageIndexes);
-return {id,q,
+return {id,q,sharedMaterial:p?null:q.sharedMaterial,source:q.source,
 stem:p?[p.sharedContext,p.label+' '+p.stem].filter(Boolean).join('\n'):q.stem,
-answer:p?(p.answer||'该小问答案尚未单独审核'):q.answer||'答案暂缺，请教师审核后使用',
+answer:String((p||q).answer||'').trim()||(p||q).solution||(p?'该小问答案尚未单独审核':'答案暂缺，请教师审核后使用'),
 images:imgs.map(m=>m.src),imageDetails:imgs,optionImageIndexes:p?.optionImageIndexes||q.optionImageIndexes,
 answerImages:ansImgs.map(m=>m.src),answerImageDetails:ansImgs}
 }
@@ -1611,6 +1634,8 @@ async function exportWord(){
    if(!response)return; // 主动取消导出，不显示错误或改动历史
    const studentMode=response.mode==='student';
    const student=response.student||null;
+   const recipients=response.students||(student?[student]:[]);
+   const multiple=recipients.length>1;
    const group=response.mode==='group'?response.group:null;
    if(studentMode&&!student)throw Error('请选择一个有效的学生姓名');
    // 使用预览确定的实际单/双栏，避免“预览双栏但下载单栏”。
@@ -1633,7 +1658,8 @@ async function exportWord(){
    if(!window.PhysicsWordExport?.createDocx)throw Error('Word 生成程序加载失败，请按 Ctrl+F5 刷新页面');
    notice.style.color='#436484';
    notice.textContent='正在生成 Word（图片较多时可能需要几秒钟）…';
-   const blob=await window.PhysicsWordExport.createDocx({
+   const basketAtExport=state.basket.slice();
+   const options={
      items:p.items,
      title:'物理精准练习',
      date:today(),
@@ -1647,14 +1673,16 @@ async function exportWord(){
      answerCoreSections:getPaperPreview().answerCoreSections(),
      paperBlocks:p.paperBlocks,
      feedback:$('feedback').checked
-   });
+   };
+   if(multiple)options.plans=recipients.map(student=>({student,items:p.items}));
+   const blob=await window.PhysicsWordExport.createDocx(options);
    if(state.preview!==p)throw Error('试题篮或导出设置已变化，请重新导出。');
    if(!(blob instanceof Blob)||blob.size<500)throw Error('生成的 Word 文件数据为空');
    // 生成过程中如果教师切换到了另一名学生，禁止为先前的学生保存/记账。
    const modeNow=Boolean(window.StudentPracticeExport?.isStudentMode?.());
    const selectedNow=modeNow?window.StudentPracticeExport.getSelection():null;
    if(modeNow!==studentMode||(student&&(selectedNow?.key!==student.key)))throw Error('生成过程中选择的学生发生变化，请重新导出，避免误记到其他学生名下。');
-   const filename=student
+   const filename=multiple?'物理精准练习_'+recipients.length+'人_'+today()+'.docx':student
      ?safeFilePart(student.className||'班级')+'_'+safeFilePart(student.name)+'_物理精准练习_'+today()+'.docx'
      :group?safeFilePart(group.className)+'_'+safeFilePart(group.subject)+'_'+safeFilePart(group.grade)+'_物理精准练习_'+today()+'.docx'
      :'physics_practice_'+today()+(p.layout==='double'?'_2col':'_1col')+'.docx';
@@ -1668,12 +1696,21 @@ async function exportWord(){
    try{
      const history=window.PracticeExportHistory,subject=group?.subject||student?.subject||'';
      const record=history.create({id:uid(),filename,source:'basket',layout:p.layout,subject,
-       scoreWorkspaceId:group?.scoreWorkspaceId??student?.scoreWorkspaceId??null,exam:group?.exam||student?.exam||null,
-       items:history.snapshot(p.items),recipients:group?group.names.map(name=>({name,className:group.className,grade:group.grade})):student?[student]:[]});
+       scoreWorkspaceId:group?.scoreWorkspaceId??(recipients.every(s=>s.scoreWorkspaceId===student?.scoreWorkspaceId)?student?.scoreWorkspaceId??null:null),
+       exam:group?.exam||(recipients.every(s=>s.scoreWorkspaceId===student?.scoreWorkspaceId&&s.exam?.id===student?.exam?.id)?student?.exam:null)||null,
+       items:history.snapshot(p.items),recipients:group?group.names.map(name=>({name,className:group.className,grade:group.grade})):recipients});
+     const {paperBlocks,items,plans,...settings}=options;
+     if(multiple)settings.students=recipients;
+     settings.calcSpace=p.calcSpace;
+     record.paper={settings,items:items.map(({q,images,answerImages,...item},i)=>({
+       ...item,q:{type:q.type},writingLines:paperBlocks.front[i].at(-1)?.writingLines||0
+     }))};
      await put('events',record);state.events.push(record);
      window.StudentPracticeExport?.renderHistory?.();window.PhysicsBankWorkspace?.notifyExport?.();
    }catch(e){savedHistory=false;console.error('[题库]导出记录保存失败',e)}
-   const historyMessage=savedHistory?'已写入导出记录。':'导出记录保存失败，请检查浏览器存储空间。';
+   const clear=savedHistory&&state.preview===p&&state.basket.length===basketAtExport.length&&basketAtExport.every((id,i)=>state.basket[i]===id);
+   if(clear){state.basket=[];state.preview=null;renderBasket();}
+   const historyMessage=savedHistory?'已写入导出记录。'+(clear?'试题篮已清空。':''):'导出记录保存失败，已保留试题篮，请检查浏览器存储空间。';
    notice.textContent='Word 已生成：'+filename+'（'+Math.round(blob.size/1024)+' KB）。'+historyMessage
      +' '+overflowWarning+' 若浏览器未自动保存，请点击“点击保存 Word”。';
    notice.style.color=!savedHistory?'#a12729':overflowWarning?'#8a472e':'#17633f';
@@ -1702,4 +1739,3 @@ window.PhysicsQuestionBank={splitParts,hash,norm,sourceBase,uniqueTags,buildPage
 window.PhysicsPracticeDiagnostics?.bind(()=>db);
 init();
 })();
-

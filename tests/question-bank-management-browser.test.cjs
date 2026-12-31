@@ -63,7 +63,7 @@ async function illustratedWord(index){
  assert.doesNotMatch(diagnostic,/只保留在浏览器|PRIVATEIMAGE|SECRET|写出私有具体考法/);
  await page.click('#practiceDiagnosticCopy');
  await page.waitForFunction(()=>document.getElementById('practiceDiagnosticStatus').textContent==='已复制统计汇总。');
- assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),diagnostic);
+ assert.equal((await page.evaluate(()=>navigator.clipboard.readText())).replace(/\r\n/g,'\n'),diagnostic);
  await page.keyboard.press('Escape');
  await page.evaluate(()=>new Promise((resolve,reject)=>{
   const open=indexedDB.open(PhysicsBankWorkspace.current().dbName);
@@ -89,6 +89,14 @@ async function illustratedWord(index){
  z.file('bank.json',JSON.stringify({format:'physics-training-bank-v1',bankVersion:'20261014-management-test',questions:[{...qs.find(q=>q.id===first.id),answer:'包内旧答案',revision:99},newQ]}));
  await preview({name:'修订题库20261014.zip',mimeType:'application/zip',buffer:await z.generateAsync({type:'nodebuffer'})});assert.match(await page.locator('#bmPreview').innerText(),/题库更新包/);await apply();assert.match(await page.locator('#bmResult').innerText(),/冲突保留 1 道/);assert.equal((await readAll('questions')).find(q=>q.id===first.id).answer,'教师修改后的密度答案');await page.click('#bmViewAdded');assert.equal(await page.locator('.qcard').count(),1);assert.match(await page.locator('#results').innerText(),/平面镜/);
  await page.click('#bankManageBtn');await page.waitForSelector('#bmHistory .bm-record');assert.match(await page.locator('#bmHistory').innerText(),/修订题库20261014/);
+ await page.fill('#bmPaperSearch','另一学校');
+ assert.equal(await page.locator('#bmHistory .bm-record:visible').count(),1);
+ await page.fill('#bmPaperSearch','不存在的试卷');
+ assert.equal(await page.locator('#bmHistory .bm-record:visible').count(),0);
+ await page.fill('#bmPaperSearch','');
+ const original=page.waitForEvent('download');
+ await page.locator('#bmHistory .bm-record').filter({hasText:'深圳市另一学校'}).getByText('下载原始 Word').click();
+ assert.deepEqual(fs.readFileSync(await (await original).path()),Buffer.from(data));
  const download=page.waitForEvent('download');await page.click('#backupZipBtn');const dl=await download,backupBytes=fs.readFileSync(await dl.path()),backupZip=await JSZip.loadAsync(backupBytes),backup=await page.evaluate(async bytes=>(await PhysicsBankPackage.read(new File([new Uint8Array(bytes)],'backup.zip'))).bank,Array.from(backupBytes));assert.ok(backupZip.file('manifest.json'));assert.equal(backup.questions.length,3);assert.ok(backup.settings.find(s=>s.id==='bankImportHistoryV1').value.length===3);
  // Clear this isolated test database, then restore all personal data through UI.
  await page.evaluate(()=>new Promise(resolve=>{const r=indexedDB.open(PhysicsBankWorkspace.current().dbName);r.onsuccess=()=>{const tx=r.result.transaction(['questions','events','settings'],'readwrite');['questions','events','settings'].forEach(s=>tx.objectStore(s).clear());tx.oncomplete=()=>{r.result.close();resolve()}}}));await page.reload();await page.waitForSelector('#restoreInput',{state:'attached'});await page.click('#bankManageBtn');await page.locator('#restoreInput').setInputFiles({name:'个人完整备份.zip',mimeType:'application/zip',buffer:backupBytes});await page.waitForSelector('[data-backup-mode]');assert.equal(await page.locator('[data-backup-mode]').inputValue(),'restore');await apply();assert.equal((await readAll('questions')).length,3);assert.equal((await readAll('questions')).find(q=>q.id===first.id).sourceTitle,'深圳市某中学期中考试（补充名称）');assert.equal((await readAll('questions')).find(q=>q.id===first.id).answer,'教师修改后的密度答案');await page.click('[data-bm-close="bankImportDialog"]');await page.click('#bankManageBtn');await page.waitForSelector('#bmHistory .bm-record');assert.match(await page.locator('#bmHistory').innerText(),/深圳市另一学校/);await page.click('[data-bm-close="bankManageDialog"]');

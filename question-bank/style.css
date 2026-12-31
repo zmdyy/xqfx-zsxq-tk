@@ -272,7 +272,10 @@
 .basket-shelf-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;color:#1e554e;font-size:13px}
 .basket-shelf-actions button,.basket-section .basket-item button{flex:none;font-size:12px;min-height:29px}
 .basket-shelf-actions button{padding:4px 8px}
-.basket-section .basket-item{font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+.basket-section .basket-item{font-size:13px;line-height:1.5;overflow-wrap:anywhere;border-radius:7px}
+.basket-section .basket-item.dragging{background:#d6ecff;box-shadow:inset 0 0 0 2px #3d93d0,0 2px 8px #2159852e;padding-left:7px;padding-right:7px}
+.basket-section .basket-item.dragging .title{color:#124e79;font-weight:600}
+.basket-section .basket-item.drop-target{background:#edf7ff;box-shadow:inset 0 0 0 2px #76b8e4}
 .basket-section .basket-item:last-child{border-bottom:0}
 .basket-current [data-park]{color:#674116;border-color:#cfb58a;background:#fff9ec}
 .basket-shelf{margin-top:10px;border:1px solid #e4ca9d;background:#fff9ee;border-radius:8px;color:#674116}

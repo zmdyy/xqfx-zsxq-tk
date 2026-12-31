@@ -70,6 +70,8 @@ for(const extras of [[],['知识点','分析','解析']]){
  assert.ok(!xml.includes('日期：')&&!xml.includes('少量多次'));assert.equal(item.answer,full);
 }
 assert.equal(PL.selectAnswerSections('未分栏目答案'), '未分栏目答案');
+assert.equal(PL.selectAnswerSections('【分析】略【解答】过程',[],['答案']),'【解答】过程');
+assert.equal(PL.selectAnswerSections('【答案】  【解答】过程【解析】说明',['解析'],['答案']),'【解答】过程【解析】说明');
 assert.ok(PL.selectAnswerSections('【分析】仅分析').includes('未勾选'));
 assert.equal(PL.selectAnswerSections('【分析】仅分析',['分析']),'【分析】仅分析');
 assert.equal(PL.selectAnswerSections('【答案】结果【解答】过程',[],['解答']),'【解答】过程');

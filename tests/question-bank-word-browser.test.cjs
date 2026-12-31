@@ -47,6 +47,25 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
   images:tablePictures.map(data=>({data,displayWidth:350,placement:{kind:'table',tableKey,occurrence:0,row:0,column:0}}))
  })];
  await page.evaluate(qs=>new Promise(resolve=>{const r=indexedDB.open(PhysicsBankWorkspace.current().dbName);r.onsuccess=()=>{const tx=r.result.transaction('questions','readwrite');qs.forEach(q=>tx.objectStore('questions').put(q));tx.oncomplete=()=>{r.result.close();resolve();};};}),items);await page.reload();await page.waitForSelector('[data-add="FLOW"]');
+ const grouped=[1,2,3].map(n=>q('MATERIAL'+n,'课间活动，请回答 1-3 题。\n独立问题'+n,'答案'+n,{source:'材料题测试.docx',sourceNo:n,images:[{data:grayscale},...(n===2?[{data:webp}]:[])]}));
+ await page.evaluate(qs=>new Promise(resolve=>{const r=indexedDB.open(PhysicsBankWorkspace.current().dbName);r.onsuccess=()=>{
+  const tx=r.result.transaction(['questions','settings'],'readwrite');qs.forEach(q=>tx.objectStore('questions').put(q));
+  tx.objectStore('settings').put({id:'bankImportHistoryV1',value:[{fileName:qs[0].source,at:new Date().toISOString(),originalKey:'test-key'}]});
+  tx.oncomplete=()=>{r.result.close();resolve()};
+ }}),grouped);
+ await page.reload();await page.waitForSelector('[data-add="FLOW"]');
+ await page.click('#bankManageBtn');await page.getByText('按来源重组 Word',{exact:true}).click();
+ const sourceDialog=page.locator('.preview-dialog[open]');
+ await sourceDialog.locator('select[id$="layout"]').selectOption('double');
+ await sourceDialog.getByText('导出 Word',{exact:true}).waitFor();
+ const readyDownload=page.waitForEvent('download');await sourceDialog.getByText('导出 Word',{exact:true}).click();
+ const rebuilt=await JSZip.loadAsync(fs.readFileSync(await (await readyDownload).path()));
+ const rebuiltXML=await rebuilt.file('word/document.xml').async('string');
+ assert.equal((rebuiltXML.match(/课间活动/g)||[]).length,1);assert.equal((rebuiltXML.match(/独立问题/g)||[]).length,3);
+ assert.equal((rebuiltXML.match(/<a:blip /g)||[]).length,2);assert.match(rebuiltXML,/w:cols w:num="2"/);
+ assert.equal(await sourceDialog.locator('[data-side="front"] img').count(),2);
+ await sourceDialog.getByText('关闭',{exact:true}).click();await page.click('[data-bm-close="bankManageDialog"]');
+ assert.equal(confirmations,1);confirmations=0;
  async function exportCase(ids,layout,name,named=false){
   if(await page.locator('#previewDialog').isVisible())await page.click('#previewCloseBtn');await page.click('#clearBasketBtn');for(const id of ids)await page.locator('[data-add="'+id+'"]').click();
   await page.selectOption('#layout',layout);await page.click('#previewBtn');await page.waitForFunction(()=>document.querySelector('#previewStatus').textContent.includes('采用'));
@@ -149,7 +168,7 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
   return {xml,zip,overflow};
  }
  assert.equal(await page.locator('#answerText').isChecked(),true);
- assert.equal(await page.locator('#answerSolution').isChecked(),true);
+ assert.equal(await page.locator('#answerSolution').isChecked(),false);
  const reflection=await exportCase(['REFLECTION'],'single','grayscale-reflection');
  const drawingRefs=[...reflection.xml.matchAll(/<a:blip r:embed="([^"]+)"/g)].map(match=>match[1]);
  assert.equal(drawingRefs.length,2);
@@ -180,6 +199,7 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
   const bytes=await reflection.zip.file('word/media/'+name).async('nodebuffer');
   assert.deepEqual(bytes,Buffer.from(grayscale.split(',')[1],'base64'),'Word receives the original grayscale PNG data');
  }
+ await page.click('#previewCloseBtn');await page.check('#answerSolution');
  const imageTable=await exportCase(['TABLE-PICTURES'],'single','cross-page-picture-header');
  assert.match(imageTable.xml,/实验结果甲/);assert.match(imageTable.xml,/实验步骤乙/);assert.doesNotMatch(imageTable.xml,/额外说明丙/);
  const imageRow=imageTable.xml.slice(imageTable.xml.indexOf('<w:tr>'),imageTable.xml.indexOf('</w:tr>'));
@@ -230,6 +250,22 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
   const bytes=await fifth.zip.file('word/'+target).async('nodebuffer');
   assert.deepEqual(bytes.subarray(0,8),pngHeader);
  }
+ await page.click('#previewCloseBtn');
+ assert.equal(await page.locator('#basketCount').textContent(),'0道');
+ for(const id of ['FIFTH','FLOW'])await page.locator('[data-add="'+id+'"]').click();
+ const dragHighlight=await page.evaluate(()=>{
+  const rows=document.querySelectorAll('#basket [data-position]'),data=new DataTransfer();
+  rows[0].dispatchEvent(new DragEvent('dragstart',{bubbles:true,cancelable:true,dataTransfer:data}));
+  const source=rows[0].classList.contains('dragging')&&getComputedStyle(rows[0]).backgroundColor!==getComputedStyle(rows[1]).backgroundColor;
+  rows[1].dispatchEvent(new DragEvent('dragover',{bubbles:true,cancelable:true,dataTransfer:data}));
+  const target=rows[1].classList.contains('drop-target');
+  rows[0].dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer:data}));
+  return {source,target,cleared:![...rows].some(row=>row.classList.contains('dragging')||row.classList.contains('drop-target'))};
+ });
+ assert.deepEqual(dragHighlight,{source:true,target:true,cleared:true});
+ await page.locator('#basket [data-position="0"]').dragTo(page.locator('#basket [data-position="1"]'));
+ assert.equal(await page.locator('#basket [data-park]').first().getAttribute('data-park'),'FLOW');
+ await page.click('#previewBtn');await page.waitForFunction(()=>document.querySelector('#previewStatus').textContent.includes('采用'));
  await page.click('#previewExportBtn');
  await page.locator('#exportGroupPanel summary').click();
  await page.getByText('共 2 人：蒋雨欣、王晨',{exact:true}).waitFor();
@@ -286,6 +322,13 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
  await page.locator('[data-history-field="exam"]').fill('本次月考');
  await page.locator('[data-history-field="student"]').fill('蒋雨欣');
  await page.waitForFunction(()=>document.getElementById('exportHistorySummary').textContent.includes('导出 1 次 · 涉及 1 名学生'));
+ await page.getByRole('button',{name:'查看试卷',exact:true}).click();
+ await page.locator('dialog[open]').last().getByText('观察水瓶琴',{exact:false}).first().waitFor();
+ assert.ok(await page.locator('dialog[open].preview-dialog .sheet[data-side=front]').count());
+ await page.keyboard.press('Escape');
+ const again=page.waitForEvent('download');await page.getByRole('button',{name:'再次导出',exact:true}).click();
+ const replay=await JSZip.loadAsync(fs.readFileSync(await (await again).path()));
+ assert.match(await replay.file('word/document.xml').async('string'),/观察水瓶琴/);
  await tabs.getByRole('button',{name:'历年考情'}).click();
  await page.locator('#examPanel .exam-quick').waitFor();
  assert.equal(await page.locator('#exportHistory').isVisible(),false);
@@ -302,7 +345,32 @@ const q=(id,stem,answer='答案',more={})=>({id,source:'Word 排版验收样例'
  await page.waitForSelector('#studentNameDialog[open]');
  await page.fill('#exportStudentName','zxy');
  await page.locator('.export-student-result').filter({hasText:'八年级学情'}).waitFor();
- await page.click('#exportStudentCancel');
+ await page.locator('.export-student-result').filter({hasText:'八年级学情'}).click();
+ assert.equal(await page.inputValue('#exportStudentName'),'');
+ await page.fill('#exportStudentName','jyx');
+ await page.locator('.export-student-result').filter({hasText:'八年级学情'}).click();
+ assert.equal(await page.locator('#exportChosen button').count(),2);
+ assert.deepEqual(await page.locator('#exportChosen button').allTextContents(),['周小雨 ×','蒋雨欣 ×']);
+ const tones=await page.locator('#exportChosen button').evaluateAll(nodes=>nodes.map(node=>({color:getComputedStyle(node).color,background:getComputedStyle(node).backgroundColor,border:getComputedStyle(node).borderColor})));
+ assert.notDeepEqual(tones[0],tones[1]);assert.ok(tones.every(tone=>tone.color&&tone.background&&tone.border));
+ await page.fill('#exportStudentName','临时同学');await page.fill('#exportStudentClass','803');await page.click('#exportAddStudent');
+ assert.equal(await page.locator('#exportChosen button').count(),3);
+ await page.locator('#exportChosen button').last().click();
+ const multi=page.waitForEvent('download');await page.click('#exportConfirmStudent');
+ const bundle=await JSZip.loadAsync(fs.readFileSync(await (await multi).path()));
+ const text=await bundle.file('word/document.xml').async('string');
+ assert.match(text,/姓名：周小雨[\s\S]*姓名：蒋雨欣/);
+ await page.waitForFunction(()=>document.querySelector('#basketCount').textContent==='0道');
+ if(await page.locator('#previewDialog').isVisible())await page.click('#previewCloseBtn');
+ await page.click('#bankDetailsButton');await page.click('[data-detail-tab="history"]');
+ const multiRow=page.locator('#exportHistoryRows tr').filter({hasText:'物理精准练习_2人_'}).first();
+ await multiRow.getByText('查看试卷').click();
+ const historyDialog=page.locator('dialog[open].preview-dialog');
+ await historyDialog.locator('select').selectOption('1');
+ await historyDialog.locator('.sheet .meta').filter({hasText:'蒋雨欣'}).first().waitFor();
+ const replayMulti=page.waitForEvent('download');await historyDialog.getByText('再次导出').click();
+ const rezip=await JSZip.loadAsync(fs.readFileSync(await (await replayMulti).path()));
+ assert.match(await rezip.file('word/document.xml').async('string'),/姓名：周小雨[\s\S]*姓名：蒋雨欣/);
  assert.equal(confirmations,0,'overflow must not introduce a confirmation');assert.deepEqual(errors,[]);
  console.log('PASS: actual native DOCX downloads, continuous block order, option-image keep rules, editable prime/subscript math, single/double overflow exports without confirmation and complete oversized-table rows');console.log('Word fixtures: '+output);
  }finally{await browser.close();server.close();}

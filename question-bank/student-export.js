@@ -184,10 +184,36 @@ function renderHistory(){
  const unique=new Set(records.flatMap(person=>person.itemIds)).size;
  holder.textContent='已为该生生成 '+records.length+' 份 Word，涉及 '+unique+' 道不同题目/子题。';
 }
+const chosen=new Map();
+const studentTones=[
+ ['#e6f2ff','#6caae0','#164f86'],['#e7f7ed','#70be91','#17633d'],['#fff1dc','#dfa24b','#875000'],
+ ['#f2ebff','#ae91e0','#5a3594'],['#ffe9f0','#df88a5','#91334c'],['#e4f7f7','#6bb9b9','#0f6262']
+];
+function renderChosen(){
+ const holder=$('exportChosen');holder.replaceChildren();
+ if(chosen.size)holder.append('已选 '+chosen.size+' 人：');
+ let index=0;
+ for(const student of chosen.values()){
+  const [background,border,color]=studentTones[index++%studentTones.length];
+  const chip=document.createElement('button');chip.type='button';chip.className='muted';
+  chip.textContent=student.name+' ×';
+  chip.dataset.tone=String((index-1)%studentTones.length);
+  chip.style.cssText='padding:3px 10px;font-size:13px;min-height:0;line-height:1.5;border-radius:999px;font-weight:700;border:1.5px solid '+border+';background:'+background+';color:'+color;
+  chip.title='移除 '+[student.workspaceLabel,student.className,student.name].filter(Boolean).join(' ');
+  chip.onclick=()=>{chosen.delete(student.key);currentCandidate=null;renderChosen();renderHistory();renderMatches()};
+  holder.append(chip);
+ }
+ $('exportConfirmStudent').textContent=chosen.size?'确认并导出（'+chosen.size+' 人）':'确认姓名并导出';
+}
+function addStudent(student){
+ chosen.set(student.key,student);renderChosen();browsingRoster=false;
+ $('exportStudentError').hidden=true;
+ $('exportStudentName').value='';$('exportStudentName').focus();renderMatches();
+}
 function setCandidate(entry){
  currentCandidate=entry;
  browsingRoster=false;
- $('exportStudentName').value=entry.displayName;
+ addStudent({...asSelected(entry),workspaceLabel:entry.workspaceLabel});
  $('exportStudentClass').value=entry.className;
  renderMatches();
  renderHistory();
@@ -208,7 +234,7 @@ function renderMatches(){
  }
  found.forEach(entry=>{
    const button=document.createElement('button');button.type='button';button.className='export-student-result';
-   if(currentCandidate?.studentKey===entry.studentKey)button.classList.add('active');
+   if(chosen.has(entry.studentKey)){button.classList.add('active');button.disabled=true;}
    const n=document.createElement('b');n.textContent=entry.displayName;
    const detail=document.createElement('span');detail.textContent=[entry.workspaceLabel,entry.className||'班级未填写',entry.initials||entry.fullPinyin].filter(Boolean).join(' · ');
    button.append(n,detail);
@@ -247,6 +273,7 @@ function promptForExport(){
  if($('exportGroupPanel'))$('exportGroupPanel').open=false;
  currentCandidate=null;
  browsingRoster=false;
+ chosen.clear();renderChosen();
  input.value='';
  classInput.value='';
  renderMatches();
@@ -296,7 +323,7 @@ function bindEvents(){
    const matches=exact.length?exact:found;
    if(matches.length===1){setCandidate(matches[0]);return}
    if(matches.length>1){error('有多名学生匹配，请核对工作区和班级后点选。');return}
-   $('exportConfirmStudent').click();
+   $('exportAddStudent').click();
  });
  $('exportStudentClass').addEventListener('input',()=>{
    if(currentCandidate&&currentCandidate.className!==root.StudentNameSearch.normalizeClassName(clean($('exportStudentClass').value))){
@@ -306,14 +333,24 @@ function bindEvents(){
    }
    $('exportStudentError').hidden=true;
  });
+ function addTyped(){
+   if(rosterLoading)throw new Error('正在读取学生名单，请稍候。');
+   const input=clean($('exportStudentName').value);
+   if(!input)throw new Error('请输入学生姓名');
+   const found=searchRoster(input,20),key=root.StudentNameSearch.normalizeSearchKeyword(input);
+   const exact=found.filter(e=>e.normalizedDisplay===key||e.normalizedRaw===key);
+   const matches=exact.length?exact:found;
+   if(matches.length===1&&(exact.length||/^[a-z]+$/i.test(input)))return setCandidate(matches[0]);
+   if(matches.length>1)throw new Error('有多名学生匹配，请核对工作区和班级后点选。');
+   addStudent(chooseManual(input,$('exportStudentClass').value));
+ }
+ $('exportAddStudent').onclick=()=>{try{addTyped()}catch(e){error(e.message)}};
  $('exportConfirmStudent').addEventListener('click',()=>{
    try{
-     if(rosterLoading)throw new Error('正在读取学生名单，请稍候。');
-     const student=currentCandidate
-       ?asSelected(currentCandidate)
-       :chooseManual($('exportStudentName').value,$('exportStudentClass').value);
+     if(clean($('exportStudentName').value)||!chosen.size)addTyped();
+     const students=[...chosen.values()],student=students[0];
      switchSelection(student,'student');
-     finish({mode:'student',student});
+     finish({mode:'student',student,students});
    }catch(e){error(e.message)}
  });
  $('exportGenericWord').addEventListener('click',()=>{switchSelection(null,'generic');finish({mode:'generic',student:null})});

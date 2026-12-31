@@ -22,6 +22,7 @@ assert.notEqual(patched,source,'browser startup removed');
 class MockBlob{constructor(){this.size=3051}}
 let downloads=0,historyRenders=0,generateCount=0;
 const elems={
+ basketCount:{},basket:{},
  layout:{value:'single'},feedback:{checked:true},answerMode:{value:'back'},
  status:{className:'',textContent:''},
  previewStatus:{dataset:{overflow:'no'},style:{},textContent:''},
@@ -56,12 +57,16 @@ assert.equal(ev.kind,'practice-word-export');assert.equal(ev.recipients[0].name,
 assert.equal(ev.recipients[0].className,'801');assert.equal(ev.items[0].id,'Q101::1');assert.equal(ev.items[0].revision,3);
 assert.equal(ev.items[0].partLabel,'(1)');
 assert.ok(historyRenders>0);
+assert.equal(ev.paper.items[0].answer,'正确光路');
+assert.equal(root.__test.state.basket.length,0);
+root.__test.state.basket=['Q101::1'];
 root.__test.invalidateWordDownload();assert.equal(elems.wordDownloadLink.style.display,'none');
 choice.className='802';choice.key='802\u001f张三\u001f张三';
 root.__test.state.preview=root.__test.buildPages();
 await root.__test.exportWord();
 assert.equal(root.__test.state.events.length,2);assert.equal(root.__test.state.events[1].recipients[0].className,'802');
 studentMode=false;
+root.__test.state.basket=['Q101::1'];
 root.__test.state.preview=root.__test.buildPages();
 await root.__test.exportWord();
 assert.equal(root.__test.state.events.length,3,'generic export records the document');

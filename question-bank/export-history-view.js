@@ -5,6 +5,45 @@ const node=(tag,value)=>{const result=document.createElement(tag);if(value)resul
 const itemLabel=item=>[item.source,item.sourceNo?'第'+item.sourceNo+'题'+(item.partLabel||''):'',item.stemPreview].filter(Boolean).join(' · ')||item.id;
 const localized=value=>{const time=new Date(value);return Number.isNaN(time.getTime())?'日期未记录':time.toLocaleString('zh-CN');};
 function row(...cells){const tr=node('tr');for(const value of cells){const cell=node('td');cell.append(value);tr.append(cell);}return tr;}
+function paperOptions(record){
+    const {settings,items}=record.paper;
+    const options={...settings,items:items.map(item=>({...item,images:item.imageDetails.map(im=>im.src),answerImages:item.answerImageDetails.map(im=>im.src)}))};
+    options.items=root.PhysicsPaperLayout.groupMaterials(options.items);
+    const blocks=back=>options.items.map((item,i)=>{
+        const rows=root.PhysicsPaperLayout.itemBlocks(item,i+1,back,options);
+        if(!back&&item.writingLines)rows.at(-1).writingLines=item.writingLines;
+        return rows;
+    });
+    options.paperBlocks={front:blocks(false),back:blocks(true)};
+    if(settings.students?.length)options.plans=settings.students.map(student=>({student,items:options.items}));
+    return options;
+}
+function showPaper(record,download){
+    const options=paperOptions(record),layout=root.PhysicsPaperLayout;
+    const dialog=node('dialog');dialog.className='preview-dialog';
+    dialog.innerHTML=`<div class="preview-head"><h2>打印预览</h2><div><select aria-label="预览学生" hidden></select>
+        <span role="status" aria-live="polite"></span><button type="button">再次导出</button>
+        <button type="button" class="muted">关闭</button></div></div><div class="sheet-container"></div>`;
+    const [save,close]=dialog.querySelectorAll('button'),select=dialog.querySelector('select');
+    const host=dialog.querySelector('.sheet-container'),status=dialog.querySelector('[role=status]');
+    const controls={previewDialog:dialog,printPreview:host,previewStatus:status,
+        layout:{value:options.layout},wordFlow:{value:options.flow},answerMode:{value:options.answerMode},
+        feedback:{checked:options.feedback},calcSpace:{checked:options.calcSpace??options.items.some(i=>i.writingLines)}};
+    const labels={answerText:'答案',answerSolution:'解答',answerKnowledge:'知识点',answerAnalysis:'分析',answerExplanation:'解析'};
+    for(const [id,label] of Object.entries(labels))controls[id]={checked:[...options.answerCoreSections,...options.answerSections].includes(label)};
+    if(options.students?.length){
+        select.hidden=false;
+        options.students.forEach((student,i)=>select.add(new Option([student.workspaceLabel,student.className,student.name].filter(Boolean).join(' · '),i)));
+    }
+    const state={};
+    const preview=layout.createPreview({window:root,$:id=>controls[id]||host.querySelector('#'+id),state,
+        today:()=>options.date,tell:message=>status.textContent=message,getItems:()=>options.items,
+        getStudent:()=>options.students?.[select.selectedIndex]||options.student,initialCompact:options.compactFigures});
+    save.onclick=()=>download.click();close.onclick=()=>dialog.close();
+    dialog.onclose=()=>{state.preview=null;dialog.remove()};
+    select.onchange=()=>{host.scrollTop=0;void preview.showPreview()};
+    document.body.append(dialog);void preview.showPreview();
+}
 function init(read,workspaceId){
     const mount=document.querySelector('[data-export-history]');
     if(!mount)return;
@@ -58,6 +97,21 @@ function init(read,workspaceId){
             const questions=node('details');questions.append(node('summary',items.length+' 道题目或小问'));
             const list=node('ul');for(const item of items)list.append(node('li',itemLabel(item)+'（涉及 '+(counts.get(item.id)?.size||0)+' 人）'));
             questions.append(list);
+            if(record.paper?.items?.length){
+                const view=node('button','查看试卷'),download=node('button','再次导出');
+                view.type=download.type='button';view.className='muted';
+                view.onclick=()=>showPaper(record,download);
+                download.onclick=async()=>{
+                    download.disabled=true;
+                    try{
+                        const blob=await root.PhysicsWordExport.createDocx(paperOptions(record));
+                        const link=node('a');link.download=record.filename;link.href=URL.createObjectURL(blob);
+                        link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+                    }catch(error){summary.textContent='再次导出失败：'+error.message;}
+                    finally{download.disabled=false;}
+                };
+                file.append(view,download);
+            }
             return row(file,scope,names,questions);
         });
         $('exportHistoryRows').replaceChildren(...records);

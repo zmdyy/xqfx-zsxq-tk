@@ -14,6 +14,7 @@ const page={
  getBoundingClientRect(){return{top:0,bottom:1120,left:0,right:700,height:1120}}
 };
 const elements={
+ basketCount:{},basket:{},
  layout:{value:'single'},feedback:{checked:true},answerMode:{value:'back'},
  status:{textContent:'',className:''},
  previewStatus:{dataset:{overflow:'no'},style:{},textContent:''},
@@ -41,16 +42,21 @@ await test.exportWord();
 assert.equal(downloads,1);assert.equal(calls,1);
 assert.match(elements.wordDownloadLink.download,/^physics_practice_.*\.docx$/);
 assert.ok(elements.previewDownloadLink.href.startsWith('blob:mock-'));
-test.state.preview=null;
+assert.equal(test.state.basket.length,0);assert.equal(elements.basketCount.textContent,'0道');
+assert.equal(persisted[0].paper.items[0].stem,'题目');
+test.state.basket=['q1'];
 await test.exportWord();
 assert.equal(downloads,2,'main export first click must download');assert.equal(calls,2);
 test.state.questions[0].review='pending';
+test.state.basket=['q1'];
 test.state.preview=test.buildPages();
 await test.exportWord();
 assert.equal(downloads,3);assert.ok(confirmCount>0);assert.equal(persisted.length,3);
 elements.wordDownloadLink.click();assert.equal(downloads,4);assert.equal(persisted.length,3,'downloading the existing file does not record another export');
 window.PhysicsWordExport.createDocx=async()=>{throw new Error('生成文件失败')};
+test.state.basket=['q1'];
 await test.exportWord();
+assert.equal(test.state.basket.length,1);
 assert.equal(downloads,4);assert.equal(persisted.length,3);
 assert.match(elements.previewStatus.textContent,/生成文件失败/);
 console.log('PASS: main/preview export, pending confirmation, fallback, visible error');

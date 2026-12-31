@@ -54,6 +54,10 @@ function selectAnswerSections(text,extras=[],core=['答案','解答']){
  if(!marks.length)return core.includes('答案')?text:text.trim()?'本题答案未分栏目，可勾选「答案」显示。':'';
  const allowed=new Set([...core,...extras]);
  const pieces=core.includes('答案')?[text.slice(0,marks[0].index)]:[];
+ const hasAnswer=marks.some((m,i)=>m[1]==='答案'&&text.slice(m.index+m[0].length,marks[i+1]?.index).trim());
+ if(core.includes('答案')&&!core.includes('解答')&&!pieces[0].trim()&&!hasAnswer){
+   allowed.delete('答案');allowed.add('解答');
+ }
  marks.forEach((m,i)=>{if(allowed.has(m[1]))pieces.push(text.slice(m.index,marks[i+1]?.index??text.length));});
  return pieces.join('').trim()||'本题仅有未勾选的答案栏目，请勾选对应栏目后导出。';
 }
@@ -472,9 +476,37 @@ function paginate(host,flow){
  results.pages.forEach((p,i)=>{const answer=p.dataset.side==='back',n=p.dataset.facePage,total=answer?results.backPages:results.frontPages;p.querySelector('.page-label').textContent=(answer?'答案':'题目')+' '+n+'/'+total+' · '+(i+1)+'/'+results.pages.length;});
  return {...results,pages:results.pages.map(p=>({side:p.dataset.side,number:Number(p.dataset.facePage),oversize:p.classList.contains('oversize')}))};
 }
+// Work only on printable copies. Legacy imports include the introduction in each stem.
+function groupMaterials(items){
+ const result=items.slice();
+ const range=/(?:完成|回答|解答|作答)[^\n。！？]{0,18}?(\d{1,3})\s*[~～—–－\-至]\s*(\d{1,3})\s*(?:小题|题)/;
+ const usable=(item,k)=>{
+  const info=item.imageDetails?.[k];
+  return !info?.optionLabel&&!Object.values(item.optionImageIndexes||{}).some(a=>a?.includes?.(info?.sourceIndex??k));
+ };
+ for(let start=0;start<items.length;start++){
+  const first=items[start],meta=first.sharedMaterial;
+  const intro=meta?.text||first.stem.split('\n')[0],match=intro.match(range);
+  if(!match||!intro.trim()||!first.stem.startsWith(intro+'\n'))continue;
+  let end=start+1;
+  while(end<items.length&&items[end].source===first.source&&items[end].stem.startsWith(intro+'\n')&&items[end].stem.slice(intro.length).trim())end++;
+  if(end===start+1)continue;
+  const group=items.slice(start,end);
+  let shared=0;
+  while(shared<(meta?.imageCount??first.images?.length??0)&&first.images?.[shared]&&group.every(item=>item.images?.[shared]===first.images[shared]&&usable(item,shared)))shared++;
+  const heading=+match[1]===start+1&&+match[2]===end?intro:intro.replace(match[0],match[0].replace(/\d+\s*[~～—–－\-至]\s*\d+/,(start+1)+'–'+end));
+  result[start]={...first,stem:heading+first.stem.slice(intro.length)};
+  for(let i=start+1;i<end;i++){
+   const item=items[i];
+   result[i]={...item,stem:item.stem.slice(intro.length).trimStart(),images:item.images?.slice(shared),imageDetails:item.imageDetails?.slice(shared)};
+  }
+  start=end-1;
+ }
+ return result;
+}
 // Shared controls store only print preferences, never student or question data.
 function mountSettings(host,prefix=''){
- const key='physicsPaperSettingsV1';
+ const key=prefix==='sourcePaper_'?'physicsSourcePaperSettingsV1':'physicsPaperSettingsV1';
  host.innerHTML=`  <div class="print-setting-fields">
     <label for="layout">版面布局<select id="layout"><option value="auto">自动选择</option><option value="single">单栏</option><option value="double">双栏</option></select></label>
     <label for="wordFlow">Word 排版<select id="wordFlow"><option value="edit">方便二次编辑</option><option value="protect">尽量保持整题</option></select></label>
@@ -482,7 +514,7 @@ function mountSettings(host,prefix=''){
   </div>
   <fieldset><legend>答案内容</legend>
     <label><input type="checkbox" id="answerText" checked> 答案</label>
-    <label><input type="checkbox" id="answerSolution" checked> 解答</label>
+    <label><input type="checkbox" id="answerSolution"> 解答</label>
     <label><input type="checkbox" id="answerKnowledge"> 知识点</label>
     <label><input type="checkbox" id="answerAnalysis"> 分析</label>
     <label><input type="checkbox" id="answerExplanation"> 解析</label>
@@ -503,7 +535,7 @@ function mountSettings(host,prefix=''){
   try{root.localStorage.setItem(key,JSON.stringify(values));}catch{}
  });
 }
-function createPreview({window,$,state={},today,tell,getItems,getStudent,background=false}){
+function createPreview({window,$,state={},today,tell,getItems,getStudent,paperTitle="物理精准练习",initialCompact=false,background=false}){
 function clearPreview(){
   state.preview=null;
   const preview=$('printPreview'),layout=$('layoutDecision');
@@ -519,10 +551,10 @@ function renderPaperQuestions(blocks,layout){
  return '<div class="questions '+layout+'"><div class="paper-column">'+blocks.flat().map(b=>window.PhysicsPaperLayout.renderBlock(b,window.PhysicsMathContent)).join('')+'</div>'+(layout==='double'?'<div class="paper-column"></div>':'')+'</div>';
 }
 function buildPages(forcedLayout,compactFigures=false){
- let items=getItems();
+ let items=groupMaterials(getItems());
  if(!items.length)throw Error('请先添加题目到试题篮');
  if(items.some(x=>!x.stem.trim()))throw Error('有题目正文为空，请先审核');
- const layout=forcedLayout||autoLayout(),title='物理精准练习 · '+today();
+ const layout=forcedLayout||autoLayout(),title=esc(paperTitle)+' · '+esc(today());
  const PL=window.PhysicsPaperLayout;if(!PL)throw Error('打印排版模块未加载，请刷新页面');
  const paperOptions={flow:$('wordFlow')?.value||'edit',layout,compactFigures,answerSections:answerSections(),answerCoreSections:answerCoreSections()};
  const paperBlocks={front:items.map((item,i)=>PL.itemBlocks(item,i+1,false,paperOptions)),back:items.map((item,i)=>PL.itemBlocks(item,i+1,true,paperOptions))};
@@ -648,7 +680,7 @@ async function showPreview(){
    $('previewStatus').dataset.overflow='yes';
    const dialog=$('previewDialog');if(dialog&&!dialog.open)dialog.showModal();
    const chosen=$('layout').value;
-   let p=buildPages(chosen==='auto'?'single':chosen);
+   let p=buildPages(chosen==='auto'?'single':chosen,initialCompact);
    let fit=await preparePreview(p);
    if(!fit||state.preview!==p)return null;
    if(chosen==='auto'){
@@ -683,6 +715,5 @@ async function showPreview(){
 
  return {buildPages,showPreview,inspectPageFit,answerSections,answerCoreSections};
 }
-root.PhysicsPaperLayout={mountSettings,createPreview,settings,style:style+editStyle,columnFeedback,feedbackRows,fillBlanks,selectAnswerSections,paragraphs,splitOptions,textLines:lines,wordTableKey,placementChoices,paragraphSegments,blankOption,itemBlocks,fitPicture,renderBlock,sizePreviewPictures,paginate};if(typeof module!=='undefined')module.exports=root.PhysicsPaperLayout;
+root.PhysicsPaperLayout={groupMaterials,mountSettings,createPreview,settings,style:style+editStyle,columnFeedback,feedbackRows,fillBlanks,selectAnswerSections,paragraphs,splitOptions,textLines:lines,wordTableKey,placementChoices,paragraphSegments,blankOption,itemBlocks,fitPicture,renderBlock,sizePreviewPictures,paginate};if(typeof module!=='undefined')module.exports=root.PhysicsPaperLayout;
 })(typeof window!=='undefined'?window:globalThis);
-

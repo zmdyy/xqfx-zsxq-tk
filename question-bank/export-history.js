@@ -5,7 +5,7 @@ const kind='practice-word-export';
 const clean=value=>String(value??'').normalize('NFKC').trim();
 const key=value=>clean(value).toLowerCase().replace(/\s+/g,'');
 const classKey=value=>root.StudentNameSearch?.normalizeClassName(clean(value))||key(value).replace(/班$/,'').replace(/^0+(?=\d)/,'');
-const personKey=(workspace,person)=>JSON.stringify([workspace??null,classKey(person.className),clean(person.name)]);
+const personKey=(workspace,person)=>JSON.stringify([person.scoreWorkspaceId??workspace??null,classKey(person.className),clean(person.name)]);
 function snapshot(items){
     return items.map(({id,q,stem})=>{
         const [questionId,partId='']=id.split('::');
@@ -20,9 +20,9 @@ function create({id,filename,source,scoreWorkspaceId=null,exam=null,subject='',g
     for(const person of recipients){
         const name=clean(person.name),className=classKey(person.className);
         if(!name)continue;
-        const identity=personKey(scoreWorkspaceId,{name,className}),previous=people.get(identity);
+        const identity=personKey(scoreWorkspaceId,person),previous=people.get(identity);
         const itemIds=[...new Set([...(previous?.itemIds||[]),...(person.itemIds||rows.keys())])].filter(itemId=>rows.has(itemId));
-        people.set(identity,{name,className,grade:clean(person.grade),itemIds});
+        people.set(identity,{name,className,...(person.scoreWorkspaceId!=null?{scoreWorkspaceId:person.scoreWorkspaceId}:{}),grade:clean(person.grade),itemIds});
     }
     return {id,kind,status:'generated',date:new Date().toISOString(),filename,source,scoreWorkspaceId,exam,subject,groupLabel,layout,
         items:[...rows.values()],recipients:[...people.values()]};
